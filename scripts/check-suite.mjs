@@ -57,6 +57,8 @@ function readJson(relPath, errors, root = REPO_ROOT) {
   }
 }
 
+const BUILTIN_NEXT_SLASH = new Set(['clear', 'compact']);
+
 function checkRelativeLinks(filePath, errors) {
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
@@ -70,12 +72,77 @@ function checkRelativeLinks(filePath, errors) {
   }
 }
 
+function checkNextHandoff(slug, rawMd, shippedSet, errors) {
+  const body = rawMd.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const lines = body
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  // Recast keeps its mandatory third-party license/credits paragraph at EOF.
+  while (lines.length && /^\*License\b.*\*$/.test(lines[lines.length - 1])) {
+    lines.pop();
+  }
+
+  const tail = lines.slice(-6);
+  const firstNextIdx = tail.findIndex((l) => /\bNext:/.test(l));
+  if (firstNextIdx < 0) {
+    errors.push(`${slug}/SKILL.md must end with an explicit "Next:" closing handoff.`);
+    return;
+  }
+
+  const firstLine = tail[firstNextIdx];
+  const nextMatch = firstLine.match(/\bNext:/);
+  const afterPos = nextMatch.index + nextMatch[0].length;
+  const firstSlice =
+    firstLine[afterPos] === '`'
+      ? firstLine.slice(afterPos + 1)
+      : nextMatch.index > 0 && firstLine[nextMatch.index - 1] === '`'
+        ? `\`${firstLine.slice(afterPos)}`
+        : firstLine.slice(afterPos);
+  const nextText = [firstSlice, ...tail.slice(firstNextIdx + 1)].join('\n');
+
+  // Validate slash-prefixed commands after Next: while ignoring rooted paths (/api/health) and relative paths (.scratch/...).
+  const slashTokens = [];
+  for (const m of nextText.matchAll(/(?:^|[\s(`\[*_"'])\/([a-z][a-z0-9_-]*)(?![a-z0-9_/-])/g)) {
+    const cmd = m[1];
+    slashTokens.push(cmd);
+    if (BUILTIN_NEXT_SLASH.has(cmd)) continue;
+    if (!shippedSet.has(cmd)) {
+      errors.push(`${slug}/SKILL.md Next: handoff references unknown slash command "/${cmd}".`);
+    } else if (EXPECTED_TIERS.get(cmd) !== 'orchestrator') {
+      errors.push(`${slug}/SKILL.md Next: handoff prefixes Worker Skill "${cmd}" with "/" (only Orchestrator Skills use "/").`);
+    }
+  }
+
+  // Require shipped skills in backticks or /command form (so ordinary prose like "report the latest verdict" cannot pass),
+  // and flag backticked Orchestrator Skills that omit their leading "/".
+  const codeSpans = [...nextText.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  const orchestrators = [...EXPECTED_TIERS].filter(([, tier]) => tier === 'orchestrator').map(([s]) => s);
+  for (const span of codeSpans) {
+    for (const orch of orchestrators) {
+      if (new RegExp(`(?<![a-z0-9_/-])${orch.replace(/-/g, '\\-')}(?![a-z0-9_-])`).test(span)) {
+        errors.push(`${slug}/SKILL.md Next: handoff writes Orchestrator Skill "${orch}" in backticks without "/" (use "/${orch}").`);
+      }
+    }
+  }
+
+  const hasSlashSkill = slashTokens.some((cmd) => shippedSet.has(cmd));
+  const hasBacktickedSkill = codeSpans.some((span) =>
+    [...shippedSet].some((s) => new RegExp(`(?<![a-z0-9_-])/?${s.replace(/-/g, '\\-')}(?![a-z0-9_-])`).test(span))
+  );
+  if (!hasSlashSkill && !hasBacktickedSkill) {
+    errors.push(`${slug}/SKILL.md Next: handoff must name at least one shipped skill (in backticks or /command form).`);
+  }
+}
+
 export function checkSuite(root = REPO_ROOT) {
   const errors = [];
   const skillsDir = join(root, 'skills');
   const shipped = existsSync(skillsDir)
     ? readdirSync(skillsDir).filter((d) => !d.startsWith('.') && existsSync(join(skillsDir, d, 'SKILL.md'))).sort()
     : [];
+  const shippedSet = new Set(shipped);
 
   if (!shipped.length) errors.push('No skills found under skills/');
   if (shipped.includes('ask-raihan')) {
@@ -111,6 +178,9 @@ export function checkSuite(root = REPO_ROOT) {
 
     const mdManual = /disable-model-invocation:\s*true/i.test(fm.raw);
     const expectedTier = EXPECTED_TIERS.get(slug);
+    if (!expectedTier) {
+      errors.push(`Skill "${slug}" must be registered in EXPECTED_TIERS.`);
+    }
     if (expectedTier === 'orchestrator' && !mdManual) {
       errors.push(`${slug}/SKILL.md is an Orchestrator Skill and must set disable-model-invocation: true.`);
     }
@@ -140,6 +210,9 @@ export function checkSuite(root = REPO_ROOT) {
         }
       }
     }
+
+    // Verify every shipped skill declares an explicit closing Next: handoff
+    checkNextHandoff(slug, rawMd, shippedSet, errors);
   }
 
   // 2. Validate 4-agent plugin manifests and version parity

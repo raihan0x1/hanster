@@ -65,4 +65,4 @@ Whenever the plan needs external prerequisites from the user (API keys, accounts
 - **<item>**: <what it is for>. Free alternative: <option or none>. Runs locally: <yes (local option) | no>. Needed: <now | before which step>.
 ```
 
-Omit **What I need from you** if nothing external is needed. Wait for the user's confirmation, then end with the concrete next command (`Next: /slice` for multi-slice work, or `forge` / `recast` for a single-session build; use `$` on Codex).
+Omit **What I need from you** if nothing external is needed. Wait for the user's confirmation, then end with `Next: /slice` (multi-slice work) or `Next: forge` / `recast` (single-session build).

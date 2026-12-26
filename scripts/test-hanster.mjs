@@ -2,7 +2,7 @@
 // Behavioral tests for Hanster Suite Wave 1: check-suite, codebase-map, dual-protocol guard hooks, and 4-agent installer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -763,6 +763,102 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     'Stop Point',
   ]) {
     assert.ok(setupSkill.includes(required), `setup-hanster/SKILL.md missing takeover contract phrase: ${required}`);
+  }
+});
+
+await test('check-suite enforces closing Next: handoffs and rejects unknown or mistyped slash commands', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hanster-next-check-'));
+  try {
+    for (const entry of [
+      'skills', '.claude-plugin', '.codex-plugin', '.agents', 'rules', 'guides',
+      'scripts', 'hooks', 'docs', 'plugin.json', 'hooks.json', 'GLOSSARY.md',
+    ]) {
+      cpSync(join(REPO_ROOT, entry), join(dir, entry), { recursive: true });
+    }
+
+    const forgePath = join(dir, 'skills/forge/SKILL.md');
+    const origForge = readFileSync(forgePath, 'utf8');
+    const baseForge = origForge.replace(/^.*Next:.*$/gm, '').trimEnd();
+
+    // 1. Missing Next: closing handoff must fail
+    writeFileSync(forgePath, `${baseForge}\n`);
+    const missing = checkSuite(dir);
+    assert.equal(missing.ok, false);
+    assert.ok(
+      missing.errors.some((e) => /forge\/SKILL\.md.*Next:/.test(e)),
+      `Expected missing Next: error for forge, got:\n${missing.errors.join('\n')}`
+    );
+
+    // 2. Next: buried earlier than the closing 6 non-empty lines must fail
+    writeFileSync(
+      forgePath,
+      `${baseForge}\n\nNext: \`prove\`\n\nLine 1\n\nLine 2\n\nLine 3\n\nLine 4\n\nLine 5\n\nLine 6\n`
+    );
+    const buried = checkSuite(dir);
+    assert.equal(buried.ok, false);
+    assert.ok(
+      buried.errors.some((e) => /forge\/SKILL\.md.*Next:/.test(e)),
+      `Expected buried Next: to fail, got:\n${buried.errors.join('\n')}`
+    );
+
+    // 3. Unknown slash commands — plain, quoted, underscore, and trailing-hyphen typos — must fail
+    for (const [sample, expectedCmd] of [
+      ['Next: `/ship`', '/ship'],
+      ['Next: `prove` or "/ship"', '/ship'],
+      ['Next: `prove` or /ask_hanster', '/ask_hanster'],
+      ['Next: `prove` or /launch-', '/launch-'],
+    ]) {
+      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
+      const res = checkSuite(dir);
+      assert.equal(res.ok, false, `Expected failure for: ${sample}`);
+      assert.ok(
+        res.errors.some((e) => e.includes(`unknown slash command "${expectedCmd}"`)),
+        `Expected unknown slash command "${expectedCmd}" for "${sample}", got:\n${res.errors.join('\n')}`
+      );
+    }
+
+    // 4. Prefixing a Worker Skill with "/" (plain or bold/quoted) must fail
+    for (const sample of ['Next: /verdict', 'Next: `prove` and **/verdict**', "Next: `prove` or '/verdict'"]) {
+      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
+      const workerSlash = checkSuite(dir);
+      assert.equal(workerSlash.ok, false, `Expected worker-slash failure for: ${sample}`);
+      assert.ok(
+        workerSlash.errors.some((e) => /prefixes Worker Skill "verdict" with "\/"/.test(e)),
+        `Expected worker slash prefix error for "${sample}", got:\n${workerSlash.errors.join('\n')}`
+      );
+    }
+
+    // 5. Bare Orchestrator Skill in backticks without "/" must fail
+    writeFileSync(forgePath, `${baseForge}\n\nEnd with \`Next: launch\`.\n`);
+    const bareOrch = checkSuite(dir);
+    assert.equal(bareOrch.ok, false);
+    assert.ok(
+      bareOrch.errors.some((e) => /Orchestrator Skill "launch" in backticks without "\/"/.test(e)),
+      `Expected bare Orchestrator error, got:\n${bareOrch.errors.join('\n')}`
+    );
+
+    // 6. Vacuous prose (even containing ordinary English words like "verdict" or "slice") must fail
+    for (const sample of ['Next: ask the user what to do.', 'Next: report the latest verdict and finish this slice.']) {
+      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
+      const vacuous = checkSuite(dir);
+      assert.equal(vacuous.ok, false, `Expected vacuous failure for: ${sample}`);
+      assert.ok(
+        vacuous.errors.some((e) => /must name at least one shipped skill/.test(e)),
+        `Expected missing shipped skill error for "${sample}", got:\n${vacuous.errors.join('\n')}`
+      );
+    }
+
+    // 7. Valid Next: with rooted paths (/api/health), /clear, Done, multi-line bullets, and onNext: prefix must pass
+    for (const sample of [
+      'See onNext: /bad, then Next: run `prove` against `/api/health` and `verdict`, or `/clear` when Done.',
+      '**Next:**\n- `prove` against `/tmp/plan.md`\n- `/launch` when ready',
+    ]) {
+      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
+      const valid = checkSuite(dir);
+      assert.equal(valid.ok, true, `Expected pass for "${sample}", got:\n${valid.errors.join('\n')}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
