@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node page-check.mjs <file.html | http://localhost:3000/route> [--json]
-// Exit: 0 pass, 1 problems found, 2 blocked (no Playwright or no browser)
+// Exit: 0 no detected defects (check reviews), 1 problems found, 2 blocked (no Playwright or no browser)
 
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -56,6 +56,7 @@ try {
 }
 
 const problems = [];
+const reviews = [];
 const report = (id, detail) => problems.push({ id, detail });
 const loadErrors = new Set();
 
@@ -156,7 +157,12 @@ async function auditThemes() {
       const page = await open({ viewport: { width, height }, colorScheme });
       await walk(page);
       const result = await page.evaluate(`(${runDomAuditInBrowser.toString()})()`);
-      for (const issue of result.issues) report(issue.id, `${colorScheme} ${width}px: ${issue.detail}`);
+      const state = `OS ${colorScheme}, ${width}px, ${result.surface} surface`;
+      for (const issue of result.issues) report(issue.id, `${state}: ${issue.detail}`);
+      for (const detail of result.reviews) reviews.push({ id: 'dom-review', detail: `${state}: ${detail}` });
+      if (result.surface !== colorScheme) {
+        reviews.push({ id: 'theme-unverified', detail: `${state}. Verify supported themes with the app's own controls.` });
+      }
       await page.context().close();
     }
   }
@@ -230,10 +236,12 @@ await checkResize(); // alone, because it compares frame rates
 await browser.close();
 for (const message of loadErrors) report('page-error', message.slice(0, 200));
 
+const verdict = problems.length ? 'FAIL' : reviews.length ? 'UNVERIFIED' : 'PASS';
 if (process.argv.includes('--json')) {
-  console.log(JSON.stringify({ target, pass: problems.length === 0, problems }, null, 2));
+  console.log(JSON.stringify({ target, verdict, pass: verdict === 'PASS', problems, reviews }, null, 2));
 } else {
   for (const p of problems) console.log(`FAIL ${p.id}: ${p.detail}`);
-  console.log(problems.length ? `${problems.length} problem(s). Fix, then run again.` : 'PASS. Still open the page and use it: this does not judge looks, copy, or flow.');
+  for (const r of reviews) console.log(`REVIEW ${r.id}: ${r.detail}`);
+  console.log(`${verdict}. ${problems.length} problem(s), ${reviews.length} review(s). Inspect the page and test its flows.`);
 }
 process.exit(problems.length ? 1 : 0);

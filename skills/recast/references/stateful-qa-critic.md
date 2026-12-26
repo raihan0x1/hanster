@@ -1,10 +1,12 @@
 # Phase 4 -- Live QA and verdict
 
-Run after implementation for polish, Design First, and Direct Code. Test the current build against the audit findings, project requirements, and choices recorded in the interview. Check anti-drift fidelity by verifying the agreed hierarchy, signature artifact, copy, actions, theme, responsive behavior, and motion on the rendered product. Inspect the final UI itself. Skip image comparisons, external uploads, and extra review stages.
+Test the running implementation against the audit and agreed direction. Check anti-drift fidelity by comparing the same route, state, theme and viewport with the last approved or liked render. Preserve the intended hierarchy, product details, copy, actions and motion. Keep captures private. Record any regression in a part the user wanted to keep.
 
 ## 1. All-route DOM and open-state checks
 
-Run the probe below across every reachable route and tab on desktop (`1440x900`) and mobile (`390x844`) in light and dark. Record any unavailable state. Pass the printed expression directly to `page.evaluate(probe)` or equivalent and await the promise it returns (raw CDP needs `awaitPromise: true`), then inspect `issues`, `reviews`, and `pass`. Repeat on open controls.
+Probe every reachable route and tab on desktop (`1440x900`) and mobile (`390x844`) in each supported theme. Pass the printed expression directly to `page.evaluate(probe)` or equivalent and await the returned promise (raw CDP needs `awaitPromise: true`). Repeat on open controls.
+
+`page-check` emulates OS preferences. Exit 0 means no detected defects. Read `verdict`, `problems` and `reviews`. The DOM probe’s `surface` estimates light or dark from the visible main background or body. A mismatch or `unknown` needs review. Use the app's theme control, verify the resulting state and colors, and rerun the probe. For an ambiguous background, inspect a representative opaque content surface. Record unsupported modes as out of scope and untested supported modes as unverified. Resolve native OS reviews separately.
 
 ```bash
 # One command for a static page or a route that needs no login:
@@ -38,7 +40,7 @@ The probe checks these failure classes:
 ## 2. 4-Pillar Validation (Flows, Accessibility, Responsiveness & Performance)
 
 Run on the primary routes (Desktop `1440x900` + Mobile `390x844`, Light & Dark):
-1. **Flows & Wiring:** `console.error === 0`, zero uncaught exceptions. Click filter/tab/sort/pagination/search controls and signature artifact interactions; confirm real DOM + URL param changes (persisting across reload and Back/Forward), 3-way empty/zero-match/error states, preserved confirmation flows (payments/approvals/irreversible actions stay protected), and `slop-scan.mjs <ui-root> --kept <snapshot>` `dropped=0` with zero undeclared CSS custom properties. Spot-check `js_palette_css_vars`: these have no CSS declaration and were excused only because a script builds variable names from an object with matching keys.
+1. **Flows & Wiring:** `console.error === 0`, zero uncaught exceptions. Click filter/tab/sort/pagination/search controls and signature artifact interactions; confirm real DOM + URL param changes (persisting across reload and Back/Forward), 3-way empty/zero-match/error states, preserved confirmation flows (payments/approvals/irreversible actions stay protected), and zero undeclared CSS custom properties. Spot-check `js_palette_css_vars`: these have no CSS declaration and were excused only because a script builds variable names from an object with matching keys.
 2. **Accessibility (A11y):** WCAG contrast (`>= 4.5:1` text, `>= 3.0:1` interactive controls/focus rings in Light+Dark and inverted dark panels); `Tab`/`Shift+Tab`/`Arrow`/`Enter`/`Escape` keyboard support with visible `:focus-visible`; modal focus trap & exact trigger focus return; semantic landmarks/labels; open-state picker parity across OS appearances; `prefers-reduced-motion` safety.
 3. **Responsiveness, 30% Interruption & Break-It Stress Probes:**
    - **Mid-Flight Interruption (`30%` Reversal Check):** Open primary dropdown/popover/dialog, then close/Escape `~70-100ms` later (~30% into transition). Confirm smooth reversal without jumping to full open, never ignoring clicks, and `pointer-events: none` while closing so background clicks succeed immediately.
@@ -52,19 +54,28 @@ Run on the primary routes (Desktop `1440x900` + Mobile `390x844`, Light & Dark):
 
 ## 3. Prove outcomes
 
-- Execute each agreed acceptance check in a test environment. Record the route, action, expected result, and actual observation. Use real input. A success toast alone cannot prove a save. Reload and check the updated value. Exercise failure and retry as well. Never perform a real payment, destructive operation, or external send for QA.
-- Use the same snapshot from Phase 1. Require `kept_check.dropped_count` = 0, zero Wave-2 pile-up files, and zero conditional row action drift. Review the final rendered screen for clipping, hierarchy, readable content, loaded webfonts, and state feedback. Run applicable build and project checks. Keep unrelated pre-existing failures visible.
+- Execute each agreed acceptance check in a test environment. Record the route, action, expected result, and actual observation. Use real input. Reload and check the saved value. For data-dependent previews, verify visible records survive reload and match the expected scope. Record whether they came from fixtures or a test service. Exercise failure and retry as well. Never perform a real payment, destructive operation, or external send for QA.
+- With a Phase 1 snapshot, run `slop-scan.mjs <ui-root> --kept <snapshot>` and require `kept_check.dropped_count` = 0. Check for zero Wave-2 pile-up files and zero conditional row action drift. Review the final rendered screen for clipping, hierarchy, readable content, loaded webfonts, and state feedback. Run applicable build and project checks. Keep unrelated pre-existing failures visible.
 - Record every required check. For untested items include the reason and the affected task. Count unresolved native menu reviews even if the probe returned `pass`. Treat an actual defect as a failure and an unavailable environment, missing permission, or tool as a blocker.
 
 ## 4. Report a verdict
 
 Write the current run's observations to a fresh private JSON file outside the repo. Replace all values with measured results. Add an entry per required flow and all unresolved checks. Use `null` for unknown measurements and `blocked` for concrete blockers. Include only applicable project checks in `project_checks_pass`.
 
+- In `theme_surfaces` map each supported mode to the verified surface. Use `unknown` for any unconfirmed result. A wrong theme after a requested switch also fails that flow.
+- Record every changed select and modal tested in `keyboard`, in flow order. Use an empty array only when no such controls apply. Record stable values before and after keyboard selection of a different option. Check the associated result (such as row order) in `flows`.
+- For each modal open from its trigger, Tab and Shift+Tab across both boundaries, close with Escape and check that focus returns to the exact trigger. Record a failed check even if the pointer flow worked.
+
 ```json
 {
   "dom_audit_pass": true, "dom_issues_count": 0, "unresolved_reviews_count": 0,
   "wiring_dropped": 0, "wave2_pileup_files": 0,
   "project_checks_pass": true, "rendered_ui_pass": true,
+  "theme_surfaces": {"light": "light", "dark": "dark"},
+  "keyboard": {
+    "selects": [{"before": "Recent", "expected": "Name", "observed": "Name"}],
+    "dialogs": [{"tab_contained": true, "escape_closed": true, "focus_returned": true}]
+  },
   "flows": [
     {"action": "F1 /settings save display name", "expected": "Name persists after reload",
      "observed": "Old name returned after reload", "pass": false}
@@ -74,7 +85,7 @@ Write the current run's observations to a fresh private JSON file outside the re
 }
 ```
 
-Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --evidence <private-qa.json> --json`. It evaluates reported evidence locally without uploading or saving anything. It cannot run the browser or detect omitted tasks. Do not mark an item true without evidence. Missing data and old evidence with no live flow results require fresh QA.
+Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --evidence <private-qa.json> --json`. It evaluates reported evidence locally without uploading or saving anything. It cannot run the browser or detect omitted tasks. Do not mark an item true without evidence. Older reports missing flow, keyboard or theme observations require fresh QA.
 
 - **FAIL** means a check exposed a defect. Fix within scope, repeat affected flows and regression checks, and evaluate updated evidence.
 - **BLOCKED** means a concrete obstacle prevented verification. Name it and the checks it affects.

@@ -173,11 +173,13 @@ flowchart TB
 
 #### `recast`
 
-**Buat apa:** Mengurus kualitas UI dan tampilan dari awal sampai akhir: audit langsung di browser, arah visual orisinal (kalau kamu kasih URL/HTML referensi, agen membukanya langsung di browser), wawancara satu keputusan per giliran, rencana poles, implementasi sekali jalan, dan **QA** (*Quality Assurance*, pengecekan kualitas langsung).
+Recast mengaudit tampilan di browser dan memakai kembali referensi serta keputusan dari sesi yang sama. Kamu bisa meminta audit saja, perbaikan aksesibilitas, desain ulang, atau prototipe.
 
-**Kapan dipakai:** Pakai untuk audit tampilan, poles antarmuka, desain ulang halaman, landing page, perbaikan mode gelap/aksesibilitas, atau prototipe HTML interaktif. Untuk arsitektur kode belakang layar pakai `blueprint`, dan untuk uji endpoint non-UI pakai `prove`.
+- **Polish only** memperbaiki bagian yang kamu tunjuk sambil mempertahankan tata letak dan identitas visual.
+- **Direct Code** menjadi pilihan utama kalau frontend sudah ada atau desain sudah disetujui. Untuk desain ulang, agen mengerjakan satu layar asli di branch baru. Kamu bisa mencobanya langsung sebelum perubahan diterapkan ke halaman lain.
+- **Design First** membuat HTML interaktif untuk proyek baru yang belum punya desain atau atas permintaanmu. Revisi biasanya disimpan di `.recast/mockups/`. Kalau kamu minta satu file, agen memperbarui `.recast/index.html` yang sama.
 
-**Hasil akhirnya:** Temuan berbasis bukti, lalu kamu memilih **Polish only** (poles tanpa ubah tata letak), **Design First** (mockup HTML offline di `.recast/mockups/` lengkap dengan font lokal untuk kamu coba dan revisi dulu), atau **Direct Code** (langsung ke kode asli). Setiap jalur ditutup dengan QA langsung berisi vonis `PASS`, `FAIL`, `BLOCKED`, atau `UNVERIFIED`.
+Recast mengecek tampilan dengan data contoh dan saat kosong jika relevan. Pengujian mencakup tema yang tampil, pilihan lewat keyboard, dan fokus dialog. Hasilnya `PASS`, `FAIL`, `BLOCKED`, atau `UNVERIFIED`.
 
 > **Contoh prompt:** `Pakai recast untuk audit halaman Pesanan di mode gelap, tes tombol Escape dan Enter pada menu jumlah baris, laporkan temuan saja.`
 > **Yang terjadi selanjutnya:** Agen menjalankan pengecekan DOM dan keyboard langsung, merangkum bug beserta bukti dan cara tesnya, lalu berhenti tanpa mengedit kode aplikasi.

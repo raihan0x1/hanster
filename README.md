@@ -180,7 +180,7 @@ Designs code architecture before implementation: core data shapes first (illegal
 
 #### `recast`
 
-End-to-end UI engineering: live audit, first-principles visual direction (external URLs/HTML are inspected live in a browser), one-decision-at-a-time interview, polish plan, single-pass build, and 4-pillar live QA. Use it for frontend audits, polish, redesigns, landing pages, accessibility/dark-mode fixes, or UI prototypes; use `blueprint` for code architecture or `prove` for non-UI checks. Pick **Polish only**, **Design First** (offline HTML mockups in `.recast/mockups/` with bundled local fonts, revised until approved), or **Direct Code**. Every path ends in live QA reporting `PASS`, `FAIL`, `BLOCKED`, or `UNVERIFIED`.
+Recast audits the live UI and reuses earlier references and feedback. **Polish only** keeps the layout. For an existing frontend or approved design, **Direct Code** is the default. For a redesign, try one working screen on a feature branch and approve the live preview before rollout. **Design First** starts with interactive offline HTML when starting from scratch without a design or when requested. Choose versioned previews under `.recast/mockups/` or request one `.recast/index.html` revised in place. Live QA reports `PASS`, `FAIL`, `BLOCKED`, or `UNVERIFIED`.
 
 > **Example:** `Use recast to audit the Orders page in dark mode, test Escape/Enter in the page-size menu, findings only.`
 > **Next:** Runs DOM/wiring probes and keyboard checks, lists prioritized defects with evidence, and stops without editing code.

@@ -77,26 +77,27 @@ export async function runDomAuditInBrowser() {
     return op;
   }
 
-  function effectiveBgInfo(el) {
+  function effectiveBgInfo(el, solidOnly = false) {
     const translucent = [];
     let cur = el;
     while (cur && cur.nodeType === 1) {
       const cs = getComputedStyle(cur);
       const parsed = parseRgba(cs.backgroundColor);
-      if (parsed && parsed.a >= 0.99) {
+      const image = cs.backgroundImage && cs.backgroundImage !== 'none';
+      if (parsed && parsed.a >= 0.99 && !(solidOnly && image)) {
         let out = parsed;
         for (let i = translucent.length - 1; i >= 0; i--) {
           out = compositeOver(translucent[i], out);
         }
         return { color: out, hasBgImage: false };
       }
-      if (cs.backgroundImage && cs.backgroundImage !== 'none') {
+      if (image) {
         return { color: null, hasBgImage: true };
       }
       if (parsed && parsed.a > 0) translucent.push(parsed);
       cur = cur.parentElement;
     }
-    if (translucent.length) {
+    if (!solidOnly && translucent.length) {
       const top = translucent.find((c) => c.a >= 0.75);
       if (top) return { color: top, hasBgImage: false };
     }
@@ -587,7 +588,13 @@ export async function runDomAuditInBrowser() {
   const slowCssImages = imageStates.filter((state) => state && !state.failed).map((state) => state.where);
   if (slowCssImages.length > 0) reviews.push('CSS image still loading after 5s: ' + slowCssImages.slice(0, 5).join(', '));
 
-  return { path: location.pathname, vw, pass: issues.length === 0, issues, reviews };
+  // OS preference can differ from the app. Leave midtones and image-backed surfaces for review.
+  const main = [...document.querySelectorAll('main, [role="main"]')].find(el =>
+    el.getBoundingClientRect().width && getComputedStyle(el).visibility === 'visible' && effectiveOpacity(el));
+  const background = effectiveBgInfo(main || document.body, true).color;
+  const luminance = background ? relLuminance(background) : NaN;
+  const surface = luminance >= 0.5 ? 'light' : luminance <= 0.18 ? 'dark' : 'unknown';
+  return { path: location.pathname, vw, surface, pass: issues.length === 0, issues, reviews };
 }
 
 export const DOM_AUDIT_IIFE = `(${runDomAuditInBrowser.toString()})()`;

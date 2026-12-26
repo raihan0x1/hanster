@@ -47,6 +47,16 @@ export async function runRecastCoreTests() {
   assert.match(guide('SKILL.md'), /no blanket ban, no new dependency/i);
   assert.match(guide('SKILL.md'), /One-Screen Pilot/i);
   assert.match(guide('SKILL.md'), /Design Before Code/i);
+  const routing = guide('SKILL.md').split('## Phase 2')[0];
+  assert.match(routing, /existing (?:UI|frontend).*Direct Code/i, 'route existing UI before proposing a design');
+  assert.match(routing, /approved design.*Direct Code/i, 'skip a second mockup for an approved design');
+  assert.match(routing, /no (?:UI|frontend).*no .*design.*Design First/i);
+  assert.match(guide('SKILL.md'), /feature branch[^]*One-Screen Pilot[^]*live preview[^]*explicit approval[^]*remaining routes/i);
+  const pilot = guide('SKILL.md').split('One-Screen Pilot')[1].split('**live preview**')[0];
+  assert.match(pilot, /populated state/i, 'a loaded shell alone cannot prove a data-dependent design');
+  assert.match(pilot, /empty state/i);
+  assert.match(pilot, /local (?:sample|fixture)/i);
+  assert.doesNotMatch(guide('SKILL.md'), /offer exactly two implementation paths|internal implementation check/i);
   assert.match(guide('SKILL.md'), /references\/creative-synthesis\.md/);
   assert.match(guide('SKILL.md'), /references\/design-before-code\.md/);
   assert.match(guide('SKILL.md'), /\.recast\/mockups\//);
@@ -112,6 +122,7 @@ export async function runRecastCoreTests() {
   assert.match(auditDoc, /no fixed question count/i);
   assert.match(auditDoc, /Mandatory Live Browser Inspection/i);
   assert.match(auditDoc, /Role-Split Multi-Reference Synthesis/i);
+  assert.match(auditDoc, /keep[^\n]*change[^\n]*avoid/i);
   assert.doesNotMatch(auditDoc, /Ask ONLY 3/i);
 
   const synthDoc = guide('references/creative-synthesis.md');
@@ -131,6 +142,7 @@ export async function runRecastCoreTests() {
 
   const dbc = guide('references/design-before-code.md');
   assert.match(dbc, /\.recast\/mockups\//);
+  assert.match(dbc, /\.recast\/index\.html/);
   assert.match(dbc, /git rev-parse --git-path info\/exclude/);
   assert.match(dbc, /fonts\//);
   assert.match(dbc, /\.woff2/);
@@ -165,6 +177,8 @@ export async function runRecastCoreTests() {
   assert.match(qa, /unloaded-css-image/);
   assert.match(qa, /data-must-see/);
   assert.match(qa, /privacy-gate\.mjs check-quality/);
+  const example = JSON.parse(qa.split('```json')[1].split('```')[0]);
+  assert.deepEqual(evaluateQualityGate(example).failed_criteria, ['flows'], 'the QA example should fail only its reported save');
   assert.match(qa, /light and dark app themes against both OS appearances, especially a light app on a dark OS/);
   assert.match(qa, /Native OS menus can be absent from DOM and page captures/);
   assert.match(qa, /4-Pillar Validation/i);
@@ -249,6 +263,8 @@ export async function runRecastCoreTests() {
       project_checks_pass: true,
       rendered_ui_pass: true,
       flows: [{ action: 'Save', expected: 'Persist', observed: 'Saved after reload', pass: true }],
+      theme_surfaces: { light: 'light' },
+      keyboard: { selects: [], dialogs: [] },
       accessibility_pass: true,
       responsive_pass: true,
       performance_pass: true,
@@ -282,6 +298,22 @@ export async function runRecastCoreTests() {
     ]) {
       const q = evaluateQualityGate({ ...goodEvidence, [field]: badVal });
       assert.equal(q.eligible, false, `quality gate should reject ${field}=${badVal}`);
+    }
+    const verdict = change => evaluateQualityGate({ ...goodEvidence, ...change }).verdict;
+    const select = { before: 'Recent', expected: 'Name', observed: 'Name' };
+    const dialog = { tab_contained: true, escape_closed: true, focus_returned: true };
+    const keyboard = { selects: [select], dialogs: [dialog] };
+    assert.equal(verdict({ keyboard, theme_surfaces: { light: 'light', dark: 'dark' } }), 'PASS');
+    assert.equal(verdict({ keyboard: { ...keyboard, selects: [select, { ...select, observed: 'Recent' }] } }), 'FAIL');
+    for (const key of Object.keys(dialog)) {
+      assert.equal(verdict({ keyboard: { ...keyboard, dialogs: [{ ...dialog, [key]: false }] } }), 'FAIL');
+    }
+    for (const theme_surfaces of [undefined, {}, { light: 'light', dark: 'light' }, { dark: 'unknown' }, { other: 'other' }]) {
+      assert.equal(verdict({ theme_surfaces }), 'UNVERIFIED');
+    }
+    for (const incomplete of [undefined, {}, { dialogs: [] }, { selects: [null], dialogs: [] },
+      { ...keyboard, selects: [{ ...select, before: 'Name' }] }, { ...keyboard, dialogs: [{ tab_contained: true }] }]) {
+      assert.equal(verdict({ keyboard: incomplete }), 'UNVERIFIED');
     }
     console.log('[css-var scan & quality-gate CLI] OK');
 

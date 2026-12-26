@@ -150,6 +150,24 @@ export function evaluateQualityGate(evidence = {}) {
     flows.length > 0 && flows.every((flow) => text(flow?.action) && text(flow.expected) && text(flow.observed) && flow.pass === true),
     flows.some((flow) => flow?.pass === false),
   );
+  const surfaces = Object.entries(data.theme_surfaces ?? {});
+  check('theme_surfaces', surfaces.length > 0 && surfaces.every(([mode, surface]) =>
+    (mode === 'light' || mode === 'dark') && surface === mode));
+
+  const { selects, dialogs } = data.keyboard ?? {};
+  check('keyboard.selects', Array.isArray(selects));
+  check('keyboard.dialogs', Array.isArray(dialogs));
+  if (Array.isArray(selects)) selects.forEach((item, i) => {
+    const measured = text(item?.before) && text(item.expected) && text(item.observed)
+      && item.before.trim() !== item.expected.trim();
+    const changed = measured && item.observed.trim() === item.expected.trim();
+    check(`keyboard.selects[${i}]`, changed, measured && !changed);
+  });
+  if (Array.isArray(dialogs)) dialogs.forEach((item, i) => {
+    for (const key of ['tab_contained', 'escape_closed', 'focus_returned']) {
+      check(`keyboard.dialogs[${i}].${key}`, item?.[key] === true, item?.[key] === false);
+    }
+  });
 
   // Old reports can supply negative evidence, never a substitute for live checks.
   if ('critic_verdict' in data) check('critic_verdict', data.critic_verdict === 'ship');
@@ -183,6 +201,7 @@ function runSelfTest() {
     dom_audit_pass: true, dom_issues_count: 0, unresolved_reviews_count: 0, wiring_dropped: 0,
     wave2_pileup_files: 0, project_checks_pass: true, rendered_ui_pass: true,
     flows: [{ action: 'Save', expected: 'Persisted', observed: 'Persisted after reload', pass: true }],
+    theme_surfaces: { light: 'light' }, keyboard: { selects: [], dialogs: [] },
     accessibility_pass: true, responsive_pass: true, performance_pass: true,
   };
   const checks = [

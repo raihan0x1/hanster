@@ -1,14 +1,18 @@
 // Run from the project root. Only open the local revision selected by the agent.
 import { spawnSync } from 'node:child_process';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function previewUrl(file) {
   const root = resolve('.recast', 'mockups');
+  const single = resolve('.recast', 'index.html');
   const path = realpathSync(file);
-  if (realpathSync(root) !== root || !path.startsWith(root + sep) || !/\.html$/i.test(path)) {
-    throw new Error('Choose a local HTML file inside .recast/mockups/');
+  const allowed = path === single
+    ? !lstatSync(file).isSymbolicLink()
+    : path.startsWith(root + sep) && realpathSync(root) === root && /\.html$/i.test(path);
+  if (!allowed) {
+    throw new Error('Choose .recast/index.html or a local HTML file inside .recast/mockups/');
   }
   const stat = statSync(path);
   if (!stat.isFile() || !stat.size) throw new Error('Expected a nonempty HTML file');
@@ -26,7 +30,7 @@ export function browserCommand(url, platform, env) {
 function main(args) {
   const [file, mode, ...extra] = args;
   if (!file || extra.length || ![undefined, '--describe', '--orca'].includes(mode)) {
-    throw new Error('Usage: node preview.mjs .recast/mockups/<revision>/index.html [--describe|--orca]');
+    throw new Error('Usage: node preview.mjs <.recast/index.html | .recast/mockups/<revision>/index.html> [--describe|--orca]');
   }
   const url = previewUrl(file);
   const orca = process.env.ORCA_CLI_COMMAND;

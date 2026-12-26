@@ -20,7 +20,7 @@ All 14 skills use unique one-word names (except `ask-hanster` and `setup-hanster
 | **1. Plan** | `/compass` | Orchestrator | Shipped | Reframe vague ideas into expert terms, run frontier decision interviews, update `GLOSSARY.md` & ADRs |
 | **1. Plan** | `/slice` | Orchestrator | Shipped | Synthesize seam-first specs and vertical-slice tickets with explicit dependencies |
 | **2. Design** | `blueprint` | Worker | Shipped | Deep module shape, data types first, competing designs, throwaway logic prototypes |
-| **2. Design** | `recast` | Worker | Shipped | UI/UX audit, bespoke visual direction, Design First HTML mockups, single-pass implementation, live browser QA |
+| **2. Design** | `recast` | Worker | Shipped | UI/UX audit, live frontend pilots for redesigns, offline HTML for new concepts or on request, browser QA |
 | **3. Build** | `forge` | Worker | Shipped | Vertical-slice implementation, agreed-seam TDD, smallest-complete-change ladder, parallel worktrees |
 | **3. Build** | `repro` | Worker | Shipped | Red-loop-first debugging, attack-the-premise after 2 failed fixes, benchmarked performance work |
 | **4. Test** | `prove` | Worker | Shipped | Live-app evidence, mutation/test-gap checks, project-local `verify-<app>` harness generator |

@@ -19,24 +19,39 @@ const pageCheck = (name, html) => new Promise((done) => {
   let out = '';
   const child = spawn(process.execPath, [dir + '/page-check.mjs', file, '--json']);
   child.stdout.on('data', (chunk) => (out += chunk));
-  child.on('close', (code) => done({ code, ids: new Set(JSON.parse(out).problems.map((p) => p.id)) }));
+  child.on('close', (code) => {
+    const result = JSON.parse(out);
+    done({ ...result, code, ids: new Set(result.problems.map((p) => p.id)) });
+  });
 });
 const spin = '@keyframes spin { to { rotate: 1turn } } i { display: block; width: 40px; height: 40px; background: #06c }';
-const [broken, sound] = await Promise.all([
+const [broken, sound, fixedLight] = await Promise.all([
   pageCheck('broken.html', `<style>${spin} i { animation: spin 2s linear infinite } h1 { width: 100px; font-size: 60px }</style>
     <h1>Unbreakable</h1><div style="width:2200px">wide</div><i></i><button style="height:20px">Go</button>
     <script>const loop = () => requestAnimationFrame(loop); loop(); addEventListener('resize', loop); missing()</script>`),
   pageCheck('sound.html', `<style>${spin} @media (prefers-reduced-motion: no-preference) { i { animation: spin 2s linear infinite } }
+    body {color-scheme:light dark; background:Canvas; color:CanvasText}
     button { min-width: 88px; height: 48px; background: #fff; color: #111; border: 2px solid #111 }</style>
     <h1>Steady</h1><i></i><button>Pause</button>`),
+  pageCheck('manual.html', `<style>body { background:white; color:black } select {width:100px; height:48px}</style>
+    <select aria-label="Rows per page"><option>20</option></select>`),
 ]);
 rmSync(pageDir, { recursive: true });
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
   assert(broken.ids.has(id), `page-check missed ${id}`);
 }
 assert.equal(broken.code, 1);
+assert.equal(broken.verdict, 'FAIL');
 assert.deepEqual([...sound.ids], [], 'page-check must stay silent on a sound page');
 assert.equal(sound.code, 0);
+assert.equal(sound.verdict, 'PASS');
+assert.deepEqual(sound.reviews, []);
+assert.equal(fixedLight.code, 0);
+assert.equal(fixedLight.verdict, 'UNVERIFIED');
+assert.equal(fixedLight.pass, false);
+assert.deepEqual(fixedLight.problems, []);
+assert.equal(fixedLight.reviews.filter(r => r.id === 'theme-unverified' && /OS dark.*light/.test(r.detail)).length, 2);
+assert(fixedLight.reviews.some(r => /native.*target OS/i.test(r.detail)));
 console.log('page-check (widths, text, touch, motion, resize, errors) passed');
 
 const probe = run(dir + '/dom-audit.mjs', '--print');
@@ -67,6 +82,7 @@ try {
       await select.evaluate(el => el.style.width = '80px');
       const wideNative = await audit();
       assert.equal(wideNative.pass, true);
+      assert.equal(wideNative.surface, theme);
       assert.equal(wideNative.reviews.length, 1);
       assert.match(wideNative.reviews[0], /native.*target OS.*contrast/i);
       await page.keyboard.press('Tab');
