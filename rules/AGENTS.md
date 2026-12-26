@@ -32,4 +32,4 @@ Never cut: trust-boundary validation, data-loss prevention, security, accessibil
 ## Suite Entry Points
 - Need direction, a multi-step workflow, or an audit of an external skill link? Run `/ask-hanster`.
 - Onboarding a repository for the first time? Run `/setup-hanster` inside that project.
-- **Closing `Next:` handoff:** Match the active client's skill syntax (`/skill` on Claude Code & Antigravity, `$skill` on Codex, skill name on OpenCode). When the task is genuinely finished, end with `Next: Done` (close or start a fresh session) — never invent extra skill runs.
+- **Closing `Next:` handoff:** Match the active client's skill syntax (`/skill` on Claude Code & Antigravity, `$skill` on Codex, skill name on OpenCode). Only when no unverified or unshipped work remains, end with `Next: Done` (close or `/clear` for a fresh session) — never invent extra skill runs, and never use `Done` to skip `prove`, `verdict`, or `/launch`.

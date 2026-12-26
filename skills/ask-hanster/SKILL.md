@@ -26,7 +26,7 @@ Use this when the user asks for advice, wants to learn the workflow, or is unsur
 
 1. Match the situation to one **Lifecycle Stage** (`Plan → Design → Build → Test → Deploy → Maintain` or `Anytime`) using [suite-map.md](./references/suite-map.md).
 2. State the recommended skill (or **No skill needed — ask directly** for plain questions and trivial 1-line tweaks) and explain *why* in 1–3 plain sentences.
-3. Close with `Next:` naming the recommended skill (or `No skill needed`), followed by at most one copyable command/prompt block right below it.
+3. Close with at most one copyable command/prompt block followed by `Next:` naming the recommended skill (or `Next: Done` when no skill is needed).
 4. **Stop without editing files or running heavy tasks.**
 
 ### Mode B — Real task or mixed request ("fix X, add Y, audit this repo")

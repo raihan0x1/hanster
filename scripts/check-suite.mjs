@@ -85,18 +85,28 @@ function checkNextHandoff(slug, rawMd, shippedSet, errors) {
   }
 
   const tail = lines.slice(-6);
-  const nextLines = tail.filter((l) => /\bNext:/.test(l));
-  if (!nextLines.length) {
+  const firstNextIdx = tail.findIndex((l) => /\bNext:/.test(l));
+  if (firstNextIdx < 0) {
     errors.push(`${slug}/SKILL.md must end with an explicit "Next:" closing handoff.`);
     return;
   }
 
-  const nextText = nextLines
-    .map((l) => l.slice(l.indexOf('Next:') + 'Next:'.length))
-    .join(' ');
+  const firstLine = tail[firstNextIdx];
+  const nextMatch = firstLine.match(/\bNext:/);
+  const afterPos = nextMatch.index + nextMatch[0].length;
+  const firstSlice =
+    firstLine[afterPos] === '`'
+      ? firstLine.slice(afterPos + 1)
+      : nextMatch.index > 0 && firstLine[nextMatch.index - 1] === '`'
+        ? `\`${firstLine.slice(afterPos)}`
+        : firstLine.slice(afterPos);
+  const nextText = [firstSlice, ...tail.slice(firstNextIdx + 1)].join('\n');
 
-  for (const m of nextText.matchAll(/(?:^|[\s(`\[])\/([a-z][a-z0-9-]*)\b/g)) {
+  // Validate slash-prefixed commands after Next: while ignoring rooted paths (/api/health) and relative paths (.scratch/...).
+  const slashTokens = [];
+  for (const m of nextText.matchAll(/(?:^|[\s(`\[*_"'])\/([a-z][a-z0-9_-]*)(?![a-z0-9_/-])/g)) {
     const cmd = m[1];
+    slashTokens.push(cmd);
     if (BUILTIN_NEXT_SLASH.has(cmd)) continue;
     if (!shippedSet.has(cmd)) {
       errors.push(`${slug}/SKILL.md Next: handoff references unknown slash command "/${cmd}".`);
@@ -105,11 +115,24 @@ function checkNextHandoff(slug, rawMd, shippedSet, errors) {
     }
   }
 
-  const mentionsShipped = [...shippedSet].some((s) =>
-    new RegExp(`(?<![a-z0-9-])/?${s.replace(/-/g, '\\-')}(?![a-z0-9-])`).test(nextText)
+  // Require shipped skills in backticks or /command form (so ordinary prose like "report the latest verdict" cannot pass),
+  // and flag backticked Orchestrator Skills that omit their leading "/".
+  const codeSpans = [...nextText.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  const orchestrators = [...EXPECTED_TIERS].filter(([, tier]) => tier === 'orchestrator').map(([s]) => s);
+  for (const span of codeSpans) {
+    for (const orch of orchestrators) {
+      if (new RegExp(`(?<![a-z0-9_/-])${orch.replace(/-/g, '\\-')}(?![a-z0-9_-])`).test(span)) {
+        errors.push(`${slug}/SKILL.md Next: handoff writes Orchestrator Skill "${orch}" in backticks without "/" (use "/${orch}").`);
+      }
+    }
+  }
+
+  const hasSlashSkill = slashTokens.some((cmd) => shippedSet.has(cmd));
+  const hasBacktickedSkill = codeSpans.some((span) =>
+    [...shippedSet].some((s) => new RegExp(`(?<![a-z0-9_-])/?${s.replace(/-/g, '\\-')}(?![a-z0-9_-])`).test(span))
   );
-  if (!mentionsShipped) {
-    errors.push(`${slug}/SKILL.md Next: handoff must name at least one shipped skill.`);
+  if (!hasSlashSkill && !hasBacktickedSkill) {
+    errors.push(`${slug}/SKILL.md Next: handoff must name at least one shipped skill (in backticks or /command form).`);
   }
 }
 
@@ -155,6 +178,9 @@ export function checkSuite(root = REPO_ROOT) {
 
     const mdManual = /disable-model-invocation:\s*true/i.test(fm.raw);
     const expectedTier = EXPECTED_TIERS.get(slug);
+    if (!expectedTier) {
+      errors.push(`Skill "${slug}" must be registered in EXPECTED_TIERS.`);
+    }
     if (expectedTier === 'orchestrator' && !mdManual) {
       errors.push(`${slug}/SKILL.md is an Orchestrator Skill and must set disable-model-invocation: true.`);
     }
