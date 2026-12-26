@@ -9,6 +9,9 @@ Audit -> first-principles direction and interview -> polish plan -> implement on
 
 Work in the user's language. Start from their actual product, medium, and primary task. Originate standalone visual systems from first principles without copying sibling repos or external template packs. Reuse decisions already made. For an explicit audit, prototype, or QA **only** request, honor that boundary and name the deliverable tested. Never report app QA from an audit or prototype.
 
+- For **Web/App UI**, run Phase 1–4 below.
+- For **static brand & repo visual assets** (logos, emblems, README banners, OG social previews), skip DOM/UI phases and follow [brand-assets.md](./references/brand-assets.md) directly.
+
 ## Phase 1 — Audit the existing experience
 
 Read [audit and direction](./references/audit-and-direction.md). Inspect the brief, product docs, existing `DESIGN.md`, routes, live callers, shared controls, and actual task flows. **Visually open real in-repo assets** (existing logos, screenshots, artwork, and `.woff2` fonts inside the target project) so you never hallucinate cheap vector substitutes -- while keeping sibling repos opt-in only. Check responsive layout, keyboard, loading, empty, failure, success, and interruption. Keep production files untouched. When the app cannot run, state which findings are source-only.
