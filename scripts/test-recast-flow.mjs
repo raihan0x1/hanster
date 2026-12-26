@@ -14,7 +14,9 @@ export async function runWorkflowTests(browser, probe) {
     cwd: root, encoding: 'utf8', env: { ...process.env, CI: 'true' },
   });
   const page = await browser.newPage();
+  const cdp = await page.context().newCDPSession(page);
   try {
+    await cdp.send('DOMStorage.enable');
     const dir = join(root, '.recast/mockups/review #1/r01');
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'index.html');
@@ -66,13 +68,63 @@ export async function runWorkflowTests(browser, probe) {
         if (localStorage.name) document.title = localStorage.name;
         document.querySelector('#save').onclick = () => { localStorage.name = 'Updated' };
       </script>` : ''));
-      await page.goto(url);
+      await page.goto(url, { waitUntil: 'load' });
       assert.equal((await page.evaluate(probe)).pass, true);
-      await page.getByRole('button', { name: 'Save' }).click();
-      await page.reload();
-      const observed = await page.title();
+      if (working) {
+        assert.equal(await page.evaluate(() => typeof document.querySelector('#save')?.onclick), 'function');
+      }
+      // Wait for Chromium's browser-side Storage Service to commit the async Mojo Put before reloading
+      // so RenderDocument teardown on file:// cannot race ahead of localStorage persistence.
+      let storageCommitted = null;
+      let storageCommittedFallback = null;
+      let cleanupStorageWait = () => {};
+      if (working) {
+        const { frameTree } = await cdp.send('Page.getFrameTree');
+        const { storageKey } = await cdp.send('Storage.getStorageKeyForFrame', { frameId: frameTree.frame.id });
+        storageCommitted = new Promise((resolveCommit, rejectCommit) => {
+          const timer = setTimeout(() => {
+            cleanupStorageWait();
+            rejectCommit(new Error('Timed out waiting for browser-side localStorage commit before reload'));
+          }, 5000);
+          const onEvent = ({ storageId, key, newValue }) => {
+            if (storageId?.isLocalStorage && key === 'name' && newValue === 'Updated') {
+              cleanupStorageWait();
+              resolveCommit();
+            }
+          };
+          cleanupStorageWait = () => {
+            clearTimeout(timer);
+            cdp.off('DOMStorage.domStorageItemAdded', onEvent);
+            cdp.off('DOMStorage.domStorageItemUpdated', onEvent);
+          };
+          cdp.on('DOMStorage.domStorageItemAdded', onEvent);
+          cdp.on('DOMStorage.domStorageItemUpdated', onEvent);
+          storageCommittedFallback = async () => {
+            const { entries } = await cdp.send('DOMStorage.getDOMStorageItems', {
+              storageId: { storageKey, isLocalStorage: true },
+            });
+            if (entries.some(([k, v]) => k === 'name' && v === 'Updated')) {
+              cleanupStorageWait();
+              resolveCommit();
+            }
+          };
+        });
+      }
+      try {
+        await page.getByRole('button', { name: 'Save' }).click();
+        if (working) {
+          assert.equal(await page.evaluate(() => localStorage.name), 'Updated');
+          await storageCommittedFallback();
+          await storageCommitted;
+        }
+      } finally {
+        cleanupStorageWait();
+      }
+      await page.reload({ waitUntil: 'load' });
+      // Read document.title directly; page.title() catches transient evaluation errors and returns "".
+      const observed = await page.evaluate(() => document.title);
       const flow = { action: 'Save name', expected: 'Updated name after reload', observed, pass: observed === 'Updated' };
-      assert.equal(flow.pass, working);
+      assert.equal(flow.pass, working, `expected working=${working}, observed title=${JSON.stringify(observed)}`);
       assert.equal(report({ ...evidence, flows: [flow] }), working ? 'PASS' : 'FAIL');
       const qa = partial => evaluateQualityGate({ ...evidence, flows: [flow], ...partial }).verdict;
       assert.equal(qa({ blocked: ['OS menu'] }), working ? 'BLOCKED' : 'FAIL');
@@ -92,6 +144,7 @@ export async function runWorkflowTests(browser, probe) {
     assert.deepEqual(JSON.parse(dropped.stdout).kept_check.dropped.ids, ['save']);
     console.log('[preview, preserved wiring, live Save outcome and QA verdicts] OK');
   } finally {
+    await cdp.detach().catch(() => {});
     await page.close();
     rmSync(root, { recursive: true, force: true });
   }
