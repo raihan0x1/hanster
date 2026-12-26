@@ -5,7 +5,7 @@
 The MIT License in [`LICENSE`](./LICENSE) (`Copyright (c) 2026 Raihan (raihan0x1)`) applies **only to original code, scripts, tests, and documentation authored by Raihan for `recast`**, including commercial use, modification, and redistribution:
 
 - Original files authored by Raihan under `skills/recast/`:
-  - `SKILL.md` and `references/{audit-and-direction,creative-synthesis,design-before-code,persuade-pages,senior-craft-recipes,stateful-qa-critic}.md` *(original prose and structure only — excluding third-party adapted portions governed by Sections 2–4 below)*
+  - `SKILL.md` and `references/{audit-and-direction,brand-assets,creative-synthesis,design-before-code,persuade-pages,senior-craft-recipes,stateful-qa-critic}.md` *(original prose and structure only — excluding third-party adapted portions governed by Sections 2–4 below)*
   - `scripts/{slop-scan,dom-audit,page-check,privacy-gate,preview}.mjs` *(original zero-dependency Node scripts)*
   - `examples/{pilot-desk,four-shaft,tuk}.html` *(original example pages; the bundled fonts are excluded, see below)*
 - Recast-dedicated test, CI, and constraint artifacts in this repository:
