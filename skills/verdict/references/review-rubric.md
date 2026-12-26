@@ -10,6 +10,8 @@ When a change looks small but touches shared state, interfaces, schemas, or depe
 4. **Level 4 (Executed check):** ran a real test or minimal script proving the invariant holds.
 5. **Level 5 (Live repro):** verified directly inside the running application or staging environment.
 
+**Runtime dependency upgrades:** when a diff bumps auth, security, DB, or HTTP runtime dependencies, mocked unit tests top out at Level 3 — inspect upstream release notes or installed `dist` behavior for breaking defaults (new SSRF/CORS/strict checks or required env vars) and require Level 4–5 runtime proof or an explicit `Not checked:` warning.
+
 ## 2. Built-In Code Smell Baseline (Advisory; Repo `CODING_STANDARDS.md` Overrides)
 
 Flag only when concrete readability, testability, or change-cost harm is visible:

@@ -2,7 +2,7 @@
 // Behavioral tests for Hanster Suite Wave 1: check-suite, codebase-map, dual-protocol guard hooks, and 4-agent installer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -763,6 +763,71 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     'Stop Point',
   ]) {
     assert.ok(setupSkill.includes(required), `setup-hanster/SKILL.md missing takeover contract phrase: ${required}`);
+  }
+});
+
+await test('check-suite enforces closing Next: handoffs and rejects unknown or mistyped slash commands', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hanster-next-check-'));
+  try {
+    for (const entry of [
+      'skills', '.claude-plugin', '.codex-plugin', '.agents', 'rules', 'guides',
+      'scripts', 'hooks', 'docs', 'plugin.json', 'hooks.json', 'GLOSSARY.md',
+    ]) {
+      cpSync(join(REPO_ROOT, entry), join(dir, entry), { recursive: true });
+    }
+
+    const forgePath = join(dir, 'skills/forge/SKILL.md');
+    const origForge = readFileSync(forgePath, 'utf8');
+
+    // 1. Missing Next: closing handoff must fail
+    writeFileSync(forgePath, origForge.replace(/^.*Next:.*$/gm, ''));
+    const missing = checkSuite(dir);
+    assert.equal(missing.ok, false);
+    assert.ok(
+      missing.errors.some((e) => /forge\/SKILL\.md.*Next:/.test(e)),
+      `Expected missing Next: error for forge, got:\n${missing.errors.join('\n')}`
+    );
+
+    // 2. Unknown slash command (/ship) in Next: must fail
+    writeFileSync(forgePath, `${origForge.replace(/^.*Next:.*$/gm, '').trimEnd()}\n\nNext: /ship\n`);
+    const unknown = checkSuite(dir);
+    assert.equal(unknown.ok, false);
+    assert.ok(
+      unknown.errors.some((e) => /unknown slash command "\/ship"/.test(e)),
+      `Expected unknown slash command error, got:\n${unknown.errors.join('\n')}`
+    );
+
+    // 3. Prefixing a Worker Skill with "/" (/verdict) in Next: must fail
+    writeFileSync(forgePath, `${origForge.replace(/^.*Next:.*$/gm, '').trimEnd()}\n\nNext: /verdict\n`);
+    const workerSlash = checkSuite(dir);
+    assert.equal(workerSlash.ok, false);
+    assert.ok(
+      workerSlash.errors.some((e) => /prefixes Worker Skill "verdict" with "\/"/.test(e)),
+      `Expected worker slash prefix error, got:\n${workerSlash.errors.join('\n')}`
+    );
+
+    // 4. Vacuous Next: naming no shipped skill must fail
+    writeFileSync(forgePath, `${origForge.replace(/^.*Next:.*$/gm, '').trimEnd()}\n\nNext: ask the user what to do.\n`);
+    const vacuous = checkSuite(dir);
+    assert.equal(vacuous.ok, false);
+    assert.ok(
+      vacuous.errors.some((e) => /must name at least one shipped skill/.test(e)),
+      `Expected missing shipped skill error, got:\n${vacuous.errors.join('\n')}`
+    );
+
+    // 5. Built-in /clear alongside a real shipped skill + Done stays valid
+    writeFileSync(
+      forgePath,
+      `${origForge.replace(/^.*Next:.*$/gm, '').trimEnd()}\n\nNext: prove and verdict, or /clear when Done.\n`
+    );
+    const valid = checkSuite(dir);
+    assert.equal(
+      valid.errors.some((e) => e.startsWith('forge/SKILL.md')),
+      false,
+      `Expected no forge errors for valid Next: + /clear + Done, got:\n${valid.errors.join('\n')}`
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

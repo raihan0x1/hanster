@@ -45,4 +45,4 @@ Present findings ordered **most severe first**, showing for each item:
 - **Target level** (`Architecture` / `Lint-Hook` / `Test` / `CODING_STANDARDS` / `Skill-Prose` / `Delete bloat`),
 - **Exact proposed change** and **how to verify it catches the old mistake**.
 
-**Wait for explicit user approval** before editing any rule, lint config, hook, or skill file (keep rule/skill changes in their own clean commit separate from feature code). Once approved changes are applied and verified, end with the concrete next command (`Next: /launch` to ship the commit, or return to the feature task; use `$` on Codex).
+**Wait for explicit user approval** before editing any rule, lint config, hook, or skill file (keep rule/skill changes in their own clean commit separate from feature code). Once approved changes are applied and verified, end with `Next: /launch` to ship the commit (or `Next: Done` once shipped / if no changes were needed).

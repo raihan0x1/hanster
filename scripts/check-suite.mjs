@@ -57,6 +57,8 @@ function readJson(relPath, errors, root = REPO_ROOT) {
   }
 }
 
+const BUILTIN_NEXT_SLASH = new Set(['clear', 'compact']);
+
 function checkRelativeLinks(filePath, errors) {
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
@@ -70,12 +72,54 @@ function checkRelativeLinks(filePath, errors) {
   }
 }
 
+function checkNextHandoff(slug, rawMd, shippedSet, errors) {
+  const body = rawMd.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const lines = body
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  // Recast keeps its mandatory third-party license/credits paragraph at EOF.
+  while (lines.length && /^\*License\b.*\*$/.test(lines[lines.length - 1])) {
+    lines.pop();
+  }
+
+  const tail = lines.slice(-6);
+  const nextLines = tail.filter((l) => /\bNext:/.test(l));
+  if (!nextLines.length) {
+    errors.push(`${slug}/SKILL.md must end with an explicit "Next:" closing handoff.`);
+    return;
+  }
+
+  const nextText = nextLines
+    .map((l) => l.slice(l.indexOf('Next:') + 'Next:'.length))
+    .join(' ');
+
+  for (const m of nextText.matchAll(/(?:^|[\s(`\[])\/([a-z][a-z0-9-]*)\b/g)) {
+    const cmd = m[1];
+    if (BUILTIN_NEXT_SLASH.has(cmd)) continue;
+    if (!shippedSet.has(cmd)) {
+      errors.push(`${slug}/SKILL.md Next: handoff references unknown slash command "/${cmd}".`);
+    } else if (EXPECTED_TIERS.get(cmd) !== 'orchestrator') {
+      errors.push(`${slug}/SKILL.md Next: handoff prefixes Worker Skill "${cmd}" with "/" (only Orchestrator Skills use "/").`);
+    }
+  }
+
+  const mentionsShipped = [...shippedSet].some((s) =>
+    new RegExp(`(?<![a-z0-9-])/?${s.replace(/-/g, '\\-')}(?![a-z0-9-])`).test(nextText)
+  );
+  if (!mentionsShipped) {
+    errors.push(`${slug}/SKILL.md Next: handoff must name at least one shipped skill.`);
+  }
+}
+
 export function checkSuite(root = REPO_ROOT) {
   const errors = [];
   const skillsDir = join(root, 'skills');
   const shipped = existsSync(skillsDir)
     ? readdirSync(skillsDir).filter((d) => !d.startsWith('.') && existsSync(join(skillsDir, d, 'SKILL.md'))).sort()
     : [];
+  const shippedSet = new Set(shipped);
 
   if (!shipped.length) errors.push('No skills found under skills/');
   if (shipped.includes('ask-raihan')) {
@@ -140,6 +184,9 @@ export function checkSuite(root = REPO_ROOT) {
         }
       }
     }
+
+    // Verify every shipped skill declares an explicit closing Next: handoff
+    checkNextHandoff(slug, rawMd, shippedSet, errors);
   }
 
   // 2. Validate 4-agent plugin manifests and version parity

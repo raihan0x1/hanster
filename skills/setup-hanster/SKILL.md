@@ -60,4 +60,4 @@ Report:
 - Backup path and exact legacy files/folders removed,
 - Exact Hanster Blueprint files created or upgraded (with paths),
 - Commands verified vs `unverified`,
-- Concrete next command: `Next: /ask-hanster <task>` for daily work (or `/compass <idea>` for a fresh feature, `recast` for UI work; use `$` on Codex).
+- `Next: /ask-hanster <task>` for daily work, `/compass <idea>` for a new feature, `recast` for UI work, or `Done` if only onboarding this repo.

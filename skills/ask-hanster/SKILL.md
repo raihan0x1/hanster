@@ -26,7 +26,7 @@ Use this when the user asks for advice, wants to learn the workflow, or is unsur
 
 1. Match the situation to one **Lifecycle Stage** (`Plan → Design → Build → Test → Deploy → Maintain` or `Anytime`) using [suite-map.md](./references/suite-map.md).
 2. State the recommended skill (or **No skill needed — ask directly** for plain questions and trivial 1-line tweaks) and explain *why* in 1–3 plain sentences.
-3. Give at most one copyable example prompt.
+3. Close with `Next:` naming the recommended skill (or `No skill needed`), followed by at most one copyable command/prompt block right below it.
 4. **Stop without editing files or running heavy tasks.**
 
 ### Mode B — Real task or mixed request ("fix X, add Y, audit this repo")
@@ -51,7 +51,7 @@ Use this when the user wants work done now.
 4. **Honor the 3 Stop Points (and Unattended / AFK Runs):**
    - Always pause for explicit confirmation: (1) after a non-trivial plan, design, or scope is agreed (before editing code), (2) before pushing to a protected branch, opening a public release, or deploying, and (3) before any irreversible or destructive action (data deletion, schema drop, force-push, history rewrite).
    - **Unattended / AFK mode:** once the user approves a plan upfront and asks to run unattended on a feature branch, continue without stopping for minor reversible choices, log assumptions and `shortcut:` notes in the closing report, work around blocked items to finish safe tasks, and pause only at irreversible boundaries.
-5. **Manage context at phase boundaries:** when finishing a major phase (planning → building → reviewing), consult [phase-boundaries.md](./references/phase-boundaries.md) and suggest the cheapest clean move (`Continue`, `/clear`, handoff, subagent, or `/compact`).
+5. **Close each phase cleanly:** when finishing a major phase (Plan → Build → Test → Deploy), read [phase-boundaries.md](./references/phase-boundaries.md) and end with a 1-line `Phase boundary:` move (`Continue`, `/clear`, handoff, subagent, or `/compact`) plus a `Next:` line naming the next stage skill — or `Next: Done` when the task is genuinely finished.
 
 ### Mode C — Evaluate an external skill link ("do we need this skill?")
 
@@ -69,3 +69,7 @@ Use this when the user shares a GitHub URL, skill repository, or local skill pat
 - Never install, uninstall, or mutate third-party global skills automatically.
 - Never claim a check passed without running it and reading its output; label results `proven`, `unverified`, or `blocked`.
 - Disagree honestly when a premise or plan has a flaw; "nothing needs changing" is a valid answer.
+
+## Closing Handoff
+
+End every reply with `Next:` naming the concrete next skill (for example `/compass`, `/slice`, `forge`, `recast`, `prove`, `verdict`, `/launch`, or `/evolve`) — or `Next: Done` (close or `/clear` for a fresh session) when nothing further is needed.

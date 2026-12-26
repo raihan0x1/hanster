@@ -20,6 +20,7 @@ Before stating that a feature works, a bug is fixed, or checks pass:
    - **`failed`** — reproduced a failing check or defect.
    - **`blocked`** — missing credentials, environment, browser, or tool (never count as passed).
    - **`unverified`** — not executed in this turn.
+   - **Never hide skipped suites inside `proven`:** env-gated or conditionally skipped suites (such as DB integration tests skipped when `TEST_DATABASE_URL` is unset) must be listed explicitly as `unverified` or `blocked`, even when the parent command exits 0.
 
 ## 2. Real-Artifact Verification Ladder
 
@@ -33,6 +34,7 @@ Enforce three live-verification rules whenever driving a running server or brows
 - **Edge-case interactive mutations:** exercise every mutating or destructive UI control on boundary inputs (e.g., single-line vs multi-line text, empty/min/max values), not just built-in happy-path presets.
 - **Fail on browser HTTP >= 400:** live browser checks must fail on any unexpected network response with `status >= 400` (such as `404 /favicon.ico` or silent failed API requests), not only uncaught `pageerror` or console exceptions.
 - **Single-script server harness:** prefer running live server boot, readiness poll, verification probes, and teardown in one shell invocation using `trap cleanup EXIT` so background servers never leak or die prematurely across separate subshells.
+- **Auth entry & upgrade boundaries:** when touching auth/SSO/onboarding or upgrading runtime dependencies, exercise the **unauthenticated entry flow** and upgraded runtime boundary (not only pre-authenticated tabs or mocks); if the repo already ships a smoke/verify script (such as `smoke:*`), propose extending it before generating a new `verify-<app>` harness.
 
 ## 3. Diff-Scoped Test-Gap & Mutation Sanity Check
 
@@ -54,4 +56,4 @@ Summarize:
 - Exact commands/flows executed and observed results (`proven` / `failed` / `blocked` / `unverified`),
 - Any test gap or mutation issue caught and fixed,
 - Remaining gaps or prerequisites explicitly noted,
-- Concrete next step: `verdict` for independent review (or `/launch` if review already passed; `repro` if checks failed).
+- `Next:` `verdict` for independent review (or `/launch` if review already passed; `repro` if checks failed).

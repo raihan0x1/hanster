@@ -13,7 +13,7 @@ Find how the app builds, starts from a clean state, seeds fixtures, exposes heal
 3. **Drive:** repeatable commands/scripts exercising each core user flow through stable interfaces (CLI args, HTTP endpoints, accessible UI labels/roles).
 4. **Evidence:** write logs, JSON responses, or screenshots to a dedicated evidence directory **outside** the temporary workspace that Cleanup deletes, so proof survives cleanup.
 5. **Cleanup:** stop only the PIDs/containers you started and remove only temporary directories you created.
-6. **Feature Map (`feature-map.md`):** user-POV list of core flows, each with 4 compact fields:
+6. **Feature Map (`feature-map.md`):** user-POV list of core flows (for authenticated apps, include at least one unauthenticated entry / auth-config health check alongside logged-in flows), each with 4 compact fields:
    - **Flow:** what the user accomplishes,
    - **Preconditions:** fixtures/state needed,
    - **Drive command:** exact repeatable check,
