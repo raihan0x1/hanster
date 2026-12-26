@@ -9,7 +9,7 @@ The MIT License in [`LICENSE`](./LICENSE) (`Copyright (c) 2026 Raihan (raihan0x1
   - `scripts/{slop-scan,dom-audit,page-check,privacy-gate,preview}.mjs` *(original zero-dependency Node scripts)*
   - `examples/{pilot-desk,four-shaft,tuk}.html` *(original example pages; the bundled fonts are excluded, see below)*
 - Recast-dedicated test, CI, and constraint artifacts in this repository:
-  - `scripts/check-recast.mjs`, `scripts/test-recast-core.mjs`, `scripts/test-recast-flow.mjs`, `.github/workflows/recast.yml`
+  - `scripts/check-recast.mjs`, `scripts/test-recast-core.mjs`, `scripts/test-recast-flow.mjs`, `.github/workflows/ci.yml`
   - Only the `# Recast pagination` section of `CONSTRAINTS.md` (authored for Recast pagination checks; excluding any general or non-Recast repository constraints)
 
 **Explicitly excluded from `skills/recast/LICENSE`:**

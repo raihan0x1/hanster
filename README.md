@@ -1,4 +1,9 @@
-# ![raihan0x1/hanster](./docs/skills.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/banner-dark.webp">
+  <img alt="raihan0x1/hanster — 14 engineering skills for coding agents" src="./docs/banner-light.webp">
+</picture>
+
+[![CI](https://img.shields.io/github/actions/workflow/status/raihan0x1/hanster/ci.yml?branch=main&style=flat-square&label=CI&labelColor=121A2E)](https://github.com/raihan0x1/hanster/actions/workflows/ci.yml)
 
 A self-contained engineering skill suite for coding agents — built to turn vibe coding into disciplined software craft across the 6-stage lifecycle (`Plan → Design → Build → Test → Deploy → Maintain`) with zero dependency on third-party engineering packs.
 
@@ -284,7 +289,7 @@ All 7 Orchestrator skills (`/ask-hanster`, `/setup-hanster`, `/compass`, `/slice
 
 ## Run the checks
 
-From a clone of this repository, use the [CI setup](./.github/workflows/recast.yml) for Playwright and Chromium. The Recast command includes the core tests and [pagination checks](./CONSTRAINTS.md).
+From a clone of this repository, use the [CI setup](./.github/workflows/ci.yml) for Playwright and Chromium. The Recast command includes the core tests and [pagination checks](./CONSTRAINTS.md).
 
 ```bash
 node scripts/check-suite.mjs
