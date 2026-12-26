@@ -52,4 +52,4 @@ Always pause and obtain explicit user approval before:
 - Merging a PR, publishing a package, or deploying to production,
 - Running any irreversible migration or customer-facing cutover.
 
-When pausing, state in one plain sentence what will run once approved. After the release completes, end with `Next: Done` (close or `/clear` for a fresh session) — or `Next: forge` if another slice remains, `/evolve` only if recurring friction surfaced, or `/checkup` if requested.
+When pausing, state in one plain sentence what will run once approved. On non-Claude hosts (Antigravity, Codex, OpenCode), `guard-protected-push` hard-denies direct `main`/`master` and force pushes even after chat approval — never promise the agent will run them; offer a feature-branch push + PR instead, or hand the user the exact `git push` command to run in their terminal. After the release completes, end with `Next: Done` (close or `/clear` for a fresh session) — or `Next: forge` if another slice remains, `/evolve` only if recurring friction surfaced, or `/checkup` if requested.
