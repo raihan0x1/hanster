@@ -95,10 +95,11 @@ export async function runDomAuditInBrowser() {
       const z = zOf(cs);
       const under = raised ? z < zOf(own) || (z === zOf(own) && before) : z < 0;
       const fill = parseRgba(cs.backgroundColor);
-      const image = cs.backgroundImage && cs.backgroundImage !== 'none';
+      const image = (cs.backgroundImage && cs.backgroundImage !== 'none') || /^(?:canvas|video|img)$/i.test(layer.tagName);
       if (!under || (!image && !(fill && fill.a >= 0.99)) || effectiveOpacity(layer) < 0.99) continue;
       const r = layer.getBoundingClientRect();
-      if (r.left > inside.left + 1 || r.right < inside.right - 1 || r.top > inside.top + 1 || r.bottom < inside.bottom - 1) continue;
+      const follows = cs.position === 'fixed' && r.height >= innerHeight * 0.9; // behind the words wherever they scroll
+      if (r.left > inside.left + 1 || r.right < inside.right - 1 || (!follows && (r.top > inside.top + 1 || r.bottom < inside.bottom - 1))) continue;
       if (!best || z >= best.z) best = { z, color: image ? null : fill, hasBgImage: Boolean(image) };
     }
     return best;

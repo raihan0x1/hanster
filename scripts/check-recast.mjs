@@ -59,11 +59,14 @@ assert(!reviewed(paced, 'no-picture'), 'a drawn picture must count as one');
 const long = (move, press = '') => `<style>* { margin: 0 } body { font: 20px sans-serif } section { height: 1000px; padding: 200px 24px } button { width: 200px; height: 48px } ${press}</style>
   <main>${'<section><h2>Chapter</h2><div class="art" style="width:300px;height:300px;background:#a31"></div><button>Choose</button></section>'.repeat(5)}</main>
   <script>addEventListener('scroll', () => { for (const el of document.querySelectorAll('.art')) { const t = Math.min(1, Math.max(0, 1 - el.getBoundingClientRect().top / innerHeight)); ${move} } }, { passive: true })</script>`;
-const [stillPage, fadingPage, livingPage] = await Promise.all([
+const looping = `<canvas width="900" height="700" style="position:fixed;inset:0;z-index:-1"></canvas><script>(function f(){requestAnimationFrame(f)})()</script>`;
+const [stillPage, fadingPage, livingPage, loopPage] = await Promise.all([
   pageCheck('still.html', long(''), '--landing'),
   pageCheck('fading.html', long('el.style.opacity = .3 + t * .7;'), '--landing'),
   pageCheck('living.html', long("el.style.clipPath = `inset(0 ${50 - t * 50}% 0 0)`;", 'button:active { transform: scale(.96) }'), '--landing'),
+  pageCheck('loop.html', long('') + looping, '--landing'),
 ]);
+assert(!reviewed(loopPage, 'still-page'), 'a scene that always draws cannot be called still');
 assert(reviewed(stillPage, 'still-page') && reviewed(fadingPage, 'still-page'), 'a page that does not respond to scrolling passed');
 assert(!reviewed(livingPage, 'still-page'), 'a scene driven by scroll must count');
 assert(reviewed(stillPage, 'dead-press') && !reviewed(livingPage, 'dead-press'), 'press feedback judged wrongly');
@@ -267,6 +270,10 @@ try {
       await page.setContent(layered(layer, text));
       assert.equal(await has('low-contrast-text'), low, `sibling ground "${layer}" judged wrongly`);
     }
+
+    // A fixed scene stays behind words that are still below the window, so its CSS colours prove nothing.
+    await page.setContent('<style>body { margin:0; background:#fffdf8 } canvas { position:fixed; inset:0; width:100vw; height:100vh; z-index:-1 } p { margin-top:2000px; color:#fffaf0 }</style><canvas></canvas><p>Cream words over a drawn sea</p>');
+    assert.equal(await has('low-contrast-text'), false, 'words over a fixed scene judged by the page colour');
 
     // 3. Unloaded / broken @font-face webfont detection
     await page.setContent(`<style>

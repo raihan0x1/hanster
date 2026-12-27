@@ -265,6 +265,10 @@ async function checkScrollResponse() {
   if (!landing) return;
   const page = await open({ viewport: { width: 1440, height: 900 } });
   const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  const drawsAlways = (alone) => page.evaluate((ids) => [...document.querySelectorAll('canvas')].some((el) => {
+    const r = el.getBoundingClientRect();
+    return ids.includes(String(window.__ids.get(el))) && r.width * r.height > innerWidth * innerHeight * 0.15;
+  }), [...alone]);
   if (end > 1800) {
     let alive = 0;
     let stops = 0;
@@ -275,13 +279,14 @@ async function checkScrollResponse() {
       await page.waitForTimeout(250);
       const idle = await poses(page);
       const alone = new Set(changed(rest, idle));
+      if (await drawsAlways(alone)) continue; // what scrolling adds to a looping scene has to be watched
       await page.mouse.move(720, 450);
       await page.mouse.wheel(0, 160);
       await page.waitForTimeout(350);
       stops++;
       if (changed(idle, await poses(page)).some((id) => !alone.has(id))) alive++;
     }
-    if (alive < stops / 3) reviews.push({ id: 'still-page', detail: `scrolling moves something at ${alive} of ${stops} places. Give the chapters scenes that scrolling plays. See references/motion-and-feel.md` });
+    if (stops && alive < stops / 3) reviews.push({ id: 'still-page', detail: `scrolling moves something at ${alive} of ${stops} places. Give the chapters scenes that scrolling plays. See references/motion-and-feel.md` });
   }
   await page.context().close();
 }
