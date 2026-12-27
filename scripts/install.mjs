@@ -115,6 +115,27 @@ function quoteCmd(nodeBin, scriptPath, extra = '') {
   return `"${nodeBin}" "${scriptPath}"${extra ? ` ${extra}` : ''}`;
 }
 
+function rewriteHookEntry(entry, repoRoot, nodeBin, clientFlag) {
+  const m = String(entry?.command || '').match(/hooks[\\/]([a-z0-9-]+\.mjs)\b/);
+  if (!m) return { ...entry };
+  const script = m[1];
+  const extra = script.startsWith('guard-') ? clientFlag : '';
+  return { ...entry, command: quoteCmd(nodeBin, join(repoRoot, 'hooks', script), extra) };
+}
+
+function loadHookManifest(repoRoot, relPath, nodeBin, clientFlag) {
+  const raw = JSON.parse(readFileSync(join(repoRoot, relPath), 'utf8'));
+  const rewriteGroup = (grp) =>
+    Array.isArray(grp.hooks)
+      ? { ...grp, hooks: grp.hooks.map((h) => rewriteHookEntry(h, repoRoot, nodeBin, clientFlag)) }
+      : rewriteHookEntry(grp, repoRoot, nodeBin, clientFlag);
+  const mapEvents = (obj) =>
+    Object.fromEntries(Object.entries(obj).map(([ev, groups]) => [ev, Array.isArray(groups) ? groups.map(rewriteGroup) : groups]));
+  if (raw['hanster-suite']) return mapEvents(raw['hanster-suite']);
+  if (raw.hooks) return mapEvents(raw.hooks);
+  return mapEvents(raw);
+}
+
 function syncAgentHooks(agent, dest, repoRoot, { dryRun, uninstall, actions, backupRoot, nodeBin }) {
   if (agent === 'opencode') {
     syncOpenCodePlugin(dest, repoRoot, { dryRun, uninstall, actions, backupRoot });
@@ -131,32 +152,13 @@ function syncAgentHooks(agent, dest, repoRoot, { dryRun, uninstall, actions, bac
   }
 
   const next = structuredClone(data);
-  const cmdSession = quoteCmd(nodeBin, join(repoRoot, 'hooks', 'session-context.mjs'));
-  const clientFlag = agent === 'codex' ? '--client codex' : '';
-  const cmdSecrets = quoteCmd(nodeBin, join(repoRoot, 'hooks', 'guard-secrets.mjs'), clientFlag);
-  const cmdDelete = quoteCmd(nodeBin, join(repoRoot, 'hooks', 'guard-delete-outside.mjs'), clientFlag);
-  const cmdPush = quoteCmd(nodeBin, join(repoRoot, 'hooks', 'guard-protected-push.mjs'), clientFlag);
+  const clientFlag = agent === 'codex' ? '--client codex' : agent === 'claude-code' ? '--client claude' : '';
 
   if (agent === 'antigravity') {
     if (uninstall) {
       delete next['hanster-suite'];
     } else {
-      next['hanster-suite'] = {
-        SessionStart: [{ type: 'command', command: cmdSession, timeout: 10 }],
-        PreToolUse: [
-          {
-            matcher: 'run_command|read_file|write_file|edit_file|view_file|grep_search|write_to_file|replace_file_content|multi_replace_file_content',
-            hooks: [{ type: 'command', command: cmdSecrets, timeout: 5 }],
-          },
-          {
-            matcher: 'run_command',
-            hooks: [
-              { type: 'command', command: cmdDelete, timeout: 5 },
-              { type: 'command', command: cmdPush, timeout: 5 },
-            ],
-          },
-        ],
-      };
+      next['hanster-suite'] = loadHookManifest(repoRoot, 'hooks.json', nodeBin, clientFlag);
     }
   } else {
     const hooksObj = next.hooks && typeof next.hooks === 'object' ? next.hooks : (next.hooks = {});
@@ -171,21 +173,9 @@ function syncAgentHooks(agent, dest, repoRoot, { dryRun, uninstall, actions, bac
     const ss = stripHanster(hooksObj.SessionStart);
     const pre = stripHanster(hooksObj.PreToolUse);
     if (!uninstall) {
-      ss.push({
-        matcher: 'startup|clear|compact',
-        hooks: [{ type: 'command', command: cmdSession, timeout: 10 }],
-      });
-      pre.push({
-        matcher: 'Bash|Read|Write|Edit|MultiEdit',
-        hooks: [{ type: 'command', command: cmdSecrets, timeout: 5 }],
-      });
-      pre.push({
-        matcher: 'Bash',
-        hooks: [
-          { type: 'command', command: cmdDelete, timeout: 5 },
-          { type: 'command', command: cmdPush, timeout: 5 },
-        ],
-      });
+      const manifest = loadHookManifest(repoRoot, join('hooks', 'claude-codex-hooks.json'), nodeBin, clientFlag);
+      ss.push(...(manifest.SessionStart || []));
+      pre.push(...(manifest.PreToolUse || []));
     }
     if (ss.length) hooksObj.SessionStart = ss;
     else delete hooksObj.SessionStart;
@@ -315,6 +305,17 @@ function isSymlink(p) {
   }
 }
 
+function isCopiedGlobalRule(dest, src, platform) {
+  if (platform !== 'win32') return false;
+  try {
+    const st = lstatSync(dest);
+    if (!st.isFile() || st.isSymbolicLink()) return false;
+    return existsSync(src) && readFileSync(dest, 'utf8') === readFileSync(src, 'utf8');
+  } catch {
+    return false;
+  }
+}
+
 export function runInstall({
   home = homedir(),
   repoRoot = REPO_ROOT,
@@ -324,6 +325,7 @@ export function runInstall({
   withGlobalRule = false,
   withHooks = false,
   nodeBin = resolveDefaultNodeBin(),
+  platform = process.platform,
 } = {}) {
   const actions = [];
   const skills = discoverShippedSkills(repoRoot);
@@ -346,9 +348,10 @@ export function runInstall({
           }
         }
       }
+      const ruleSrc = join(repoRoot, 'rules', 'AGENTS.md');
       const ruleDest = ruleTargets[agent];
       if (withGlobalRule && agent === 'claude-code') removeLegacyClaudeRule(home, repoRoot, { dryRun, actions });
-      if (withGlobalRule && ruleDest && pointsInto(ruleDest, repoRoot)) {
+      if (withGlobalRule && ruleDest && (pointsInto(ruleDest, repoRoot) || isCopiedGlobalRule(ruleDest, ruleSrc, platform))) {
         actions.push({ op: 'unlink', dest: ruleDest });
         if (!dryRun) unlinkSync(ruleDest);
       }

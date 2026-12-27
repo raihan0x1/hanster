@@ -3,11 +3,23 @@
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { emitAllow, emitAsk, isShellTool, parseEvent, readHookPayload, splitShellSegments, unwrapCommandTokens } from './lib.mjs';
+import {
+  emitAllow,
+  emitAsk,
+  findShellCArg,
+  isShellTool,
+  parseEvent,
+  parseGitInvocation,
+  readHookPayload,
+  splitShellSegments,
+  tokenizeShellWords,
+  unquotePathWord,
+  unquoteShellWord,
+  unwrapCommandTokens,
+} from './lib.mjs';
 
 const PROTECTED_BRANCHES = new Set(['main', 'master']);
-const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
-const unquote = (token) => token.replace(/^['"]|['"]$/g, '');
+const BRANCH_OPT_WITH_VALUE = new Set(['-U', '--unified', '--conflict', '--pathspec-from-file']);
 
 function currentBranch(cwd) {
   try {
@@ -37,43 +49,73 @@ function allowsMainPush(cwd, env) {
   }
 }
 
+function resolveBranchSwitchTarget(subcommand, rest) {
+  if (subcommand === 'checkout' && rest.includes('--')) return null;
+  const createRe = subcommand === 'switch' ? /^-[a-zA-Z]*?[cC](.*)$/ : /^-[a-zA-Z]*?[bB](.*)$/;
+  let afterDash = false;
+  const positionals = [];
+  for (let i = 0; i < rest.length; i++) {
+    const t = rest[i];
+    if (!afterDash) {
+      if (t === '--') {
+        afterDash = true;
+        continue;
+      }
+      if (t === '-d' || t === '--detach') return null;
+      if (/^--(?:orphan|create|force-create)=/.test(t)) return t.slice(t.indexOf('=') + 1);
+      if (/^--(?:orphan|create|force-create)$/.test(t)) return rest[i + 1] || '';
+      if (BRANCH_OPT_WITH_VALUE.has(t)) {
+        i++;
+        continue;
+      }
+      if (!t.startsWith('--')) {
+        const cm = t.match(createRe);
+        if (cm) return cm[1] || rest[i + 1] || '';
+      }
+      if (t.startsWith('-')) continue;
+    }
+    positionals.push(t);
+  }
+  if (positionals.length !== 1) return null;
+  const target = positionals[0];
+  if (subcommand === 'switch') return target === '-' ? null : target;
+  // Non-creating `git checkout` can restore files (`.`, `README.md`, `HEAD`), so never clobber `main` with non-protected targets.
+  return PROTECTED_BRANCHES.has(target) ? target : null;
+}
+
 export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
   if (!ev || !isShellTool(ev.toolName) || !ev.command || depth > 2) return null;
   let currentDir = ev.cwd || process.cwd();
   let switchedTo = '';
 
   for (const seg of splitShellSegments(ev.command)) {
-    const rawTokens = seg.match(/'[^']*'|"[^"]*"|\S+/g) || [];
-    const tokens = unwrapCommandTokens(rawTokens);
+    const tokens = unwrapCommandTokens(tokenizeShellWords(seg));
     if (!tokens.length) continue;
 
-    if (/^(sh|bash|zsh)$/.test(tokens[0]) && tokens[1] === '-c' && tokens[2]) {
-      const nested = checkProtectedPushEvent({ ...ev, command: unquote(tokens[2]), cwd: currentDir }, env, depth + 1);
-      if (nested) return nested;
-      continue;
+    if (/^(sh|bash|zsh)$/.test(tokens[0])) {
+      const codeArg = findShellCArg(tokens.slice(1));
+      if (codeArg) {
+        const nested = checkProtectedPushEvent({ ...ev, command: unquoteShellWord(codeArg), cwd: currentDir }, env, depth + 1);
+        if (nested) return nested;
+        continue;
+      }
     }
     if (tokens[0] === 'cd' && tokens[1]) {
-      currentDir = resolve(currentDir, unquote(tokens[1]).replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir()));
+      currentDir = resolve(currentDir, unquotePathWord(tokens[1]).replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir()));
       switchedTo = '';
       continue;
     }
-    if (tokens[0] !== 'git') continue;
+    const git = parseGitInvocation(tokens, currentDir);
+    if (!git) continue;
 
-    let gitCwd = currentDir;
-    let idx = 1;
-    while (idx < tokens.length && tokens[idx].startsWith('-')) {
-      if (tokens[idx] === '-C' && tokens[idx + 1]) gitCwd = resolve(gitCwd, unquote(tokens[idx + 1]));
-      idx += GIT_OPTIONS_WITH_VALUE.has(tokens[idx]) ? 2 : 1;
-    }
-    const rest = tokens.slice(idx + 1).map(unquote);
-    if (tokens[idx] === 'checkout' || tokens[idx] === 'switch') {
-      // The hook runs before the whole chain, so `git switch main && git push` has not moved HEAD yet.
-      const created = rest.findIndex((t) => /^-[bBcC]$/.test(t));
-      if (created >= 0) switchedTo = rest[created + 1] || '';
-      else if (rest.length === 1 && PROTECTED_BRANCHES.has(rest[0])) switchedTo = rest[0];
+    const { gitCwd, subcommand, rest } = git;
+    if (subcommand === 'checkout' || subcommand === 'switch') {
+      // The hook runs before the whole chain, so `git switch -q main && git push` has not moved HEAD yet.
+      const target = resolveBranchSwitchTarget(subcommand, rest);
+      if (target !== null) switchedTo = target;
       continue;
     }
-    if (tokens[idx] !== 'push') continue;
+    if (subcommand !== 'push') continue;
     const pushedBranch = () => switchedTo || currentBranch(gitCwd);
 
     if (rest.some((t) => t === '--dry-run' || t === '-n')) continue;

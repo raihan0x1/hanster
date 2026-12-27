@@ -1,6 +1,7 @@
 // Shared I/O and shell-parsing helpers for Hanster Suite hooks (Claude Code, Codex, Antigravity, OpenCode).
 // Fail-open on malformed stdin or internal error so a hook defect never bricks unrelated work.
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 export function readHookPayload() {
   try {
@@ -20,16 +21,17 @@ export function isCodexClient(payload, env = process.env, argv = process.argv) {
   }
   if (env.HANSTER_HOOK_CLIENT === 'codex') return true;
   if (env.HANSTER_HOOK_CLIENT === 'claude') return false;
-  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX || env.CODEX_HOME) return true;
+  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return true;
   if (payload && typeof payload === 'object') {
     if ('codex_thread_id' in payload) return true;
-    if (
-      typeof payload.transcript_path === 'string' &&
-      /(^|[\\/])\.codex([\\/]|$)/i.test(payload.transcript_path)
-    ) {
-      return true;
+    if (typeof payload.transcript_path === 'string') {
+      if (/(^|[\\/])\.codex([\\/]|$)/i.test(payload.transcript_path)) return true;
+      if (/(^|[\\/])\.claude([\\/]|$)/i.test(payload.transcript_path)) return false;
     }
   }
+  // Check positive Claude Code env before falling back to CODEX_HOME, which multi-agent users often export globally.
+  if (env.CLAUDE_PROJECT_DIR || env.CLAUDE_CODE_ENTRYPOINT || env.CLAUDECODE) return false;
+  if (env.CODEX_HOME) return true;
   return false;
 }
 
@@ -59,6 +61,7 @@ export function parseEvent(payload, env = process.env) {
               : typeof args.SearchPath === 'string'
                 ? args.SearchPath
                 : '',
+      globPattern: '',
       cwd:
         typeof payload.cwd === 'string' && payload.cwd
           ? payload.cwd
@@ -69,12 +72,19 @@ export function parseEvent(payload, env = process.env) {
   }
 
   const input = payload.tool_input || {};
+  const filePath =
+    typeof input.file_path === 'string' && input.file_path
+      ? input.file_path
+      : typeof input.path === 'string' && input.path
+        ? input.path
+        : '';
   return {
     isAntigravity: false,
     isCodex: isCodexClient(payload, env),
     toolName: String(payload.tool_name || ''),
     command: typeof input.command === 'string' ? input.command : '',
-    filePath: typeof input.file_path === 'string' ? input.file_path : '',
+    filePath,
+    globPattern: typeof input.glob === 'string' ? input.glob : '',
     cwd: typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd(),
   };
 }
@@ -223,12 +233,150 @@ export function unwrapCommandTokens(quotedTokens) {
   return rest;
 }
 
+export const SHELL_WORD_RE = /(?:'[^']*'|"(?:\\.|[^"\\])*"|\\[\s\S]?|[^\s'"\\])+/g;
+
+export function tokenizeShellWords(segment) {
+  return segment.match(SHELL_WORD_RE) || [];
+}
+
+export function unquoteShellWord(word) {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  for (let i = 0; i < word.length; i++) {
+    const ch = word[i];
+    const next = word[i + 1];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && !inSingle) {
+      if (!inDouble || next === '$' || next === '`' || next === '"' || next === '\\' || next === '\n') {
+        escaped = true;
+        continue;
+      }
+      out += ch;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+const WIN_PATH_RE = /^(?:[A-Za-z]:\\|\\\\|\.\.?\\)/;
+
+function stripOuterQuotes(word) {
+  if (
+    word.length >= 2 &&
+    ((word[0] === '"' && word[word.length - 1] === '"') || (word[0] === "'" && word[word.length - 1] === "'"))
+  ) {
+    return word.slice(1, -1);
+  }
+  return null;
+}
+
+// Unquote a shell word once while preserving Windows drive/UNC/relative backslashes (which POSIX unescaping would strip).
+export function unquotePathWord(word, platform = process.platform) {
+  if (!word) return '';
+  const inner = stripOuterQuotes(word);
+  if (platform === 'win32') return inner ?? word;
+  if (WIN_PATH_RE.test(word)) return word;
+  if (inner !== null && WIN_PATH_RE.test(inner)) return inner;
+  return unquoteShellWord(word);
+}
+
+const SHELL_LONG_OPT_WITH_VALUE = new Set(['--rcfile', '--init-file']);
+
+export function findShellCArg(args) {
+  let hasC = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = unquoteShellWord(args[i]);
+    if (a === '--' || a === '-') {
+      return hasC && i + 1 < args.length ? args[i + 1] : null;
+    }
+    if (!a.startsWith('-') && !a.startsWith('+')) {
+      return hasC ? args[i] : null;
+    }
+    if (a.startsWith('--')) {
+      if (SHELL_LONG_OPT_WITH_VALUE.has(a)) i++;
+      continue;
+    }
+    const flags = a.slice(1);
+    if (a.startsWith('-') && flags.includes('c')) hasC = true;
+    if (/[oO]/.test(flags)) i++;
+  }
+  return null;
+}
+
+const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
+
+export function parseGitInvocation(tokens, baseDir, resolveDir = (dir, base) => resolve(base, dir)) {
+  if (tokens[0] !== 'git') return null;
+  let gitCwd = baseDir;
+  let workTree = '';
+  let idx = 1;
+  while (idx < tokens.length) {
+    const rawTok = tokens[idx];
+    const outer = stripOuterQuotes(rawTok);
+    const splitSource = outer ?? rawTok;
+    const eqIdx = splitSource.indexOf('=');
+    const optName = eqIdx > 0 ? unquotePathWord(splitSource.slice(0, eqIdx)) : unquotePathWord(rawTok);
+    if (!optName.startsWith('-')) break;
+    if (optName === '--' && eqIdx < 0) {
+      idx++;
+      break;
+    }
+    if (optName === '-C' && eqIdx < 0 && tokens[idx + 1]) {
+      gitCwd = resolveDir(unquotePathWord(tokens[idx + 1]), gitCwd) || gitCwd;
+      idx += 2;
+      continue;
+    }
+    if (optName === '-C' && eqIdx > 0) {
+      const rawDir = unquotePathWord(splitSource.slice(eqIdx + 1));
+      if (rawDir) gitCwd = resolveDir(rawDir, gitCwd) || gitCwd;
+      idx++;
+      continue;
+    }
+    if (optName.startsWith('-C') && optName.length > 2 && eqIdx < 0) {
+      const rawDir = unquotePathWord(splitSource.slice(2));
+      if (rawDir) gitCwd = resolveDir(rawDir, gitCwd) || gitCwd;
+      idx++;
+      continue;
+    }
+    if (optName === '--work-tree' && eqIdx < 0 && tokens[idx + 1]) {
+      workTree = resolveDir(unquotePathWord(tokens[idx + 1]), gitCwd) || workTree;
+      idx += 2;
+      continue;
+    }
+    if (optName === '--work-tree' && eqIdx > 0) {
+      const rawDir = unquotePathWord(splitSource.slice(eqIdx + 1));
+      if (rawDir) workTree = resolveDir(rawDir, gitCwd) || workTree;
+      idx++;
+      continue;
+    }
+    idx += eqIdx < 0 && GIT_OPTIONS_WITH_VALUE.has(optName) ? 2 : 1;
+  }
+  const subcommand = idx < tokens.length ? unquotePathWord(tokens[idx]) : '';
+  const rest = idx < tokens.length ? tokens.slice(idx + 1).map((t) => unquotePathWord(t)) : [];
+  return { gitCwd, workTree, subcommand, rest };
+}
+
 export function isShellTool(toolName) {
   return /^(Bash|run_command)$/i.test(toolName);
 }
 
 export function isFileTool(toolName) {
-  return /^(Read|Write|Edit|MultiEdit|read_file|write_file|edit_file|view_file|grep_search|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(
+  return /^(Read|Write|Edit|MultiEdit|Grep|read_file|write_file|edit_file|view_file|grep_search|write_to_file|replace_file_content|multi_replace_file_content)$/i.test(
     toolName
   );
 }

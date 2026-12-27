@@ -6,7 +6,12 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 
-const DEFAULT_BUDGET = Number(process.env.HANSTER_MAP_CHARS || 2000);
+function parseBudget(raw, fallback = 2000) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+const DEFAULT_BUDGET = parseBudget(process.env.HANSTER_MAP_CHARS, 2000);
 const MAX_FILES = 4000;
 const MAX_READ_BYTES = 65536;
 const SRC_EXT = /\.(py|js|jsx|mjs|cjs|ts|tsx|go|rs|rb|java|kt|php|swift|cs)$/;
@@ -93,6 +98,7 @@ function extractNames(file, text) {
 }
 
 export function buildCodebaseMap(root = process.cwd(), { budget = DEFAULT_BUDGET } = {}) {
+  const maxChars = parseBudget(budget, DEFAULT_BUDGET);
   const absRoot = resolve(root);
   const files = listFiles(absRoot)
     .filter((f) => SAFE_PATH.test(f) && SRC_EXT.test(f) && !SKIP_DIR.test(f) && !SKIP_FILE.test(f))
@@ -124,7 +130,7 @@ export function buildCodebaseMap(root = process.cwd(), { budget = DEFAULT_BUDGET
     const perFileLimit = perFile.length > 8 ? 1 : 3;
     const unique = [...new Set(perFile.flatMap((n) => n.slice(0, perFileLimit)))];
     const line = `${dir}/: ${unique.slice(0, 30).join(', ')}${unique.length > 30 ? ', ...' : ''}`;
-    if (used + line.length > budget) {
+    if (used + line.length > maxChars) {
       skipped++;
       continue;
     }

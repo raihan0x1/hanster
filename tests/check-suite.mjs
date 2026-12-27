@@ -290,6 +290,12 @@ export function checkSuite(root = REPO_ROOT) {
         errors.push(`hooks.json references missing hook script: ./hooks/${m[1]}`);
       }
     }
+    const agySecretsGroup = (agyHooks['hanster-suite']?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-secrets.mjs'))
+    );
+    if (!agySecretsGroup || !String(agySecretsGroup.matcher || '').split('|').includes('grep_search')) {
+      errors.push('hooks.json guard-secrets matcher must include grep_search.');
+    }
   }
   if (ccHooks) {
     const raw = JSON.stringify(ccHooks);
@@ -297,6 +303,12 @@ export function checkSuite(root = REPO_ROOT) {
       if (!existsSync(join(root, 'hooks', m[1]))) {
         errors.push(`hooks/claude-codex-hooks.json references missing hook script: hooks/${m[1]}`);
       }
+    }
+    const ccSecretsGroup = (ccHooks.hooks?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-secrets.mjs'))
+    );
+    if (!ccSecretsGroup || !String(ccSecretsGroup.matcher || '').split('|').includes('Grep')) {
+      errors.push('hooks/claude-codex-hooks.json guard-secrets matcher must include Grep.');
     }
   }
 

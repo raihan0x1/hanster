@@ -3,7 +3,17 @@
 // Safe template files (.env.example, .env.sample, .env.template, .env.dist) remain allowed.
 import { basename, resolve } from 'node:path';
 import {
-  emitAllow, emitDeny, isFileTool, isShellTool, parseEvent, readHookPayload, splitShellSegments, unwrapCommandTokens,
+  emitAllow,
+  emitDeny,
+  findShellCArg,
+  isFileTool,
+  isShellTool,
+  parseEvent,
+  readHookPayload,
+  SHELL_WORD_RE,
+  splitShellSegments,
+  unquoteShellWord,
+  unwrapCommandTokens,
 } from './lib.mjs';
 
 const SAFE_ENV_NAMES = /^\.env(?:\..+)?\.(example|sample|template|dist|schema)$/i;
@@ -50,7 +60,6 @@ const SAFE_METADATA_ONLY_RE = /^\s*(ls|stat|test|\[)\b/;
 
 // A jq field such as `.licenseInfo.key` looks like a private key file, but a jq filter cannot open files.
 // Only the filter word itself is dropped, so every file argument, redirect, and other command is still checked.
-const SHELL_WORD_RE = /(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^\s'"\\])+/g;
 const JQ_OPTION_VALUES = { '--arg': 2, '--argjson': 2, '--slurpfile': 2, '--rawfile': 2, '--indent': 1, '--library-path': 1, '-L': 1 };
 const EXCLUDE_ATTACHED_RE = /^--(?:exclude|exclude-dir|exclude-pattern|ignore|ignore-dir|ignore-pattern)=/;
 const EXCLUDE_FLAG_RE = /^--(?:exclude|exclude-dir|exclude-pattern|ignore|ignore-dir|ignore-pattern)$/;
@@ -69,40 +78,6 @@ const RUNTIME_OPTION_VALUES = new Set([
 ]);
 const DENO_EVAL_VALUE_FLAGS = new Set(['-c', '--config', '--cert', '--import-map', '--lock', '--ext', '--env-file']);
 const DENO_EVAL_BOOL_FLAGS = new Set(['-p', '--print', '-q', '--quiet', '--no-check', '--no-config', '--no-lock', '--no-remote', '--no-npm', '--cached-only', '--v8-flags']);
-
-function unquoteShellWord(word) {
-  let out = '';
-  let inSingle = false;
-  let inDouble = false;
-  let escaped = false;
-  for (let i = 0; i < word.length; i++) {
-    const ch = word[i];
-    const next = word[i + 1];
-    if (escaped) {
-      out += ch;
-      escaped = false;
-      continue;
-    }
-    if (ch === '\\' && !inSingle) {
-      if (!inDouble || next === '$' || next === '`' || next === '"' || next === '\\' || next === '\n') {
-        escaped = true;
-        continue;
-      }
-      out += ch;
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      continue;
-    }
-    if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
 
 // Outside single quotes the shell can still evaluate `$(...)`, backticks, or unquoted `<(...)`/`>(...)`.
 function hasShellExpansion(word) {
@@ -634,25 +609,53 @@ function sanitizeInlineCodeArgs(command) {
     .join('\n');
 }
 
-function findShellCArg(args) {
-  for (let i = 0; i < args.length; i++) {
-    const a = unquoteShellWord(args[i]);
-    if (a === '--') return null;
-    if (!a.startsWith('-') && !a.startsWith('+')) return null;
-    if ((a === '-o' || a === '+o' || /^-[a-zA-Z]*o$/.test(a)) && !a.includes('c')) {
-      i++;
-      continue;
+const CODE_EXT_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|rb|java|kt|cs|php|md|txt|ya?ml)$/i;
+
+function expandGlobBraces(pattern, limit = 64) {
+  let current = [pattern];
+  while (current.length < limit) {
+    let changed = false;
+    const next = [];
+    for (const item of current) {
+      const m = item.match(/\{([^{}]+)\}/);
+      if (!m) {
+        next.push(item);
+        continue;
+      }
+      changed = true;
+      const prefix = item.slice(0, m.index);
+      const suffix = item.slice(m.index + m[0].length);
+      for (const alt of m[1].split(',')) {
+        next.push(`${prefix}${alt}${suffix}`);
+        if (next.length >= limit) break;
+      }
+      if (next.length >= limit) break;
     }
-    if (/^-[a-zA-Z]*c$/.test(a)) {
-      let codeIdx = i + 1;
-      if (codeIdx < args.length && unquoteShellWord(args[codeIdx]) === '--') codeIdx++;
-      return codeIdx < args.length ? args[codeIdx] : null;
-    }
+    current = next;
+    if (!changed) break;
   }
-  return null;
+  return current;
 }
 
-const PATCH_PATH_RE =/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
+function findSensitiveGlob(glob) {
+  if (!glob || typeof glob !== 'string') return '';
+  for (const raw of expandGlobBraces(glob.trim())) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('!')) continue;
+    const norm = trimmed.replace(/\[([^\]^!])\]/g, '$1');
+    const zeroStar = norm.replace(/(^|[\\/])[*?]+/g, '$1');
+    const candidates = [
+      norm,
+      norm.replace(/[*?]+$/g, ''),
+      norm.replace(/[*?]/g, 'x'),
+      ...(zeroStar && !CODE_EXT_RE.test(zeroStar) ? [zeroStar, zeroStar.replace(/[*?]+$/g, '')] : []),
+    ];
+    if (candidates.some((c) => c && isSensitiveFilePath(c))) return trimmed;
+  }
+  return '';
+}
+
+const PATCH_PATH_RE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
 
 export function checkSecretsEvent(ev, depth = 0) {
   if (!ev) return null;
@@ -660,8 +663,11 @@ export function checkSecretsEvent(ev, depth = 0) {
     const target = [...ev.command.matchAll(PATCH_PATH_RE)].map((m) => m[1].trim()).find(isSensitiveFilePath);
     return target ? checkSecretsEvent({ ...ev, toolName: 'Edit', command: '', filePath: target }, depth) : null;
   }
-  if (isFileTool(ev.toolName) && isSensitiveFilePath(ev.filePath)) {
-    return `Blocked by Hanster guard-secrets: direct access to sensitive file "${ev.filePath}" is denied. Inspect safe templates (.env.example) or ask the user to handle secrets directly.`;
+  if (isFileTool(ev.toolName)) {
+    const sensitive = isSensitiveFilePath(ev.filePath) ? ev.filePath : findSensitiveGlob(ev.globPattern);
+    if (sensitive) {
+      return `Blocked by Hanster guard-secrets: direct access to sensitive file "${sensitive}" is denied. Inspect safe templates (.env.example) or ask the user to handle secrets directly.`;
+    }
   }
   if (isShellTool(ev.toolName) && ev.command) {
     const cmd = ev.command.trim();

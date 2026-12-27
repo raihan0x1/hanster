@@ -10,17 +10,23 @@ import hansterGuards, { checkOpenCodeTool } from '../hooks/opencode-guards.mjs';
 import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
+import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hooks/lib.mjs';
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
 import { runInstall } from '../scripts/install.mjs';
+import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 // Push cases need a repo without `hanster.allowMainPush`; the maintainer may have opted this checkout in.
 const GUARDED_REPO = mkdtempSync(join(tmpdir(), 'hanster-guarded-'));
 execFileSync('git', ['init', '-q', '-b', 'feat/x'], { cwd: GUARDED_REPO });
 process.on('exit', () => rmSync(GUARDED_REPO, { recursive: true, force: true }));
-// Hooks read the client from the environment, so a run started inside Codex would test every case as Codex.
-for (const key of Object.keys(process.env)) if (/^(?:CODEX_|HANSTER_HOOK_CLIENT$)/.test(key)) delete process.env[key];
+// Hooks read the client from the environment, so a run started inside Codex or Claude would skew client detection tests.
+for (const key of Object.keys(process.env)) {
+  if (/^(?:CODEX_|CLAUDE_PROJECT_DIR$|CLAUDE_CODE_ENTRYPOINT$|CLAUDECODE$|HANSTER_HOOK_CLIENT$)/.test(key)) {
+    delete process.env[key];
+  }
+}
 const results = [];
 
 async function test(name, fn) {
@@ -1098,6 +1104,279 @@ await test('check-suite enforces closing Next: handoffs and rejects unknown or m
     assert.ok(brokenDocRes.errors.some((e) => e.includes('Broken relative link') && e.includes('does-not-exist.md')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detection, $TMPDIR/git-clean/bun, switch flags, matcher parity, budget, and all-skill hygiene', () => {
+  // 1. Subshell -c flags (-lc, -cl, -c -l, -oc pipefail, --rcfile ... -c, -c --, -c -) must not bypass delete or protected-push guards
+  const ws = '/work/repo';
+  for (const cmd of [
+    'bash -lc "rm -rf /"',
+    'bash -cl "rm -rf /"',
+    'bash -c -l "rm -rf /"',
+    'bash -oc pipefail "rm -rf /"',
+    'bash --rcfile /dev/null -c "rm -rf /"',
+    'bash -euo pipefail -c "rm -rf ~"',
+    'sh -c -- "rm -rf /"',
+    'sh -c - "rm -rf /"',
+  ]) {
+    assert.equal(
+      checkDeleteOutsideEvent({ toolName: 'Bash', command: cmd, cwd: ws }, {})?.action,
+      'deny',
+      `Expected delete deny for: ${cmd}`
+    );
+  }
+  for (const cmd of [
+    'bash -lc "git push --force origin feat/x"',
+    'bash -cl "git push --force origin feat/x"',
+    'bash -c -l "git push --force origin feat/x"',
+    'bash -oc pipefail "git push --force origin feat/x"',
+    'bash --rcfile /dev/null -c "git push --force origin feat/x"',
+    'bash -euo pipefail -c "git push origin main"',
+    'sh -c -- "git push --force origin feat/x"',
+    'sh -c - "git push --force origin feat/x"',
+  ]) {
+    assert.ok(
+      checkProtectedPushEvent({ toolName: 'Bash', command: cmd, cwd: GUARDED_REPO }, {}),
+      `Expected push guard for: ${cmd}`
+    );
+  }
+
+  // 2. Claude Code Grep and OpenCode grep (path + glob/include, including braces/brackets and negated globs)
+  for (const tool_input of [
+    { pattern: 'SECRET', path: '/app/.env' },
+    { pattern: 'BEGIN', path: '/u/.ssh/id_ed25519' },
+    { pattern: 'SECRET', path: '/app', glob: '.env*' },
+    { pattern: 'SECRET', path: '/app', glob: '*.key' },
+    { pattern: 'SECRET', path: '/app', glob: '{.env,README.md}' },
+    { pattern: 'SECRET', path: '/app', glob: '*.{pem,key}' },
+    { pattern: 'SECRET', path: '/app', glob: '*.{key,ts}' },
+    { pattern: 'SECRET', path: '/app', glob: '.{env,env.local}' },
+    { pattern: 'SECRET', path: '/app', glob: '.en{v,v.local}' },
+    { pattern: 'SECRET', path: '/app', glob: 'id_{rsa,ed25519}' },
+    { pattern: 'SECRET', path: '/app', glob: '**/.{ssh,gnupg}/*' },
+    { pattern: 'SECRET', path: '/app', glob: '*.env' },
+    { pattern: 'SECRET', path: '/app', glob: '*id_rsa' },
+    { pattern: 'SECRET', path: '/app', glob: '[.]env' },
+    { pattern: 'SECRET', path: '/app', glob: '*.[k]ey' },
+  ]) {
+    const res = runHook('hooks/guard-secrets.mjs', { cwd: REPO_ROOT, tool_name: 'Grep', tool_input });
+    assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected Grep deny for ${JSON.stringify(tool_input)}`);
+  }
+  for (const tool_input of [
+    { pattern: 'API_KEY', path: '/app/.env.example' },
+    { pattern: 'export', path: '/app/src', glob: '*.ts' },
+    { pattern: 'export', path: '/app/src', glob: '*.env.ts' },
+    { pattern: 'export', path: '/app/src', glob: '*.env.example' },
+    { pattern: 'export', path: '/app/src', glob: '!*.key' },
+    { pattern: 'export', path: '/app/src', glob: '!**/.env' },
+    { pattern: 'export', path: '/app/src', glob: '!**/.ssh/*' },
+    { pattern: 'export', path: '/app/src', glob: '!.env' },
+    { pattern: 'Host', path: '/u/.ssh/config' },
+  ]) {
+    const res = runHook('hooks/guard-secrets.mjs', { cwd: REPO_ROOT, tool_name: 'Grep', tool_input });
+    assert.deepEqual(res, {}, `Expected Grep allow for ${JSON.stringify(tool_input)}`);
+  }
+  assert.match(checkOpenCodeTool('grep', { pattern: 'SECRET', include: '.env*' }, ws, {}), /guard-secrets/);
+  assert.match(checkOpenCodeTool('grep', { pattern: 'SECRET', glob: '*.{pem,key}' }, ws, {}), /guard-secrets/);
+  assert.equal(checkOpenCodeTool('grep', { pattern: 'export', glob: '!*.key' }, ws, {}), null);
+  assert.equal(checkOpenCodeTool('grep', { pattern: 'export', include: '*.ts' }, ws, {}), null);
+
+  // 3. Claude Code stays interactive (ask) even when CODEX_HOME is exported globally
+  const ccWithCodexHomeTranscript = runHook(
+    'hooks/guard-protected-push.mjs',
+    {
+      cwd: GUARDED_REPO,
+      transcript_path: '/Users/dev/.claude/projects/repo/t.jsonl',
+      tool_name: 'Bash',
+      tool_input: { command: 'git push origin main' },
+    },
+    { CODEX_HOME: '/Users/dev/.codex' }
+  );
+  assert.equal(ccWithCodexHomeTranscript.hookSpecificOutput?.permissionDecision, 'ask');
+
+  const ccWithCodexHomeEnv = runHook(
+    'hooks/guard-protected-push.mjs',
+    { cwd: GUARDED_REPO, tool_name: 'Bash', tool_input: { command: 'git push origin main' } },
+    { CODEX_HOME: '/Users/dev/.codex', CLAUDE_PROJECT_DIR: REPO_ROOT }
+  );
+  assert.equal(ccWithCodexHomeEnv.hookSpecificOutput?.permissionDecision, 'ask');
+
+  // 4. guard-delete-outside: Windows path preservation, no double-unquoting, unset/overridden $TMPDIR, quoted git flags, -Xf, --work-tree, bun/deno
+  assert.equal(unquotePathWord('C:\\Windows\\System32'), 'C:\\Windows\\System32');
+  assert.equal(unquotePathWord('"C:\\Windows\\System32"'), 'C:\\Windows\\System32');
+  assert.equal(unquotePathWord('C:\\'), 'C:\\');
+  assert.equal(unquotePathWord('\\\\server\\share\\file'), '\\\\server\\share\\file');
+  assert.equal(unquotePathWord('..\\escape-dir'), '..\\escape-dir');
+  assert.equal(unquotePathWord('.\\child'), '.\\child');
+  assert.equal(unquotePathWord('foo\\bar', 'win32'), 'foo\\bar');
+  const winGit = parseGitInvocation(tokenizeShellWords('git --work-tree=C:\\Windows clean -fd'), 'C:\\work\\repo', (d) => d);
+  assert.equal(winGit.workTree, 'C:\\Windows', 'parseGitInvocation must preserve Windows backslashes in --work-tree=C:\\...');
+  assert.equal(
+    checkDeleteOutsideEvent({ toolName: 'Bash', command: `rm -rf "'..'"`, cwd: ws }, {}),
+    null,
+    'Literal quoted filename inside workspace must not be double-unquoted into parent traversal'
+  );
+
+  const customTmp = join(tmpdir(), 'hanster-custom-tmp');
+  const tmpEnv = { TMPDIR: customTmp };
+  const macTmpEnv = { TMPDIR: `${customTmp}/` };
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf $TMPDIR/safe-child', cwd: ws }, tmpEnv), null);
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf ${TMPDIR}/safe-child', cwd: ws }, tmpEnv), null);
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'find $TMPDIR/safe-child -delete', cwd: ws }, tmpEnv), null);
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf $TMPDIR', cwd: ws }, tmpEnv)?.action, 'ask');
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf $TMPDIR/../../etc', cwd: ws }, tmpEnv)?.action, 'ask');
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf ${TMPDIR}../../etc', cwd: ws }, macTmpEnv)?.action, 'ask');
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'find $TMPDIR/../../etc -delete', cwd: ws }, tmpEnv)?.action, 'ask');
+  // Unset or reassigned TMPDIR must never silently allow deletes (including bare $TMPDIR and across sh -c)
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf $TMPDIR/etc', cwd: ws }, {})?.action, 'ask');
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf ${TMPDIR}/etc', cwd: ws }, {})?.action, 'ask');
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'find $TMPDIR/etc -delete', cwd: ws }, {})?.action, 'ask');
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf $TMPDIR/', cwd: ws }, {})?.action, 'deny');
+  for (const cmd of [
+    'TMPDIR=/; rm -rf $TMPDIR/etc',
+    'TMPDIR=/; rm -rf $TMPDIR',
+    'TMPDIR=/; rm -rf ${TMPDIR}',
+    'export TMPDIR=/ && rm -rf $TMPDIR',
+    'TMPDIR=/; find $TMPDIR -delete',
+    "TMPDIR=/ sh -c 'rm -rf $TMPDIR/etc'",
+    "export TMPDIR=/ && sh -c 'rm -rf $TMPDIR/etc'",
+    "TMPDIR=/ sh -c 'rm -rf $TMPDIR'",
+  ]) {
+    assert.equal(
+      checkDeleteOutsideEvent({ toolName: 'Bash', command: cmd, cwd: ws }, tmpEnv)?.action,
+      'ask',
+      `Expected overridden TMPDIR guard for: ${cmd}`
+    );
+  }
+  assert.equal(checkDeleteOutsideEvent({ toolName: 'Bash', command: 'rm -rf $TMPDIR/etc', cwd: ws }, { TMPDIR: '/' })?.action, 'ask');
+
+  for (const cmd of [
+    'git -c core.autocrlf=false -C /var clean -fd',
+    'git --no-pager -C /var clean -fd',
+    'git -C=/var clean -fd',
+    'git "-C" /var clean -fd',
+    "git '-C' /var clean -fd",
+    'git -C /var clean -Xfd',
+    'git --work-tree=/var clean -fd',
+    'git --work-tree /var clean -fd',
+    `bun -e "import fs from 'node:fs'; fs.rmSync('/opt/outside/dir', { recursive: true })"`,
+    `deno eval "Deno.removeSync('/opt/outside/dir')"`,
+  ]) {
+    assert.equal(
+      checkDeleteOutsideEvent({ toolName: 'Bash', command: cmd, cwd: ws }, {})?.action,
+      'ask',
+      `Expected outside delete ask for: ${cmd}`
+    );
+  }
+  for (const cmd of ['git -C / clean -fd', 'git "-C" / clean -fd', 'git -C / clean -Xf', 'git --work-tree=/ clean -fd']) {
+    assert.equal(
+      checkDeleteOutsideEvent({ toolName: 'Bash', command: cmd, cwd: ws }, {})?.action,
+      'deny',
+      `Expected root git clean deny for: ${cmd}`
+    );
+  }
+
+  // 5. guard-protected-push: switch/checkout flags, `--`, attached flags, quoted global flags, and no clobbering of `main`
+  for (const cmd of [
+    'git checkout -q main && git push',
+    'git switch -q main && git push',
+    'git switch --quiet master && git push',
+    'git switch -- main && git push',
+    'git switch -q -- main && git push',
+    'git switch -Cmain && git push',
+    'git checkout -Bmain && git push',
+    'git checkout -qB main HEAD && git push',
+    'git "--no-pager" push --force origin feat/x',
+    'git "-c" user.name=x push origin main',
+    'git checkout main && git checkout . && git push',
+    'git checkout main && git checkout README.md && git push',
+    'git checkout main && git checkout HEAD && git push',
+  ]) {
+    assert.ok(
+      checkProtectedPushEvent({ toolName: 'Bash', command: cmd, cwd: GUARDED_REPO }, {}),
+      `Expected push guard for: ${cmd}`
+    );
+  }
+  assert.equal(
+    checkProtectedPushEvent({ toolName: 'Bash', command: 'git checkout main -- README.md && git push', cwd: GUARDED_REPO }, {}),
+    null,
+    'File checkout from main must not trigger branch switch guard'
+  );
+
+  // 6 & 7. install.mjs derives hook matchers from manifests, passes --client claude, and cleans copied rules on win32
+  const fakeHome = mkdtempSync(join(tmpdir(), 'hanster-parity-'));
+  try {
+    runInstall({ home: fakeHome, withGlobalRule: true, withHooks: true });
+    const ccHooksManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks/claude-codex-hooks.json'), 'utf8')).hooks;
+    const agyHooksManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks.json'), 'utf8'))['hanster-suite'];
+    const claudeInstalled = JSON.parse(readFileSync(join(fakeHome, '.claude/settings.json'), 'utf8')).hooks;
+    const agyInstalled = JSON.parse(readFileSync(join(fakeHome, '.gemini/config/hooks.json'), 'utf8'))['hanster-suite'];
+
+    assert.deepEqual(
+      claudeInstalled.PreToolUse.map((g) => g.matcher),
+      ccHooksManifest.PreToolUse.map((g) => g.matcher),
+      'Claude installed matchers must match hooks/claude-codex-hooks.json'
+    );
+    assert.ok(claudeInstalled.PreToolUse[0].matcher.split('|').includes('Grep'), 'Claude guard-secrets matcher must include Grep');
+    assert.deepEqual(
+      agyInstalled.PreToolUse.map((g) => g.matcher),
+      agyHooksManifest.PreToolUse.map((g) => g.matcher),
+      'Antigravity installed matchers must match hooks.json'
+    );
+    const claudeGuardCmds = claudeInstalled.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
+    assert.ok(
+      claudeGuardCmds.every((c) => c.includes('--client claude')),
+      `Claude guard hooks must pass --client claude: ${claudeGuardCmds.join(', ')}`
+    );
+
+    // Windows copy-fallback uninstall (simulated via platform override)
+    const winHome = mkdtempSync(join(tmpdir(), 'hanster-win-rule-'));
+    try {
+      const ruleDest = join(winHome, '.codex/AGENTS.md');
+      mkdirSync(join(winHome, '.codex'), { recursive: true });
+      writeFileSync(ruleDest, readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8'));
+      runInstall({ home: winHome, agents: ['codex'], uninstall: true, withGlobalRule: true, platform: 'win32' });
+      assert.equal(existsSync(ruleDest), false, 'win32 uninstall must remove copied global rule matching rules/AGENTS.md');
+    } finally {
+      rmSync(winHome, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(fakeHome, { recursive: true, force: true });
+  }
+
+  // 8. codebase-map defends against non-numeric or invalid budget values
+  const mapDir = mkdtempSync(join(tmpdir(), 'hanster-budget-'));
+  try {
+    for (let i = 0; i < 40; i++) {
+      mkdirSync(join(mapDir, `src/mod${i}`), { recursive: true });
+      writeFileSync(
+        join(mapDir, `src/mod${i}/index.js`),
+        `export function handlerAlpha${i}() {}\nexport function handlerBeta${i}() {}\nexport function handlerGamma${i}() {}\n`
+      );
+    }
+    const invalidBudgetOut = buildCodebaseMap(mapDir, { budget: Number('large') });
+    assert.ok(invalidBudgetOut.length <= 2200, `Invalid budget should fall back to 2000-char cap, got ${invalidBudgetOut.length}`);
+    assert.match(invalidBudgetOut, /more folders omitted by budget/);
+  } finally {
+    rmSync(mapDir, { recursive: true, force: true });
+  }
+
+  // 9. Public strict hygiene scan covers ALL shipped skill markdown files (not only recast)
+  const mdFiles = [];
+  const walkMd = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) walkMd(full);
+      else if (ent.isFile() && ent.name.endsWith('.md')) mdFiles.push(full);
+    }
+  };
+  walkMd(join(REPO_ROOT, 'skills'));
+  assert.ok(mdFiles.length >= 25, `Expected all shipped skill docs to be scanned, found ${mdFiles.length}`);
+  for (const full of mdFiles) {
+    const rel = full.slice(REPO_ROOT.length + 1).replace(/\\/g, '/');
+    const res = scanPrivacy(readFileSync(full, 'utf8'), { strictPublic: true, sourcePath: rel });
+    assert.equal(res.ok, true, `Strict public hygiene failed on ${rel}: ${JSON.stringify(res.blocking)}`);
   }
 });
 

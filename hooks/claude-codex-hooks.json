@@ -14,7 +14,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Write|Edit|MultiEdit",
+        "matcher": "Bash|Read|Write|Edit|MultiEdit|Grep",
         "hooks": [
           {
             "type": "command",

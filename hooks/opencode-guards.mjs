@@ -19,7 +19,13 @@ export function checkOpenCodeTool(tool, input, directory, env = process.env) {
     return push ? denyInsteadOfAsk(push) : null;
   }
   if (input.patchText) return checkSecretsEvent({ toolName: 'apply_patch', command: String(input.patchText), filePath: '', cwd: directory });
-  return checkSecretsEvent({ toolName: 'Read', command: '', filePath: String(input.path || input.filePath || ''), cwd: directory });
+  return checkSecretsEvent({
+    toolName: 'Read',
+    command: '',
+    filePath: String(input.path || input.filePath || ''),
+    globPattern: String(input.glob || input.include || ''),
+    cwd: directory,
+  });
 }
 
 export default {
