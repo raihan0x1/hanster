@@ -9,7 +9,7 @@ Audit the actual task, choose the shortest path to a working preview, refine it 
 
 Work in the user's language. Honor explicit scope and format first. Audit-only and QA-only requests stop at findings. A prototype-only request stops at the tested prototype. Never claim app QA from a prototype.
 
-**Clarify surface and style before building when the request is open or vague.** First check `.recast/brief.md`, `DESIGN.md`, and `~/.agents/recast/taste.md` so settled choices are never re-asked. Asking one short multiple-choice round beats guessing and rebuilding. Use the client's interactive multiple-choice tool when available, or short numbered options with a recommended default first. Skip anything the user already answered, settled with a reference or existing UI, or explicitly delegated ("just build it / you pick").
+**Clarify surface and style before building when the request is open or vague.** First check `.recast/brief.md` and `DESIGN.md` so settled choices are never re-asked. Asking one short multiple-choice round beats guessing and rebuilding. Use the client's interactive multiple-choice tool when available, or short numbered options with a recommended default first. Skip anything the user already answered, settled with a reference or existing UI, or explicitly delegated ("just build it / you pick").
 
 **1. Group the request into one of four surfaces** (if vague — e.g. "build something for a coffee shop" — ask which surface first):
 
@@ -27,7 +27,7 @@ Work in the user's language. Honor explicit scope and format first. Audit-only a
 
 ## Phase 1 — Audit the existing experience
 
-Read [audit and direction](./references/audit-and-direction.md). If `.recast/brief.md` exists, continue from it. If `~/.agents/recast/taste.md` exists, read it before proposing visuals. It holds the user's standing preferences, so don't ask for references it already covers. The current request and the project's `DESIGN.md` take priority over it. Recover the task, prior decisions and supplied references from the conversation. Inspect product docs, `DESIGN.md`, routes, live callers and shared controls. Open real project assets, fonts and rendered references. Keep sibling repos opt-in. Test responsive layout, keyboard, loading, empty, failure, success and interruption. Capture the starting screen privately at comparable sizes. Leave app files untouched and label source-only observations.
+Read [audit and direction](./references/audit-and-direction.md). If `.recast/brief.md` exists, continue from it. Don't ask for references the brief or `DESIGN.md` already covers. Recover the task, prior decisions and supplied references from the conversation. Inspect product docs, `DESIGN.md`, routes, live callers and shared controls. Open real project assets, fonts and rendered references. Keep sibling repos opt-in. Test responsive layout, keyboard, loading, empty, failure, success and interruption. Capture the starting screen privately at comparable sizes. Leave app files untouched and label source-only observations.
 
 For a new surface, establish the task, content, states and constraints. Skip checks for nonexistent source or routes. For existing UI, record wiring before edits.
 
@@ -64,7 +64,7 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 ### Revision loop
 
-Long sessions lose earlier instructions. Reread this loop, the brief and the taste file after a context summary or resume. For each round of feedback:
+Long sessions lose earlier instructions. Reread this loop and the brief after a context summary or resume. For each round of feedback:
 
 1. **Fix what was named and keep what was liked.** "Too plain" asks for stronger content, scale or color. "Too busy" asks for clearer priority. Deleting elements alone answers neither.
 2. **Give every metric, label and icon a job.** Name the decision it helps with or replace it. Use one icon library. Skip tinted icon boxes and the same icon on every row. Show people with [avatars](./references/senior-craft-recipes.md), not initials.
@@ -73,7 +73,7 @@ Long sessions lose earlier instructions. Reread this loop, the brief and the tas
 5. **Read all of `kept_check.summary`** from `slop-scan.mjs --kept`. Resolve its findings or say why one stays.
 6. **Treat a new endpoint or access rule as backend work.** Build it with a test for a user who must not see the data (use `forge` when installed). Get an independent review (`verdict` when installed) before commit.
 
-**When the user names a library, link or asset**, even in passing, save it under Picks in `.recast/brief.md` with when to use it. Check Picks and the taste file before choosing icons, avatars, fonts or images. If a pick should apply to every project, offer to add it to the taste file.
+**When the user names a library, link or asset**, even in passing, save it under Picks in `.recast/brief.md` with when to use it. Check Picks before choosing icons, avatars, fonts or images.
 
 **One screen per session.** Update `.recast/brief.md` after each approval. When a screen is approved and checked, recommend a new session for the next one and give its opening line, such as `/recast continue from .recast/brief.md`.
 

@@ -4,7 +4,7 @@
 // The printed expression returns a promise: await it (page.evaluate does; raw CDP needs awaitPromise: true).
 //
 // Usage:
-//   node dom-audit.mjs --print      # prints ready-to-eval browser IIFE for Playwright / CDP / orca eval
+//   node dom-audit.mjs --print      # prints ready-to-eval browser IIFE for Playwright / CDP
 //   node dom-audit.mjs --self-test  # verifies all deterministic checks against synthetic failing DOMs
 
 export async function runDomAuditInBrowser() {

@@ -52,9 +52,8 @@ Use the chosen entry path in the commands below, including `.recast/index.html` 
 
 | Environment | How to open |
 |---|---|
-| Orca with a bundled CLI | Run `node "<skill-dir>/scripts/preview.mjs" ".recast/mockups/<run-id>/r01/index.html" --orca`. The helper uses `ORCA_CLI_COMMAND` to open a new browser pane on the right. Keep its returned page ID. Check the loaded title or a unique control on that page. |
-| Claude or Codex with an embedded preview | Use the same command with `--describe` to obtain the encoded file URL, then open it in the host's own side panel if it supports local HTML and relative assets. Use the actual available preview tool. Never upload files to get a preview. |
-| Local terminal or unavailable embedded preview | Omit flags to request the default browser via macOS `open`, Linux `xdg-open`, or the Windows URL handler. If Orca refuses a local URL or cannot split, use this fallback once. |
+| Agent app with an embedded preview | Run `node "<skill-dir>/scripts/preview.mjs" ".recast/mockups/<run-id>/r01/index.html" --describe` to obtain the encoded file URL, then open it in the host's own side panel if it supports local HTML and relative assets. Use the actual available preview tool. Never upload files to get a preview. |
+| Local terminal or unavailable embedded preview | Run the same command without flags to request the default browser via macOS `open`, Linux `xdg-open`, or the Windows URL handler. |
 | Remote, headless or opener unavailable | Use `--describe` and give the local path plus a way to open the whole folder on the user's machine. A `link-only` result means no browser was launched. |
 
 A launch request does not prove the user sees the page. On error give the path and reason. Avoid duplicate tabs and do not replace a user's unrelated browser page.
@@ -62,7 +61,7 @@ A launch request does not prove the user sees the page. On error give the path a
 ## 4. Revise and hand off
 
 - Invite the user to try a concrete task. For a prototype-only request deliver the tested preview and stop. Otherwise ask what to revise or whether to implement this revision. Wait for explicit approval.
-- Apply the [Keep / Change / Avoid note](./audit-and-direction.md) to each change. For folder previews copy only editable local assets (including `./fonts/`) to the next revision. For a single file update it in place. Check affected screens, interactions and screenshots again. State what changed and why. Reuse the same preview pane. In Orca get the new URL with `--describe`, confirm the pinned tab still shows this run, then use the bundled CLI's `goto --page <id> --url <url> --json` (create a new preview if the tab was repurposed).
+- Apply the [Keep / Change / Avoid note](./audit-and-direction.md) to each change. For folder previews copy only editable local assets (including `./fonts/`) to the next revision. For a single file update it in place. Check affected screens, interactions and screenshots again. State what changed and why. Reuse the same preview pane. Get the new URL with `--describe` and confirm that pane still shows this run before navigating it.
 - After **explicit approval of this revision for implementation**, record scope, interactions and limitations in the revision's `_approved/` directory or the conversation for a single file. Revisions invalidate earlier approval.
 - Return to Phase 3 for the frontend branch and translation to real components. Keep local review files unless the user requests cleanup.
 

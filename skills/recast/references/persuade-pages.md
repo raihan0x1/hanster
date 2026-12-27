@@ -4,7 +4,7 @@ For landing pages, launches, and product stories. **This file is the whole brief
 
 ## 1. Lock the style first
 
-If the user named a style, gave a reference, or delegated ("you pick / just build it"), start immediately. Otherwise use interactive multiple-choice (or short numbered options) to ask **one short question** offering the six styles below (recommend the best fit, plus primary visitor action if missing) before writing code. Read `~/.agents/recast/taste.md` when present for standing style picks.
+If the user named a style, gave a reference, or delegated ("you pick / just build it"), start immediately. Otherwise use interactive multiple-choice (or short numbered options) to ask **one short question** offering the six styles below (recommend the best fit, plus primary visitor action if missing) before writing code.
 
 | Style | Look & structure | Motion & scroll signature | Main task & bar |
 |---|---|---|---|

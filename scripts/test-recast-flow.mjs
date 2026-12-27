@@ -66,14 +66,14 @@ export async function runWorkflowTests(browser, probe) {
     assert.equal(run('preview', join(dir, 'escape.html'), '--describe').status, 2);
     writeFileSync(join(dir, 'empty.html'), '');
     assert.equal(run('preview', join(dir, 'empty.html'), '--describe').status, 2);
-    // Reject node_modules HTML and invalid flags; --orca falls back safely to link-only in CI.
+    // Reject node_modules HTML and invalid flags; opening without flags stays link-only in CI.
     mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
     writeFileSync(join(root, 'node_modules/pkg/index.html'), button);
     assert.equal(describe(join(root, 'node_modules/pkg/index.html')).status, 2);
     assert.equal(run('preview', file, '--unknown-flag').status, 2);
-    const orcaCi = run('preview', file, '--orca');
-    assert.equal(orcaCi.status, 0);
-    assert.equal(JSON.parse(orcaCi.stdout).status, 'link-only');
+    const openCi = run('preview', file);
+    assert.equal(openCi.status, 0);
+    assert.equal(JSON.parse(openCi.stdout).status, 'link-only');
     // Working directory reached through a symlink must still allow .recast/index.html and .recast/mockups/...
     const linkParent = mkdtempSync(join(tmpdir(), 'recast-cwd-link-'));
     try {

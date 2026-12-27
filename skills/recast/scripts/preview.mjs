@@ -33,32 +33,18 @@ export function browserCommand(url, platform, env) {
 
 function main(args) {
   const [file, mode, ...extra] = args;
-  if (!file || extra.length || ![undefined, '--describe', '--orca'].includes(mode)) {
-    throw new Error('Usage: node preview.mjs <.recast/index.html | .recast/mockups/<revision>/index.html | site/index.html> [--describe|--orca]');
+  if (!file || extra.length || ![undefined, '--describe'].includes(mode)) {
+    throw new Error('Usage: node preview.mjs <.recast/index.html | .recast/mockups/<revision>/index.html | site/index.html> [--describe]');
   }
   const url = previewUrl(file);
-  const orca = process.env.ORCA_CLI_COMMAND;
-  const command = mode === '--orca' && orca && isAbsolute(orca) && !process.env.CI && !process.env.SSH_CONNECTION && !process.env.SSH_TTY
-    ? [orca, 'tab', 'create', '--url', url, '--split', 'right', '--json']
-    : browserCommand(url, process.platform, process.env);
+  const command = browserCommand(url, process.platform, process.env);
   if (mode === '--describe' || !command) {
     console.log(JSON.stringify({ url, status: 'link-only' }));
     return;
   }
   const [bin, ...params] = command;
   const launch = spawnSync(bin, params, { encoding: 'utf8', timeout: 15000 });
-  if (bin === orca && launch.status === 0) {
-    let page;
-    try {
-      page = JSON.parse(launch.stdout)?.result?.browserPageId;
-    } catch {
-      // Keep the URL available when a host returns non-JSON output.
-    }
-    if (page) {
-      console.log(JSON.stringify({ url, status: 'orca', page }));
-      return;
-    }
-  } else if (launch.status === 0) {
+  if (launch.status === 0) {
     console.log(JSON.stringify({ url, status: 'requested' }));
     return;
   }

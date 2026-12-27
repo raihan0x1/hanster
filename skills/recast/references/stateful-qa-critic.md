@@ -12,7 +12,7 @@ Probe every reachable route and tab on desktop (`1440x900`) and mobile (`390x844
 # One command for a static page or a route that needs no login:
 node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route>
 
-# Signed-in routes and open controls: print the browser IIFE (Playwright page.evaluate(), CDP, or `orca eval`):
+# Signed-in routes and open controls: print the browser IIFE (Playwright page.evaluate() or CDP):
 node <skill-dir>/scripts/dom-audit.mjs --print
 ```
 
