@@ -56,11 +56,13 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 Long sessions lose earlier instructions. Reread this loop, the brief and the taste file after a context summary or resume. For each round of feedback:
 
 1. **Fix what was named and keep what was liked.** "Too plain" asks for stronger content, scale or color. "Too busy" asks for clearer priority. Deleting elements alone answers neither.
-2. **Give every metric, label and icon a job.** Name the decision it helps with or replace it. Use one icon library. Skip tinted icon boxes and the same icon on every row.
+2. **Give every metric, label and icon a job.** Name the decision it helps with or replace it. Use one icon library. Skip tinted icon boxes and the same icon on every row. Show people with [avatars](./references/senior-craft-recipes.md), not initials.
 3. **Try real volume.** Check 1, 10 and 80 items plus the longest real name in every view the user can switch to.
 4. **After a color or theme change**, open the menus, dialogs and drawers in each theme and visit every changed route. Look for leftovers of the old palette.
 5. **Read all of `kept_check.summary`** from `slop-scan.mjs --kept`. Resolve its findings or say why one stays.
 6. **Treat a new endpoint or access rule as backend work.** Build it with a test for a user who must not see the data (use `forge` when installed). Get an independent review (`verdict` when installed) before commit.
+
+**When the user names a library, link or asset**, even in passing, save it under Picks in `.recast/brief.md` with when to use it. Check Picks and the taste file before choosing icons, avatars, fonts or images. If a pick should apply to every project, offer to add it to the taste file.
 
 **One screen per session.** Update `.recast/brief.md` after each approval. When a screen is approved and checked, recommend a new session for the next one and give its opening line, such as `/recast continue from .recast/brief.md`.
 

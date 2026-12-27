@@ -83,6 +83,8 @@ const HAS_PAGINATION_RE = /\b(?:setPage|Pagination|TablePagination|nextPage|prev
 const NATIVE_TITLE_BTN_RE = /<(?:button|Button|a)\b[^>]*\btitle\s*=\s*(?:"[^"]+"|\{[^}]+\})/g;
 const CONFIRM_DIALOG_RE = /<(?:ConfirmDialog|AlertDialog)\b/g;
 const ACCENT_DASH_FALLBACK_RE = /(?::|\|\||\?\?)\s*["'](?:\u2014|-)["'][\s\S]{0,1600}text-(?:cool|accent|primary)|text-(?:cool|accent|primary)[^>\n]*>\s*(?:\u2014|-)\s*</g;
+// Letters standing in for a person. Ignores capitalized words, where the rest of the string follows.
+const INITIALS_AVATAR_RE = /(?<!=)>\s*\{[^{}]*(?:[iI]nitials(?:\([^{}]*\))?|(?:charAt\(0\)|\[0\]|slice\(0,\s*[12]\))\??\.toUpperCase\(\))\s*\}/g;
 const CSS_VAR_DECL_RE = /(--[a-zA-Z0-9_-]+)['"]?\s*:/g;
 const JS_SET_CSS_VAR_RE = /setProperty\(\s*["'`](--[a-zA-Z0-9_-]+)["'`]/g;
 // Names built from an object key: setProperty('--' + k), setProperty(`--${k}`), [`--${k}`] and `--${k}: ${v}`. Captures the static prefix.
@@ -338,6 +340,11 @@ function scanSource(content, rel) {
   const accentDash = (content.match(ACCENT_DASH_FALLBACK_RE) || []).length;
   if (accentDash > 0) {
     feUxHits['accent-colored-null-dash'] = accentDash;
+  }
+
+  const initialsAvatars = (content.match(INITIALS_AVATAR_RE) || []).length;
+  if (initialsAvatars > 0) {
+    feUxHits['initials-avatar'] = initialsAvatars;
   }
 
   const fetchesData = /\b(?:useQuery|useSWR|fetch\(|axios\.|getServerSideProps)\b/.test(content);
@@ -710,10 +717,10 @@ export function summarizeKept(before, current, qa = null) {
     if (sum) perFile.push([rel, sum]);
   }
   const lines = [`${plural(changed.length, 'file')} changed since the snapshot.`];
-  const icons = [...totals].filter(([id]) => /icon/.test(id)).map(([id, { now, was }]) => `${id} ${now} (was ${was})`);
+  const icons = [...totals].filter(([id]) => /icon|avatar/.test(id)).map(([id, { now, was }]) => `${id} ${now} (was ${was})`);
   const libraries = [...new Set(changed.flatMap(([, f]) => f.icon_libraries))].sort();
   if (libraries.length > 1) icons.push(`${libraries.length} libraries in use: ${libraries.join(', ')}`);
-  const ranked = [...totals].filter(([id]) => !/icon/.test(id)).sort(([, a], [, b]) => (b.now - b.was) - (a.now - a.was) || b.now - a.now);
+  const ranked = [...totals].filter(([id]) => !/icon|avatar/.test(id)).sort(([, a], [, b]) => (b.now - b.was) - (a.now - a.was) || b.now - a.now);
   if (ranked.length) {
     lines.push('Findings in them: ' + ranked.slice(0, 6).map(([id, { now, was }]) => `${id} ${now} (was ${was})`).join(', '));
   }

@@ -167,6 +167,9 @@ export async function runRecastCoreTests() {
   assert.match(recipes, /never strip required confirmation or fake optimistic success/i);
   assert.match(recipes, /Tailwind v4 centering trap/i);
   assert.match(recipes, /\[role="switch"\]/);
+  assert.match(recipes, /People & avatars[^\n]*project's avatar component[^\n]*real photo[^\n]*github\.com\/mdanassaif\/Inkfolk[^\n]*opaque ID[^\n]*128 characters[^\n]*Never guess gender/);
+  assert.match(guide('SKILL.md'), /names a library, link or asset[^\n]*Picks/, 'a resource the user names must be saved');
+  assert.match(auditDoc, /\*\*Picks\*\*[^\n]*when to use it/);
 
   const qa = guide('references/stateful-qa-critic.md');
   assert.match(qa, /page-size-option-contrast/);
@@ -283,6 +286,12 @@ export async function runRecastCoreTests() {
       assert.doesNotMatch(tail, /GET \/items\b/, 'an existing call is not new');
       assert.match(tail, /QA: not run/);
     }
+
+    // Letters in a circle standing in for a person; capitalized words and `initialX` props are not
+    writeUi('People.tsx', `export const People = () => <><span className="rounded-full">{initials}</span>
+      <i>{item.initials}</i><b>{peerInitials(p.name, p.id)}</b><u>{user.name.charAt(0).toUpperCase()}</u>
+      <p>{word.charAt(0).toUpperCase() + word.slice(1)}</p><Embed initialPicks={initialPicks}>{initialPicks}</Embed></>;\n`);
+    assert.match((await scanKept('--kept', keptSnap)).tail, /initials-avatar 4 \(was 0\)/);
 
     const planPath = join(work, 'plan.json');
     const goodEvidencePath = join(work, 'good-evidence.json');

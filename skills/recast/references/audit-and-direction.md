@@ -100,7 +100,7 @@ Use the product's own assets, domain data and primary task when no reference is 
 
 ## 7. Working brief and design notes
 
-Keep the brief in `.recast/brief.md`, excluded from Git as described in [design before code](./design-before-code.md), so a summary or new session cannot lose it. Stay under one page: approved screens with capture paths, Keep / Change / Avoid, color and icon decisions, snapshot and QA plan paths, open items, and the next screen. Replace outdated lines instead of appending. After implementation approval, merge relevant decisions into the project's `DESIGN.md` when appropriate, preserving unrelated decisions and recording why any old rule changed.
+Keep the brief in `.recast/brief.md`, excluded from Git as described in [design before code](./design-before-code.md), so a summary or new session cannot lose it. Stay under one page: approved screens with capture paths, Keep / Change / Avoid, **Picks** (each library, link or asset the user named and when to use it), color and icon decisions, snapshot and QA plan paths, open items, and the next screen. Replace outdated lines instead of appending. After implementation approval, merge relevant decisions into the project's `DESIGN.md` when appropriate, preserving unrelated decisions and recording why any old rule changed.
 
 ```markdown
 # DESIGN.md
