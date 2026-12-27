@@ -4,7 +4,7 @@
 // zero env reads, zero automatic uploads.
 //
 // Usage:
-//   node privacy-gate.mjs check-quality --evidence <evidence.json> [--json]
+//   node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--json]
 //   node privacy-gate.mjs check-privacy <file-or-dir> [--strict-public] [--json]
 //   node privacy-gate.mjs --self-test
 //
@@ -126,8 +126,25 @@ export function scanPathPrivacy(targetPath, { strictPublic = false } = {}) {
   };
 }
 
-/** @param {Record<string, unknown>} [evidence] */
-export function evaluateQualityGate(evidence = {}) {
+function qaUrl(value, target) {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return null;
+    const path = decodeURIComponent(url.pathname);
+    if (target === 'prototype') return url.protocol === 'file:' && /\.html$/i.test(path) ? url.href : null;
+    if (target !== 'app' || !['http:', 'https:'].includes(url.protocol)) return null;
+    return /(?:^|\/)\.recast(?:\/|$)/i.test(path) ? null : url.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {Record<string, unknown>} [evidence]
+ * @param {Record<string, unknown>} [plan]
+ */
+export function evaluateQualityGate(evidence = {}, plan = {}) {
   const passed = [];
   const failed = [];
   let defect = false;
@@ -144,12 +161,33 @@ export function evaluateQualityGate(evidence = {}) {
     const count = data[id];
     check(id, count === 0, id !== 'unresolved_reviews_count' && typeof count === 'number' && Number.isInteger(count) && count > 0);
   }
+  const target = plan?.target === 'app' || plan?.target === 'prototype' ? plan.target : null;
+  const required = Array.isArray(plan?.flows) ? plan.flows : [];
+  const byId = new Map();
+  for (const row of required) {
+    const url = qaUrl(row?.url, target);
+    if (!url || !text(row.id) || row.id !== row.id.trim() || !text(row.action) || !text(row.expected)) continue;
+    if (row.observed !== undefined || row.pass !== undefined) continue;
+    byId.set(row.id, { url, expected: row.expected });
+  }
+  check('plan', required.length > 0 && byId.size === required.length);
+
   const flows = Array.isArray(data.flows) ? data.flows : [];
-  check(
-    'flows',
-    flows.length > 0 && flows.every((flow) => text(flow?.action) && text(flow.expected) && text(flow.observed) && flow.pass === true),
-    flows.some((flow) => flow?.pass === false),
-  );
+  const covered = new Set();
+  let wrongRoute = false;
+  let wrongResult = false;
+  for (const flow of flows) {
+    if (flow?.pass === false) wrongResult = true;
+    const step = byId.get(flow?.id);
+    if (!step) continue;
+    covered.add(flow.id);
+    if (text(flow.url) && qaUrl(flow.url, target) !== step.url) wrongRoute = true;
+    if (text(flow.observed) && flow.observed !== step.expected) wrongResult = true;
+  }
+  check('coverage', covered.size > 0 && covered.size === required.length && covered.size === flows.length);
+  check('target', !wrongRoute && covered.size > 0 && flows.every(flow => text(flow?.url)), wrongRoute);
+  check('flows', !wrongResult && flows.length > 0 && flows.every(flow => text(flow?.observed) && flow.pass === true), wrongResult);
+
   const surfaces = Object.entries(data.theme_surfaces ?? {});
   check('theme_surfaces', surfaces.length > 0 && surfaces.every(([mode, surface]) =>
     (mode === 'light' || mode === 'dark') && surface === mode));
@@ -181,6 +219,7 @@ export function evaluateQualityGate(evidence = {}) {
   const verdict = defect ? 'FAIL' : blocked ? 'BLOCKED' : failed.length ? 'UNVERIFIED' : 'PASS';
   return {
     verdict,
+    target,
     eligible: verdict === 'PASS',
     self_reported_input: true,
     note: 'Evaluates supplied evidence only. Reviewers must confirm the actual checks independently.',
@@ -197,20 +236,22 @@ function getFlag(args, flag, fallback = '') {
 function runSelfTest() {
   const clean = scanPrivacy('Synthetic contact test@sub.example.com uses oklch(0.14 0.008 250).', { strictPublic: true });
   const leaky = scanPrivacy('sk-proj-1234567890abcdefghijklmno /Users/alice/work stitch_secret_pack ceo@acme-corp.io 10.0.4.21', { strictPublic: true });
+  const url = 'http://localhost:3000/settings';
+  const plan = { target: 'app', flows: [{ id: 'save', url, action: 'Save and reload', expected: 'Updated' }] };
   const goodEv = {
     dom_audit_pass: true, dom_issues_count: 0, unresolved_reviews_count: 0, wiring_dropped: 0,
     wave2_pileup_files: 0, project_checks_pass: true, rendered_ui_pass: true,
-    flows: [{ action: 'Save', expected: 'Persisted', observed: 'Persisted after reload', pass: true }],
+    flows: [{ id: 'save', url, observed: 'Updated', pass: true }],
     theme_surfaces: { light: 'light' }, keyboard: { selects: [], dialogs: [] },
     accessibility_pass: true, responsive_pass: true, performance_pass: true,
   };
   const checks = [
     ['clean text passes strictPublic', clean.ok && clean.heuristic_only],
     ['leaky text catches secret/path/stitch/email/IP', !leaky.ok && leaky.blocking.length >= 5],
-    ['valid evidence returns PASS', evaluateQualityGate(goodEv).verdict === 'PASS'],
-    ['failing flow returns FAIL', evaluateQualityGate({ ...goodEv, flows: [{ ...goodEv.flows[0], pass: false }] }).verdict === 'FAIL'],
-    ['blocked list returns BLOCKED', evaluateQualityGate({ ...goodEv, blocked: ['OS menu'] }).verdict === 'BLOCKED'],
-    ['unresolved review returns UNVERIFIED', evaluateQualityGate({ ...goodEv, unresolved_reviews_count: 1 }).verdict === 'UNVERIFIED'],
+    ['valid evidence returns PASS', evaluateQualityGate(goodEv, plan).verdict === 'PASS'],
+    ['failing flow returns FAIL', evaluateQualityGate({ ...goodEv, flows: [{ ...goodEv.flows[0], pass: false }] }, plan).verdict === 'FAIL'],
+    ['blocked list returns BLOCKED', evaluateQualityGate({ ...goodEv, blocked: ['OS menu'] }, plan).verdict === 'BLOCKED'],
+    ['unresolved review returns UNVERIFIED', evaluateQualityGate({ ...goodEv, unresolved_reviews_count: 1 }, plan).verdict === 'UNVERIFIED'],
   ];
   let pass = true;
   for (const [label, ok] of checks) {
@@ -243,15 +284,24 @@ if (isCli) {
       }
       process.exit(res.ok ? 0 : 1);
     } else if (cmd === 'check-quality') {
+      const planPath = getFlag(args, '--plan');
       const evPath = getFlag(args, '--evidence');
-      if (!evPath || !existsSync(evPath)) {
-        console.error('Usage: node privacy-gate.mjs check-quality --evidence <evidence.json> [--json]');
+      if (!existsSync(planPath) || !existsSync(evPath)) {
+        console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--json]');
         process.exit(2);
       }
-      const res = evaluateQualityGate(JSON.parse(readFileSync(evPath, 'utf8')));
+      let plan, evidence;
+      try {
+        plan = JSON.parse(readFileSync(planPath, 'utf8'));
+        evidence = JSON.parse(readFileSync(evPath, 'utf8'));
+      } catch {
+        console.error('Expected readable JSON for both the plan and evidence.');
+        process.exit(2);
+      }
+      const res = evaluateQualityGate(evidence, plan);
       if (asJson) console.log(JSON.stringify(res, null, 2));
       else {
-        console.log('Quality threshold check (self-reported): ' + res.verdict);
+        console.log('Quality threshold check (' + (res.target ?? 'unknown target') + ', self-reported): ' + res.verdict);
         console.log('  Note: ' + res.note);
         for (const f of res.failed_criteria) console.log('  - ' + f);
       }

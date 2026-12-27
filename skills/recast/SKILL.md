@@ -35,7 +35,7 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 1. Reuse the user's choices. For an open design, use [creative synthesis](./references/creative-synthesis.md) to recommend one original composition grounded in the product. Name what stays, what changes and the task it improves. For polish or a settled design, preserve the agreed composition.
 2. Ask only about a material unresolved trade-off, one decision at a time. Explain the alternatives on the user's screen and recommend one. Skip answered or delegated questions. Get approval of nontrivial scope before edits. Never infer approval from silence.
-3. Map agreed changes to owners and acceptance checks using [craft recipes](./references/senior-craft-recipes.md). For landing pages, launches and product stories read [persuade pages](./references/persuade-pages.md) and render its worked example first.
+3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. For landing pages, launches and product stories read [persuade pages](./references/persuade-pages.md) and render its worked example first.
 
 **Every preview** (including inline visuals and revisions) must pass the [render and visual review](./references/creative-synthesis.md#5-choreography--mandatory-render-and-look-gate). Run `slop-scan.mjs` and `page-check.mjs` on the relevant source and page. Inspect desktop and mobile captures. Try the primary task by pointer and keyboard, including changed selects and dialogs. Resolve defects before presenting.
 
@@ -45,21 +45,21 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 **Before frontend edits**, inspect Git status and the intended base. For a redesign use a new feature branch or isolated worktree by default. Respect a designated task branch, preserve unrelated work and never reset or stash it. If Git is unavailable, disclose that and isolate edits. No production writes, real sends or deploys.
 
-**Direct Code and polish skip HTML.** Targeted polish needs no rollout checkpoint. Use this sequence for a redesign.
+**Direct Code and polish skip HTML.** Preview, revise and test the app on the working branch. If blocked, share the blocker and runnable path. Only redesigns need the rollout checkpoint below.
 
 1. Build a **One-Screen Pilot** on the highest-impact real route with its shell and interactions. Reuse shared primitives and keep visual changes local to the pilot.
 2. For data-dependent screens verify a **populated state** and the **empty state**. Trace the visible content to the actual response. If local data is missing, use an existing local sample or a reversible, clearly labeled fixture matching the contract. Verify the user can see it at the shared URL after reload. Never import production data just to fill a preview. If unavailable, identify what remains unverified.
-3. Open and share a **live preview** with one task to try. If blocked, give the blocker and runnable path. Revise in place. Get **explicit approval** of the rendered direction before extending shared styles or implementing remaining routes. Honor prior approval for that rollout or explicit delegation. Liking a preview alone does not authorize app edits.
+3. Share the **live preview** URL and one task to try. Keep revisions on that route. Get **explicit approval** of the rendered direction before extending shared styles or implementing remaining routes. Honor prior rollout approval or explicit delegation. Liking a preview alone does not authorize app edits.
 
 Keep the chosen anchor as the anti-drift reference. Carry only approved layouts, tokens, assets and motion into real state and components. Preserve unrelated design decisions. Never port placeholder metrics or prototype handlers.
 
 - Use the fix ladder. 1. Delete clutter/duplication -> 2. Reuse accessible house controls -> 3. Native platform when it fits closed and open -> 4. Adjust the exact value -> 5. Add only what the task needs.
 - Discover existing project Select components through shared UI exports and live callers. Prefer an accessible match, with a native fallback when appropriate (no blanket ban, no new dependency). Check the open menu too.
-- At rollout update shared primitives first. Run lint and typecheck early. Then cover selected routes, table action alignment, conditional pagination, sorting, race handling, real confirmations, focus, and reduced motion as applicable. Run project lint, typecheck, tests, and build where defined.
+- At rollout update shared primitives first. Run lint and typecheck early. Cover selected routes, table action alignment, conditional pagination, sorting, races, real confirmations, focus and reduced motion. Run project lint, typecheck, tests and build where defined.
 
 ## Phase 4 — QA and verdict
 
-Go directly to [stateful QA](./references/stateful-qa-critic.md) after implementation on **every** path. If there was a baseline, run the wiring check against the same source root and original snapshot.
+Run [stateful QA](./references/stateful-qa-critic.md) on **every** path. For existing UI, reuse the original source root and wiring snapshot.
 
 ```sh
 node <skill-dir>/scripts/slop-scan.mjs <ui-root> --kept <snapshot> --json
@@ -68,9 +68,9 @@ node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route
 
 `page-check.mjs` probes both OS preferences, widths, touch and motion. Inspect its reviews even on exit 0. Verify each supported theme in the app. On signed-in routes or when blocked, use `dom-audit.mjs --print` in the host browser and record any remaining coverage gaps.
 
-Review the final rendered UI visually, resolve DOM and open-state reviews, and perform 4-Pillar Validation on live flows, accessibility, responsiveness, and performance. Retest the audit checklist on the running result. A build or clean DOM alone cannot prove that a button works.
+Review the rendered UI, resolve DOM and open-state reviews, and run 4-Pillar Validation against the full plan.
 
-Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --evidence <private-qa.json> --json` with real observations. Report PASS, FAIL, BLOCKED, or UNVERIFIED with evidence, remaining problems, and deferred scope. Fix failures within scope, rerun affected checks and regressions, then report the latest verdict. Only PASS counts as passing. Work is never automatically uploaded or used to retrain models.
+Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --json`. Fix in-scope failures and rerun affected checks and regressions. Report the target, latest verdict (PASS, FAIL, BLOCKED or UNVERIFIED), evidence and deferred scope. Work is never automatically uploaded or used to retrain models.
 
 End with `Next:` naming remaining blockers to fix before re-running `recast` QA when FAIL/BLOCKED/UNVERIFIED; once QA reports PASS, `Next: verdict` (independent code-review skill) or `Next: /launch` when those skills are installed, or a plain next-step summary when running `recast` standalone; or `Next: Done` for audit/prototype-only requests.
 

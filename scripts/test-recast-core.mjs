@@ -62,7 +62,7 @@ export async function runRecastCoreTests() {
   assert.match(guide('SKILL.md'), /\.recast\/mockups\//);
   assert.match(guide('SKILL.md'), /anti-drift/i);
   assert.match(guide('SKILL.md'), /4-Pillar Validation/i);
-  assert.match(guide('SKILL.md'), /privacy-gate\.mjs check-quality/);
+  assert.match(guide('SKILL.md'), /privacy-gate\.mjs check-quality --plan \S+ --evidence/);
   assert.match(guide('SKILL.md'), /never automatically uploaded or used to retrain models/i);
   assert.match(guide('SKILL.md'), /`LICENSE`.*`NOTICE\.md`/);
 
@@ -176,9 +176,9 @@ export async function runRecastCoreTests() {
   assert.match(qa, /svg-system-font-hero/);
   assert.match(qa, /unloaded-css-image/);
   assert.match(qa, /data-must-see/);
-  assert.match(qa, /privacy-gate\.mjs check-quality/);
-  const example = JSON.parse(qa.split('```json')[1].split('```')[0]);
-  assert.deepEqual(evaluateQualityGate(example).failed_criteria, ['flows'], 'the QA example should fail only its reported save');
+  assert.match(qa, /privacy-gate\.mjs check-quality --plan \S+ --evidence/);
+  const [examplePlan, example] = qa.split('```json').slice(1).map(block => JSON.parse(block.split('```')[0]));
+  assert.deepEqual(evaluateQualityGate(example, examplePlan).failed_criteria, ['flows'], 'the QA example should fail only its reported save');
   assert.match(qa, /light and dark app themes against both OS appearances, especially a light app on a dark OS/);
   assert.match(qa, /Native OS menus can be absent from DOM and page captures/);
   assert.match(qa, /4-Pillar Validation/i);
@@ -252,8 +252,17 @@ export async function runRecastCoreTests() {
     }
     assert.deepEqual(scanJs('st.setProperty(`--typo`, "red")')[0], ['--color', '--ink', '--on-user']);
 
+    const planPath = join(work, 'plan.json');
     const goodEvidencePath = join(work, 'good-evidence.json');
     const badEvidencePath = join(work, 'bad-evidence.json');
+    const url = 'https://app.example/workspace';
+    const plan = {
+      target: 'app',
+      flows: Array.from({ length: 7 }, (_, i) => ({
+        id: `F${i}`, url, action: `Open dashboard ${i}`, expected: `dashboard-${i}`,
+      })),
+    };
+    const results = plan.flows.map(({ id, expected }) => ({ id, url, observed: expected, pass: true }));
     const goodEvidence = {
       dom_audit_pass: true,
       dom_issues_count: 0,
@@ -262,21 +271,57 @@ export async function runRecastCoreTests() {
       wave2_pileup_files: 0,
       project_checks_pass: true,
       rendered_ui_pass: true,
-      flows: [{ action: 'Save', expected: 'Persist', observed: 'Saved after reload', pass: true }],
+      flows: results,
       theme_surfaces: { light: 'light' },
       keyboard: { selects: [], dialogs: [] },
       accessibility_pass: true,
       responsive_pass: true,
       performance_pass: true,
     };
+    const grade = (flows, baseline = plan) => evaluateQualityGate({ ...goodEvidence, flows }, baseline).verdict;
+    const replaceFirst = change => [{ ...results[0], ...change }, ...results.slice(1)];
+    assert.deepEqual({
+      complete: grade(results), reordered: grade([...results].reverse()),
+      partial: grade(results.slice(0, 1)), repeated: grade(Array(7).fill(results[0])),
+      substituted: grade(replaceFirst({ id: 'F7' })), extra: grade([...results, results[0]]),
+      noPlan: evaluateQualityGate(goodEvidence).verdict,
+      duplicatePlan: grade(results, { ...plan, flows: [...plan.flows, plan.flows[0]] }),
+      prototype: grade(replaceFirst({ url: 'file:///tmp/.recast/index.html' })),
+      wrongRoute: grade(replaceFirst({ url: url + '/other' })),
+      wrongOrigin: grade(replaceFirst({ url: 'https://other.example/workspace' })),
+      wrongItem: grade(replaceFirst({ observed: 'dashboard-1', expected: 'dashboard-1' })),
+    }, {
+      complete: 'PASS', reordered: 'PASS', partial: 'UNVERIFIED', repeated: 'UNVERIFIED',
+      substituted: 'UNVERIFIED', extra: 'UNVERIFIED', noPlan: 'UNVERIFIED', duplicatePlan: 'UNVERIFIED',
+      prototype: 'FAIL', wrongRoute: 'FAIL', wrongOrigin: 'FAIL', wrongItem: 'FAIL',
+    });
+    for (const badUrl of ['file:///tmp/.recast/index.html', 'https://app.example/.recast/index.html',
+      'https://app.example/%2Erecast/mockups/r01/index.html', '/workspace', 'data:text/html,preview', null]) {
+      const invalid = { ...plan, flows: plan.flows.map(row => ({ ...row, url: badUrl })) };
+      assert.equal(grade(results.map(row => ({ ...row, url: badUrl })), invalid), 'UNVERIFIED');
+    }
+    for (const invalid of [null, {}, { ...plan, target: 'unknown' }, { ...plan, flows: [null] },
+      { ...plan, flows: [] }, { ...plan, flows: plan.flows.map(row => ({ ...row, action: ' ' })) },
+      { ...plan, flows: plan.flows.map((row, i) => ({ ...row, ...results[i] })) }]) {
+      assert.equal(grade(results, invalid), 'UNVERIFIED');
+    }
+    assert.equal(grade(replaceFirst({ url: null })), 'UNVERIFIED');
+    assert.equal(grade(replaceFirst({ pass: false })), 'FAIL');
+    assert.equal(grade([...results, { ...results[0], pass: false }]), 'FAIL');
+    writeFileSync(planPath, JSON.stringify(plan));
     writeFileSync(goodEvidencePath, JSON.stringify(goodEvidence));
     writeFileSync(badEvidencePath, JSON.stringify({ ...goodEvidence, wiring_dropped: 2, critic_verdict: 'fix' }));
 
-    const passProc = await spawnNode([join(SCRIPTS_DIR, 'privacy-gate.mjs'), 'check-quality', '--evidence', goodEvidencePath, '--json']);
+    const quality = [join(SCRIPTS_DIR, 'privacy-gate.mjs'), 'check-quality', '--json'];
+    const missingPlan = await spawnNode([...quality, '--evidence', goodEvidencePath]);
+    assert.equal(missingPlan.code, 2);
+    assert.match(missingPlan.stderr, /--plan/);
+    const passProc = await spawnNode([...quality, '--plan', planPath, '--evidence', goodEvidencePath]);
     assert.equal(passProc.code, 0);
     assert.equal(JSON.parse(passProc.stdout).verdict, 'PASS');
+    assert.equal(JSON.parse(passProc.stdout).target, 'app');
 
-    const failProc = await spawnNode([join(SCRIPTS_DIR, 'privacy-gate.mjs'), 'check-quality', '--evidence', badEvidencePath, '--json']);
+    const failProc = await spawnNode([...quality, '--plan', planPath, '--evidence', badEvidencePath]);
     assert.equal(failProc.code, 1);
     assert.equal(JSON.parse(failProc.stdout).verdict, 'FAIL');
 
@@ -296,10 +341,10 @@ export async function runRecastCoreTests() {
       ['responsive_pass', false],
       ['performance_pass', false],
     ]) {
-      const q = evaluateQualityGate({ ...goodEvidence, [field]: badVal });
+      const q = evaluateQualityGate({ ...goodEvidence, [field]: badVal }, plan);
       assert.equal(q.eligible, false, `quality gate should reject ${field}=${badVal}`);
     }
-    const verdict = change => evaluateQualityGate({ ...goodEvidence, ...change }).verdict;
+    const verdict = change => evaluateQualityGate({ ...goodEvidence, ...change }, plan).verdict;
     const select = { before: 'Recent', expected: 'Name', observed: 'Name' };
     const dialog = { tab_contained: true, escape_closed: true, focus_returned: true };
     const keyboard = { selects: [select], dialogs: [dialog] };

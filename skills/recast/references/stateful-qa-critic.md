@@ -54,13 +54,27 @@ Run on the primary routes (Desktop `1440x900` + Mobile `390x844`, Light & Dark):
 
 ## 3. Prove outcomes
 
-- Execute each agreed acceptance check in a test environment. Record the route, action, expected result, and actual observation. Use real input. Reload and check the saved value. For data-dependent previews, verify visible records survive reload and match the expected scope. Record whether they came from fixtures or a test service. Exercise failure and retry as well. Never perform a real payment, destructive operation, or external send for QA.
+Before edits (or before QA for a review), save a private plan outside the repo. Carry the agreed flow IDs through revisions, including routes beyond the pilot. Give each check a unique ID, action, final browser URL and exact expected string from a known test state. Use safe fixture values and URLs free of credentials or tokens.
+
+```json
+{
+  "target": "app",
+  "flows": [
+    {"id": "F1", "url": "http://localhost:3000/settings", "action": "Save display name and reload", "expected": "Updated"}
+  ]
+}
+```
+
+Use `app` for the running HTTP(S) routes on the working branch. Use `prototype` only for an offline HTML revision with its `file:` URL. Keep prototype results separate. Start an app plan before implementation. Change scope only by agreement and never rebuild the plan from the report.
+
+- Choose a non-default item and verify the opened record's ID. For project-scoped changes, edit A, switch to B, exercise the action there (including Undo when available), then return to A. Check each project's resulting IDs or values. For sorting, check the ordered row IDs.
+- Exercise real input, reload, failure and retry. Verify saved values and visible records after reload, including their scope and source (fixtures or test service). Never perform a real payment, destructive operation, or external send for QA.
 - With a Phase 1 snapshot, run `slop-scan.mjs <ui-root> --kept <snapshot>` and require `kept_check.dropped_count` = 0. Check for zero Wave-2 pile-up files and zero conditional row action drift. Review the final rendered screen for clipping, hierarchy, readable content, loaded webfonts, and state feedback. Run applicable build and project checks. Keep unrelated pre-existing failures visible.
 - Record every required check. For untested items include the reason and the affected task. Count unresolved native menu reviews even if the probe returned `pass`. Treat an actual defect as a failure and an unavailable environment, missing permission, or tool as a blocker.
 
 ## 4. Report a verdict
 
-Write the current run's observations to a fresh private JSON file outside the repo. Replace all values with measured results. Add an entry per required flow and all unresolved checks. Use `null` for unknown measurements and `blocked` for concrete blockers. Include only applicable project checks in `project_checks_pass`.
+Write a separate private evidence file outside the repo. Record each planned ID once. At the assertion, read `url` from the browser and `observed` from the actual result in the same format as `expected`. Use `null` for unknowns, `blocked` for concrete blockers and `unverified` for other gaps. Include only applicable project checks in `project_checks_pass`.
 
 - In `theme_surfaces` map each supported mode to the verified surface. Use `unknown` for any unconfirmed result. A wrong theme after a requested switch also fails that flow.
 - Record every changed select and modal tested in `keyboard`, in flow order. Use an empty array only when no such controls apply. Record stable values before and after keyboard selection of a different option. Check the associated result (such as row order) in `flows`.
@@ -77,15 +91,14 @@ Write the current run's observations to a fresh private JSON file outside the re
     "dialogs": [{"tab_contained": true, "escape_closed": true, "focus_returned": true}]
   },
   "flows": [
-    {"action": "F1 /settings save display name", "expected": "Name persists after reload",
-     "observed": "Old name returned after reload", "pass": false}
+    {"id": "F1", "url": "http://localhost:3000/settings", "observed": "Original", "pass": false}
   ],
   "accessibility_pass": true, "responsive_pass": true, "performance_pass": true,
   "blocked": [], "unverified": []
 }
 ```
 
-Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --evidence <private-qa.json> --json`. It evaluates reported evidence locally without uploading or saving anything. It cannot run the browser or detect omitted tasks. Do not mark an item true without evidence. Older reports missing flow, keyboard or theme observations require fresh QA.
+Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --json`. It checks coverage, URLs and measured outcomes locally. It cannot verify who collected the evidence or detect tasks omitted from the plan. Repeat missing checks in the browser.
 
 - **FAIL** means a check exposed a defect. Fix within scope, repeat affected flows and regression checks, and evaluate updated evidence.
 - **BLOCKED** means a concrete obstacle prevented verification. Name it and the checks it affects.

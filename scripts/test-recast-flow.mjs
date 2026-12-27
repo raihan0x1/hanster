@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,13 +65,16 @@ export async function runWorkflowTests(browser, probe) {
     writeFileSync(join(root, 'invalid'), '{}');
     assert.notEqual(scan('--kept', join(root, 'invalid')).status, 0);
 
-    const report = verdict => {
+    const report = (plan, verdict) => {
+      const baseline = join(root, 'plan.json');
       const evidence = join(root, 'qa.json');
+      writeFileSync(baseline, JSON.stringify(plan));
       writeFileSync(evidence, JSON.stringify(verdict));
-      const result = run('privacy-gate', 'check-quality', '--evidence', evidence, '--json');
+      const result = run('privacy-gate', 'check-quality', '--plan', baseline, '--evidence', evidence, '--json');
       const summary = JSON.parse(result.stdout);
       assert.equal(result.status, summary.eligible ? 0 : 1);
-      assert.doesNotMatch(result.stdout, /Settings|name after reload/);
+      assert.equal(summary.target, plan.target);
+      assert.doesNotMatch(result.stdout, /Settings|name after reload|\.recast|workspace|dashboard-b/);
       return summary.verdict;
     };
     const evidence = {
@@ -79,7 +83,8 @@ export async function runWorkflowTests(browser, probe) {
       rendered_ui_pass: true, accessibility_pass: true, responsive_pass: true, performance_pass: true,
       theme_surfaces: { light: 'light' }, keyboard: { selects: [], dialogs: [] },
     };
-    assert.equal(report({ ...evidence, critic_verdict: 'ship', visual_gate_verdict: 'PASS_DEFECT_GATE' }), 'UNVERIFIED');
+    const savePlan = { target: 'prototype', flows: [{ id: 'save', url, action: 'Check name after reload', expected: 'Updated' }] };
+    assert.equal(report(savePlan, { ...evidence, critic_verdict: 'ship', visual_gate_verdict: 'PASS_DEFECT_GATE' }), 'UNVERIFIED');
     for (const working of [false, true]) {
       writeFileSync(file, button + (working ? `<script>
         if (localStorage.name) document.title = localStorage.name;
@@ -140,10 +145,10 @@ export async function runWorkflowTests(browser, probe) {
       await page.reload({ waitUntil: 'load' });
       // Read document.title directly; page.title() catches transient evaluation errors and returns "".
       const observed = await page.evaluate(() => document.title);
-      const flow = { action: 'Save name', expected: 'Updated name after reload', observed, pass: observed === 'Updated' };
+      const flow = { id: 'save', url: page.url(), observed, pass: observed === 'Updated' };
       assert.equal(flow.pass, working, `expected working=${working}, observed title=${JSON.stringify(observed)}`);
-      assert.equal(report({ ...evidence, flows: [flow] }), working ? 'PASS' : 'FAIL');
-      const qa = partial => evaluateQualityGate({ ...evidence, flows: [flow], ...partial }).verdict;
+      assert.equal(report(savePlan, { ...evidence, flows: [flow] }), working ? 'PASS' : 'FAIL');
+      const qa = partial => evaluateQualityGate({ ...evidence, flows: [flow], ...partial }, savePlan).verdict;
       assert.equal(qa({ blocked: ['OS menu'] }), working ? 'BLOCKED' : 'FAIL');
       if (working) {
         for (const partial of [{ unresolved_reviews_count: 1 }, { blocked: null }, { unverified: ['native'] },
@@ -153,6 +158,7 @@ export async function runWorkflowTests(browser, probe) {
         assert.equal(qa({ flows: [flow, { ...flow, pass: false }] }), 'FAIL');
       }
     }
+    const themePlan = { target: 'prototype', flows: [{ id: 'theme', url, action: 'Switch theme', expected: 'dark' }] };
     await page.emulateMedia({ colorScheme: 'dark' });
     for (const working of [false, true]) {
       await page.setContent(`<style>main {background:white;color:black} main.dark {background:#121212;color:white}</style>
@@ -194,8 +200,8 @@ export async function runWorkflowTests(browser, probe) {
       const focus_returned = await page.locator('#launch').evaluate(el => el === document.activeElement);
       assert.deepEqual([tab_contained, escape_closed, focus_returned], [working, true, working]);
       const keyboard = { selects: [{ before, expected: 'Name', observed }], dialogs: [{ tab_contained, escape_closed, focus_returned }] };
-      const flows = [{ action: 'Theme', expected: 'dark', observed: dark, pass: true }];
-      assert.equal(report({ ...evidence, flows, theme_surfaces: { light, dark }, keyboard }), working ? 'PASS' : 'FAIL');
+      const flows = [{ id: 'theme', url: page.url(), observed: dark, pass: true }];
+      assert.equal(report(themePlan, { ...evidence, flows, theme_surfaces: { light, dark }, keyboard }), working ? 'PASS' : 'FAIL');
     }
     await page.setContent('<main style="background:white linear-gradient(black,white)">Mixed</main>');
     assert.equal((await page.evaluate(probe)).surface, 'unknown');
@@ -205,10 +211,60 @@ export async function runWorkflowTests(browser, probe) {
     const dropped = scan('--kept', snapshot);
     assert.equal(dropped.status, 1);
     assert.deepEqual(JSON.parse(dropped.stdout).kept_check.dropped.ids, ['save']);
-    console.log('[preview, preserved wiring, live Save, app theme, keyboard and dialog outcomes] OK');
+    await checkWorkspace(page, (plan, flows) => report(plan, { ...evidence, flows }));
+    console.log('[preview, preserved wiring, live Save, app theme, keyboard, dialog, dashboard and scoped Undo outcomes] OK');
   } finally {
     await cdp.detach().catch(() => {});
     await page.close();
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function checkWorkspace(page, report) {
+  let defect;
+  const server = createServer((_, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    response.end(`<!doctype html>
+      <button onclick="openItem('a')">Dashboard A</button><button onclick="openItem('b')">Dashboard B</button>
+      <h1 id="detail">Dashboards</h1>
+      <button onclick="show('A')">Project A</button><button onclick="show('B')">Project B</button>
+      <button onclick="add()">Add node</button><button onclick="undo()">Undo</button><output id="nodes"></output>
+      <script>
+        function openItem(id) { detail.textContent = 'dashboard-' + (${defect === 'dashboard'} ? 'a' : id); }
+        const edits = { A: [], B: [] };
+        let active, last;
+        function show(id) { active = id; nodes.textContent = id + ':' + edits[id].join(','); }
+        function add() { last = active; edits[active].push('source'); show(active); }
+        function undo() { edits[${defect === 'undo' ? 'last' : 'active'}].pop(); show(active); }
+      </script>`);
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/workspace`;
+    const plan = { target: 'app', flows: [
+      { id: 'open', url, action: 'Open dashboard B', expected: 'dashboard-b' },
+      { id: 'undo', url, action: 'Add in A, undo in B, return to A', expected: 'A:source' },
+    ] };
+    const click = name => page.getByRole('button', { name }).click();
+    for (defect of ['dashboard', 'undo', null]) {
+      await page.goto(url);
+      await click('Dashboard B');
+      const opened = await page.locator('#detail').innerText();
+      assert.equal(opened, defect === 'dashboard' ? 'dashboard-a' : 'dashboard-b');
+      const open = { id: 'open', url: page.url(), observed: opened, pass: true };
+      await click('Project A');
+      await click('Add node');
+      assert.equal(await page.locator('#nodes').innerText(), 'A:source');
+      await click('Project B');
+      await click('Undo');
+      assert.equal(await page.locator('#nodes').innerText(), 'B:');
+      await click('Project A');
+      const returned = await page.locator('#nodes').innerText();
+      assert.equal(returned, defect === 'undo' ? 'A:' : 'A:source');
+      const undo = { id: 'undo', url: page.url(), observed: returned, pass: true };
+      assert.equal(report(plan, [open, undo]), defect ? 'FAIL' : 'PASS');
+    }
+  } finally {
+    server.close();
   }
 }
