@@ -32,7 +32,7 @@ The first idea is usually a headline on the left and an object on the right, and
 - A mosaic of unequal modules, or photos on a diagonal.
 - An illustration along the bottom edge, with the words in its sky.
 - The product at a scale nobody expects, cropped by the window.
-- **Something usable:** the reader starts the task in the first screen, such as free chairs today or a tube to fill.
+- **Something usable:** the reader starts the task in the first screen, such as free chairs today or a tube to fill. At 390px the first available choice is visible without scrolling, so leave out hours that have passed.
 
 Render all three at 1440 and 390 and look at them side by side. Choose the one that would be recognised with the logo hidden and that answers the reader's first question. Write one line on why in `.recast/brief.md`. The other two are private work. Show them only if the choice is close.
 
@@ -47,7 +47,7 @@ A page of type and boxes is a form. Show the thing being sold, whole and as peop
   ```
 
   Download several, look at each at full size, and keep the few that belong together. Save them locally with title, author, source, and licence in a credits file, and credit `by` photos on the page. Give the set one crop and one colour treatment. Say in the hand-off that they are stand-ins.
-- **Named staff and customers** get the project's photos or [drawn portraits](./senior-craft-recipes.md). A stranger's photo never carries an invented name.
+- **Every named person has a face beside the name**, such as each barber, teacher, or reviewer. Use the project's photos, or portraits from [Inkfolk](https://github.com/mdanassaif/Inkfolk) (`npm i inkfolk`, MIT, offline SVG; [how to use it](./senior-craft-recipes.md)). A name in bare type is unfinished, and a stranger's photo never carries an invented name.
 - **A drawn or 3D product must pass the name test.** Capture it alone, without words. Would someone who hasn't read the page name it? If a crisp could be toast, fix its outline, thickness, and light, or use a photo.
 - Offline or blocked, build the opening from type and the trade's motif, and say what is missing. Never leave a grey box or fake a photo with gradients.
 
