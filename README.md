@@ -87,7 +87,7 @@ With **Node.js 20+**, choose either a native agent plugin (with auto-update on C
 ```bash
 # Local symlink install (instant updates on edit across Claude Code, Codex, Antigravity, OpenCode)
 node scripts/install.mjs --dry-run
-node scripts/install.mjs --with-global-rule --with-hooks
+node scripts/install.mjs --with-hooks
 ```
 
 <details>
