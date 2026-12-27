@@ -11,6 +11,7 @@ Work in the user's language. Honor explicit scope and format first. Audit-only a
 
 **Choose the path from the brief and repo before proposing visuals.** State the default and why. Skip the path interview when the evidence settles it.
 
+- **New landing page, launch or product story** → read [landing pages](./references/persuade-pages.md) and work from it alone. Skip the phases, mockup folders and other references below unless it points to them. An empty folder or a plain request ("make me a landing page") is approval to build.
 - **Polish only** keeps the layout and identity. Fix the affected frontend controls or states directly.
 - **Existing UI** or **approved design** (even for a new app) → **Direct Code**. Try unsettled details in real components. An approved HTML preview is a visual reference for implementation.
 - **No UI and no settled design** → **Design First (Design Before Code)** with interactive offline HTML. Also use it on explicit request. For a radical alternative that cannot be tried cheaply in place, explain the translation cost and get agreement before switching paths. A reference file alone is not a request for another mockup.
@@ -35,7 +36,7 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 1. Reuse the user's choices. For an open design, use [creative synthesis](./references/creative-synthesis.md) to recommend one original composition grounded in the product. Name what stays, what changes and the task it improves. For polish or a settled design, preserve the agreed composition.
 2. Ask only about a material unresolved trade-off, one decision at a time. Explain the alternatives on the user's screen and recommend one. Skip answered or delegated questions. Get approval of nontrivial scope before edits. Never infer approval from silence.
-3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. For landing pages, launches and product stories read [persuade pages](./references/persuade-pages.md), render its worked example and sketch three different openings first. Then write the scene table from [motion and feel](./references/motion-and-feel.md), before building. For app screens use its behaviour tables (sections 4 and 5).
+3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. When redesigning an existing landing page also apply [landing pages](./references/persuade-pages.md). For app screens use the control and behaviour tables in [motion and feel](./references/motion-and-feel.md) (sections 4 and 5).
 
 **Every preview** (including inline visuals and revisions) must pass the [render and visual review](./references/creative-synthesis.md#5-choreography--mandatory-render-and-look-gate). Run `slop-scan.mjs` and `page-check.mjs` on the relevant source and page. Inspect desktop and mobile captures. Try the primary task by pointer and keyboard, including changed selects and dialogs. Resolve defects before presenting.
 

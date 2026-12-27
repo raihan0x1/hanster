@@ -1,6 +1,6 @@
 # Motion and Feel
 
-Load for every landing page, and for app screens where people act. [Persuade pages](./persuade-pages.md) decides what the page says. This file decides how it moves and answers. A page that looks finished in a screenshot can still feel dead.
+Look things up here. [Landing pages](./persuade-pages.md) holds the brief. Sections 1 to 3 help when a page has several scenes. Sections 4 and 5 apply to every screen where people act. A page that looks finished in a screenshot can still feel dead.
 
 ## 1. Write the scene table first
 

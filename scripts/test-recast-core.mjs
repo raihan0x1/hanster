@@ -104,6 +104,7 @@ export async function runRecastCoreTests() {
     'skills/recast/references/design-before-code.md',
     'skills/recast/references/persuade-pages.md',
     'skills/recast/references/motion-and-feel.md',
+    'skills/recast/references/photos.md',
     'skills/recast/references/senior-craft-recipes.md',
     'skills/recast/references/stateful-qa-critic.md',
   ];
@@ -191,14 +192,13 @@ export async function runRecastCoreTests() {
   assert.match(guide('SKILL.md'), /references\/persuade-pages\.md/);
   const persuade = guide('references/persuade-pages.md');
   for (const example of ['tuk', 'lapis']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
-  assert.match(persuade, /three rough openings/);
-  assert.match(guide('SKILL.md'), /scene table.*motion-and-feel\.md/s);
   for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i]) assert.match(guide('references/motion-and-feel.md'), need);
-  assert.match(persuade, /name test/);
-  assert.match(persuade, /Every named person has a face/);
-  assert.match(persuade, /Show every option without a click/);
   assert.match(persuade, /page-check\.mjs index\.html --landing/);
-  assert.match(guide('SKILL.md'), /sketch three different openings/);
+  // The landing brief won against a longer rulebook because it stays short and asks for an experience first.
+  for (const demand of [/One living object/, /Scrolling works it/, /Hands can play with it/, /main task happens on it/, /choice changes it/, /at least two such rounds/, /without a click/, /has a face/]) assert.match(persuade, demand);
+  assert.ok(persuade.split(/\s+/).length < 1000, 'the landing brief must stay short enough to be followed');
+  assert.match(guide('SKILL.md'), /persuade-pages\.md\) and work from it alone/);
+  assert.match(guide('SKILL.md'), /motion-and-feel\.md/);
   for (const file of ['SKILL.md', 'references/persuade-pages.md', 'references/stateful-qa-critic.md']) assert.match(guide(file), /scripts\/page-check\.mjs/);
   const examples = join(ROOT, 'skills/recast/examples');
   const credited = noticeDoc.match(/examples\/\{([^}]+)\}\.html/)[1].split(',').sort();
