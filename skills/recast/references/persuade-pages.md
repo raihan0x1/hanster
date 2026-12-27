@@ -73,6 +73,8 @@ Each async step is one tagged value, such as `idle | checking | ok | outside | i
 
 ## 3. Motion with a job
 
+Plan it with the scene table in [motion and feel](./motion-and-feel.md). A landing page where scrolling only moves the text up is not finished.
+
 Write one line per animation: "It shows ___." Cut it if the line is empty. Useful jobs: where something went, how much there is, what changed, what a control is attached to.
 
 - **Scroll drives a value the reader can name** (depth, year, amount). Write that value on the page too. Never take over the scroll itself.
@@ -97,7 +99,7 @@ Use a scene only when the product gains from being seen that way. Words, prices,
 node <skill-dir>/scripts/page-check.mjs index.html --landing
 ```
 
-Fix what it reports and run it again until it passes. It audits both themes, eight widths, words covered by art, touch sizes, reduced motion, pause controls, and resizing. `--landing` adds three reviews: `empty-area`, `one-ground`, and `no-picture`. Resolve them too, or say why one stays. A pass means nothing is broken. It does not mean the page is good. Put your desktop captures beside the example's and write down where yours is emptier, flatter, or less specific to its subject. Fix the three largest gaps before showing it.
+Fix what it reports and run it again until it passes. It audits both themes, eight widths, words covered by art, touch sizes, reduced motion, pause controls, and resizing. `--landing` adds five reviews: `empty-area`, `one-ground`, `no-picture`, `still-page`, and `dead-press`. Resolve them too, or say why one stays. A pass means nothing is broken. It does not mean the page is good. Put your desktop captures beside the example's and write down where yours is emptier, flatter, or less specific to its subject. Fix the three largest gaps before showing it.
 
 The check cannot use the page for you, so also try these by hand or in a script:
 

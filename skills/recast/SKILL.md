@@ -35,7 +35,7 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 1. Reuse the user's choices. For an open design, use [creative synthesis](./references/creative-synthesis.md) to recommend one original composition grounded in the product. Name what stays, what changes and the task it improves. For polish or a settled design, preserve the agreed composition.
 2. Ask only about a material unresolved trade-off, one decision at a time. Explain the alternatives on the user's screen and recommend one. Skip answered or delegated questions. Get approval of nontrivial scope before edits. Never infer approval from silence.
-3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. For landing pages, launches and product stories read [persuade pages](./references/persuade-pages.md), render its worked example and sketch three different openings first.
+3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. For landing pages, launches and product stories read [persuade pages](./references/persuade-pages.md), render its worked example and sketch three different openings first. Then write the scene table from [motion and feel](./references/motion-and-feel.md), before building. For app screens use its behaviour tables (sections 4 and 5).
 
 **Every preview** (including inline visuals and revisions) must pass the [render and visual review](./references/creative-synthesis.md#5-choreography--mandatory-render-and-look-gate). Run `slop-scan.mjs` and `page-check.mjs` on the relevant source and page. Inspect desktop and mobile captures. Try the primary task by pointer and keyboard, including changed selects and dialogs. Resolve defects before presenting.
 
@@ -81,7 +81,7 @@ node <skill-dir>/scripts/slop-scan.mjs <ui-root> --kept <snapshot> --json
 node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route> [--landing]
 ```
 
-`page-check.mjs` probes both OS preferences, widths, words covered by art, touch and motion. `--landing` adds pacing for long pages. Inspect its reviews even on exit 0. Verify each supported theme in the app. On signed-in routes or when blocked, use `dom-audit.mjs --print` in the host browser and record any remaining coverage gaps.
+`page-check.mjs` probes both OS preferences, widths, words covered by art, touch and motion. `--landing` adds pacing, scroll response and press feedback for long pages. Inspect its reviews even on exit 0. Verify each supported theme in the app. On signed-in routes or when blocked, use `dom-audit.mjs --print` in the host browser and record any remaining coverage gaps.
 
 Review the rendered UI, resolve DOM and open-state reviews, and run 4-Pillar Validation against the full plan.
 

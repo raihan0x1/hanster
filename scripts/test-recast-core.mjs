@@ -103,6 +103,7 @@ export async function runRecastCoreTests() {
     'skills/recast/references/creative-synthesis.md',
     'skills/recast/references/design-before-code.md',
     'skills/recast/references/persuade-pages.md',
+    'skills/recast/references/motion-and-feel.md',
     'skills/recast/references/senior-craft-recipes.md',
     'skills/recast/references/stateful-qa-critic.md',
   ];
@@ -191,6 +192,8 @@ export async function runRecastCoreTests() {
   const persuade = guide('references/persuade-pages.md');
   for (const example of ['tuk', 'lapis']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
   assert.match(persuade, /three rough openings/);
+  assert.match(guide('SKILL.md'), /scene table.*motion-and-feel\.md/s);
+  for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i]) assert.match(guide('references/motion-and-feel.md'), need);
   assert.match(persuade, /name test/);
   assert.match(persuade, /Every named person has a face/);
   assert.match(persuade, /Show every option without a click/);

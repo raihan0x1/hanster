@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node page-check.mjs <file.html | http://localhost:3000/route> [--landing] [--json]
-//   --landing also reviews pacing: large empty areas, one ground for most of the page, no picture at all
+//   --landing also reviews pacing (empty areas, one ground, no picture) and whether scrolling moves anything
 // Exit: 0 no detected defects (check reviews), 1 problems found, 2 blocked (no Playwright or no browser)
 
 import { existsSync, readdirSync } from 'node:fs';
@@ -241,6 +241,82 @@ const showsPicture = (page) =>
     return Math.min(r.width, r.height) >= 100 && r.bottom > 0 && r.top < innerHeight && el.checkVisibility({ checkOpacity: true });
   }));
 
+// What the visible elements look like now. Opacity is left out: a page that only fades in is still a still page.
+const poses = (page) =>
+  page.evaluate(() => {
+    window.__ids ??= new WeakMap();
+    window.__nextId ??= 0;
+    const seen = {};
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < 900 || r.bottom < 0 || r.top > innerHeight) continue;
+      if (!window.__ids.has(el)) window.__ids.set(el, window.__nextId++);
+      const s = getComputedStyle(el);
+      // A looping canvas hides what scrolling adds to it, so a number or label that follows the scroll counts too.
+      const drawn = el.tagName === 'CANVAS' ? window.__frames : el.childElementCount ? '' : el.textContent;
+      seen[window.__ids.get(el)] = [s.transform, s.translate, s.rotate, s.scale, s.clipPath, s.strokeDashoffset, s.backgroundPosition, s.backgroundSize, s.maskPosition, drawn].join('|');
+    }
+    return seen;
+  });
+const changed = (a, b) => Object.keys(b).filter((id) => id in a && a[id] !== b[id]);
+
+// Counts the stops where scrolling itself changed something, leaving out what moves on its own.
+async function checkScrollResponse() {
+  if (!landing) return;
+  const page = await open({ viewport: { width: 1440, height: 900 } });
+  const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  if (end > 1800) {
+    let alive = 0;
+    let stops = 0;
+    for (let y = 450; y < end; y += Math.max(450, end / 16)) {
+      await page.evaluate((top) => scrollTo(0, top), y);
+      await page.waitForTimeout(500);
+      const rest = await poses(page);
+      await page.waitForTimeout(250);
+      const idle = await poses(page);
+      const alone = new Set(changed(rest, idle));
+      await page.mouse.move(720, 450);
+      await page.mouse.wheel(0, 160);
+      await page.waitForTimeout(350);
+      stops++;
+      if (changed(idle, await poses(page)).some((id) => !alone.has(id))) alive++;
+    }
+    if (alive < stops / 3) reviews.push({ id: 'still-page', detail: `scrolling moves something at ${alive} of ${stops} places. Give the chapters scenes that scrolling plays. See references/motion-and-feel.md` });
+  }
+  await page.context().close();
+}
+
+// A press must be visible at once, before any result arrives.
+async function checkPress() {
+  const page = await open();
+  const look = (el) => el.evaluate((node) => [node, ...[...node.querySelectorAll('*')].slice(0, 12)].map((part) => {
+    const s = getComputedStyle(part);
+    return [s.transform, s.scale, s.translate, s.backgroundColor, s.color, s.boxShadow, s.opacity, s.filter, s.borderColor].join('|');
+  }).join());
+  const dead = [];
+  let tried = 0;
+  for (const el of await page.$$('button:not(:disabled), a[class*=btn], a[class*=button], [role=button]')) {
+    if (tried === 8) break;
+    try {
+      await el.scrollIntoViewIfNeeded({ timeout: 300 });
+      await el.hover({ timeout: 300 });
+      await page.waitForTimeout(260);
+      const before = await look(el);
+      await page.mouse.down();
+      await page.waitForTimeout(140);
+      const after = await look(el);
+      await page.mouse.move(2, 2); // leave before letting go, so nothing is activated
+      await page.mouse.up();
+      tried++;
+      if (before === after) dead.push(await el.evaluate((node) => (node.textContent.trim() || node.ariaLabel || node.id).replace(/\s+/g, ' ').slice(0, 24)));
+    } catch {
+      // hidden or covered: other checks cover that
+    }
+  }
+  if (tried > 2 && dead.length > tried / 2) reviews.push({ id: 'dead-press', detail: `${dead.length} of ${tried} buttons look the same while pressed: ${dead.slice(0, 4).join(' | ')}` });
+  await page.context().close();
+}
+
 // Runs in a blank page, which decodes the screenshots. `texts` are measured against a capture without words.
 const readPixels = async ({ bare, full, texts }) => {
   const load = async (data) => {
@@ -408,7 +484,7 @@ async function checkResize() {
   await page.context().close();
 }
 
-await Promise.all([auditThemes(), checkWidths(), checkReading(), checkReducedMotion(), checkOwnMotion()]);
+await Promise.all([auditThemes(), checkWidths(), checkReading(), checkScrollResponse(), checkPress(), checkReducedMotion(), checkOwnMotion()]);
 await checkResize(); // alone, because it compares frame rates
 await browser.close();
 for (const message of loadErrors) report('page-error', message.slice(0, 200));

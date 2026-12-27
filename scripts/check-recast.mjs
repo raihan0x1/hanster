@@ -55,6 +55,18 @@ assert(reviewed(flat, 'one-ground') && reviewed(flat, 'empty-area'), 'five bare 
 assert(!reviewed(paced, 'one-ground'), 'changing grounds must stay quiet');
 assert(reviewed(flat, 'no-picture'), 'a landing page of type and boxes passed');
 assert(!reviewed(paced, 'no-picture'), 'a drawn picture must count as one');
+// Feel: a page that only fades in is still a still page, and a button must answer the press itself.
+const long = (move, press = '') => `<style>* { margin: 0 } body { font: 20px sans-serif } section { height: 1000px; padding: 200px 24px } button { width: 200px; height: 48px } ${press}</style>
+  <main>${'<section><h2>Chapter</h2><div class="art" style="width:300px;height:300px;background:#a31"></div><button>Choose</button></section>'.repeat(5)}</main>
+  <script>addEventListener('scroll', () => { for (const el of document.querySelectorAll('.art')) { const t = Math.min(1, Math.max(0, 1 - el.getBoundingClientRect().top / innerHeight)); ${move} } }, { passive: true })</script>`;
+const [stillPage, fadingPage, livingPage] = await Promise.all([
+  pageCheck('still.html', long(''), '--landing'),
+  pageCheck('fading.html', long('el.style.opacity = .3 + t * .7;'), '--landing'),
+  pageCheck('living.html', long("el.style.clipPath = `inset(0 ${50 - t * 50}% 0 0)`;", 'button:active { transform: scale(.96) }'), '--landing'),
+]);
+assert(reviewed(stillPage, 'still-page') && reviewed(fadingPage, 'still-page'), 'a page that does not respond to scrolling passed');
+assert(!reviewed(livingPage, 'still-page'), 'a scene driven by scroll must count');
+assert(reviewed(stillPage, 'dead-press') && !reviewed(livingPage, 'dead-press'), 'press feedback judged wrongly');
 assert(!reviewed(clear, 'one-ground') && !reviewed(clear, 'empty-area'), 'pacing is judged on landing pages only');
 rmSync(pageDir, { recursive: true });
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
@@ -72,7 +84,7 @@ assert.equal(fixedLight.pass, false);
 assert.deepEqual(fixedLight.problems, []);
 assert.equal(fixedLight.reviews.filter(r => r.id === 'theme-unverified' && /OS dark.*light/.test(r.detail)).length, 2);
 assert(fixedLight.reviews.some(r => /native.*target OS/i.test(r.detail)));
-console.log('page-check (widths, text, art behind text, pacing, touch, motion, resize, errors) passed');
+console.log('page-check (widths, text, art behind text, pacing, scroll and press feedback, touch, motion, resize, errors) passed');
 
 const probe = run(dir + '/dom-audit.mjs', '--print');
 const browser = await chromium.launch();
