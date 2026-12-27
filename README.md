@@ -122,7 +122,7 @@ node scripts/install.mjs --with-global-rule --with-hooks
 
 #### `/ask-hanster`
 
-Guided front-desk mentor and workflow runner across all 6 stages. Use it when unsure which skill fits, juggling a mixed request, or vetting an external skill URL; skip it when you already know the exact skill or only need a 1-line tweak. You get either a short stage recommendation with one copyable prompt (no edits), a step-by-step run pausing only at the three **Stop Points** (plan agreed, push/release, irreversible actions) with context-boundary advice, or a `Skip`, `Absorb idea`, or `Keep as Tool Skill` verdict.
+Guided front-desk mentor and workflow runner across all 6 stages. Use it when unsure which skill fits, juggling a mixed request, or vetting an external skill URL; skip it when you already know the exact skill or only need a 1-line tweak. You get either a short stage recommendation with one copyable prompt (no edits), a step-by-step run pausing only at **Stop Points** (plan agreed, push/release, parallel headless CLI batches, irreversible actions) with context-boundary advice, or a `Skip`, `Absorb idea`, or `Keep as Tool Skill` verdict.
 
 > **Example:** `/ask-hanster Fix the checkout coupon bug, add CSV invoice export, and audit this repo.`
 > **Next:** Splits all three into order, explains why, starts step 1, and pauses only at Stop Points.

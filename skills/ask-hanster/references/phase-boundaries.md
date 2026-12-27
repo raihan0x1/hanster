@@ -10,4 +10,9 @@ Work top to bottom. The first **yes** wins:
 4. **Fresh subagent** — Is the next step tightly scoped and runnable without back-and-forth (for example, an independent diff review or multi-file audit)? Run it in a fresh subagent window so its bulk stays out of the main thread.
 5. **`/compact`** — Relevant context, same agent, same repo, and you still need back-and-forth steering, but the window is getting crowded? Compact with a steering focus naming what the next phase needs kept.
 
+## Context & Quota Hygiene
+
+- Keep bulk screenshot sweeps and large raw command logs out of the main thread: run them in a fresh subagent or `/compact` right after so images do not compound across turns.
+- Never spawn parallel headless agent CLI batches (such as `claude -p` or `codex exec`) against a user's subscription quota without explicit approval.
+
 *Adapted from `mattpocock/skills` (`PHASE-BOUNDARIES.md`, MIT).*

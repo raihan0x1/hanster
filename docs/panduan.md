@@ -91,7 +91,7 @@ flowchart TB
 
 **Kapan dipakai:** Pakai saat kamu bingung harus mulai dari mana, punya beberapa permintaan sekaligus, atau mau cek apakah skill dari GitHub lain layak dipakai. Kalau kamu sudah hafal skill yang dituju (atau cuma ubah 1 baris kode), langsung saja tanpa `/ask-hanster`.
 
-**Hasil akhirnya:** Saran tahap + 1 contoh prompt siap salin (tanpa mengubah file), atau eksekusi bertahap yang berhenti hanya di 3 **Stop Point** (titik berhenti wajib untuk minta izin kamu: setelah rencana disepakati, sebelum push/rilis, dan sebelum aksi yang tidak bisa dibatalkan), atau vonis `Skip`, `Absorb idea`, atau `Keep as Tool Skill`.
+**Hasil akhirnya:** Saran tahap + 1 contoh prompt siap salin (tanpa mengubah file), atau eksekusi bertahap yang berhenti hanya di **Stop Point** (titik berhenti wajib untuk minta izin kamu: setelah rencana disepakati, sebelum push/rilis, sebelum batch CLI headless paralel di kuota langganan, dan sebelum aksi yang tidak bisa dibatalkan), atau vonis `Skip`, `Absorb idea`, atau `Keep as Tool Skill`.
 
 > **Contoh prompt:** `/ask-hanster Benerin bug kupon checkout, tambah ekspor faktur CSV, lalu cek apa yang bermasalah di repo ini.`
 > **Yang terjadi selanjutnya:** Agen memecah ketiga tugas jadi daftar berurutan, menjelaskan singkat kenapa mulai dari situ, langsung mengerjakan langkah pertama, dan hanya berhenti di Stop Point.

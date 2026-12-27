@@ -45,5 +45,5 @@ An external skill owned by a specific application or CLI (such as `ardia` or `or
 _Avoid_: External skill, plugin, helper
 
 **Stop Point**:
-An explicit checkpoint where autonomous execution pauses for user confirmation: after a plan is agreed, before a release, or before any irreversible action.
+An explicit checkpoint where autonomous execution pauses for user confirmation: after a plan is agreed, before a release, before spawning parallel headless CLI batches against subscription quota, or before any irreversible action.
 _Avoid_: Gate, pause, confirmation step

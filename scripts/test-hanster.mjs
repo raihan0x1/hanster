@@ -221,6 +221,184 @@ await test('guard-secrets allows jq fields named key but still blocks key files 
   }
 });
 
+await test('guard-secrets allows unquoted .key property access in inline code/script heredocs while still blocking real .key and .env reads', () => {
+  const check = (command) => checkSecretsEvent({ toolName: 'Bash', command, filePath: '', cwd: '/work/repo' });
+  const allowed = [
+    `bun --preload ./scripts/preload-env.cjs -e '\nfor (const o of out.Contents ?? []) localMap.set(o.Key, o.Size ?? 0);\nconsole.log(localMap.size);\n'`,
+    `node -e 'const keys = items.map(o => o.key); console.log(keys.sort());'`,
+    `node -e 'el.addEventListener("keydown", e => { if (e.key === "Escape") close(); });'`,
+    `node -e 'console.log(items[0].key, getObj().key)'`,
+    `node -pe 'o.key'`,
+    `node --input-type module -e 'console.log(o.key)'`,
+    `node --eval='console.log(o.key)'`,
+    `node --print='o.key'`,
+    `deno eval 'console.log(o.key)'`,
+    `python3 -c 'print([item.key for item in rows])'`,
+    `node -e "// don't break\nconsole.log(o.key)"`,
+    `python3 -c "# don't break\nprint(o.key)"`,
+    `node <<'EOF'\n// don't mutate\nconsole.log(o.key, (o.size / 1024 / 1024).toFixed(2));\nEOF`,
+    `bun <<'EOF'\nconst s = \`prefix=\${o.key}\`;\nconsole.log(o.Key);\nEOF`,
+    `python3 <<'EOF'\n# user's items\nprint([x.key for x in rows])\nEOF`,
+    `ardia browse script --close --out "$OUT" <<'EOF'\n// user's objects\nfor (const o of data.objects || []) { allObjects.push({ key: o.key, size: o.size }); }\nEOF`,
+    `bash -euo pipefail -c 'node -e "console.log(o.key)"'`,
+    `sh -c -- 'node -e "console.log(o.key)"'`,
+    `# don't fail on shell comment\nnode -e 'console.log(o.key)'`,
+    String.raw`rtk bypass sh -c '
+OUT="/tmp/s3.json"
+ardia browse script --close --out "$OUT" <<'\''EOF'\''
+allObjects.push({ key: o.key, size: o.size });
+EOF
+bun -e '\''
+for (const o of items) map.set(o.Key, o.Size);
+'\'' "$OUT"
+'`,
+  ];
+  for (const cmd of allowed) {
+    assert.equal(check(cmd), null, `Expected allow for inline property access: ${cmd}`);
+  }
+  assert.equal(
+    checkOpenCodeTool('shell', { workdir: '/tmp/app', command: "node <<'EOF'\nconsole.log(o.key)\nEOF" }, '/work/repo', {}),
+    null,
+    'Expected OpenCode workdir + node heredoc with o.key to be allowed'
+  );
+
+  const denied = [
+    `bun -e 'import fs from "node:fs"; console.log(fs.readFileSync(".env", "utf8"));'`,
+    `bun -e 'import fs from "node:fs"; console.log(fs.readFileSync("o.Key", "utf8"));'`,
+    `node -e 'fs.readFileSync("o.key", "utf8")'`,
+    `node -e "fs.readFileSync('./certs/server.key', 'utf8')"`,
+    `node -e 'require("child_process").execSync("cat o.key")'`,
+    `node -e 'console.log(o.key)' server.key`,
+    `node -e "$(cat server.key)"`,
+    `python3 -c 'print(open("o.key").read())'`,
+    `ardia browse script <<'EOF'\nreturn await fetch("server.key");\nEOF`,
+    `node <<EOF\n$(cat server.key)\nEOF`,
+    `sh -c 'cat o.key'`,
+    `sh -c 'echo ok' < .env`,
+    `sh -c 'cat "$1"' _ server.key`,
+    String.raw`rtk bypass sh -c 'bun -e '\''fs.readFileSync("o.Key")'\'''`,
+    // Compound heredoc header & quoted heredoc tag bypasses
+    `node -v; sh <<'EOF'\ncat server.key\nEOF`,
+    `node -e 0 && sh <<'EOF'\ncat server.key\nEOF`,
+    `node -e "console.log('<<\\"EOF\\"')"\ncat server.key\nEOF`,
+    `node -e 'console.log("<<\\"EOF\\"")'\ncat server.key\nEOF`,
+    // Input redirect right after -e / -c
+    `node -e <server.key 'console.log(require("fs").readFileSync(0,"utf8"))'`,
+    `node -e < server.key 'console.log(1)'`,
+    `python3 -c <server.key 'import sys; print(sys.stdin.read())'`,
+    // Quote-state desync via comments, regexes, triple-quotes, nested templates, Perl/Ruby, and double-quote \'
+    `node -e '// "\nfs.readFileSync("server.key", "utf8")'`,
+    `node -e '/* " */ fs.readFileSync("server.key", "utf8")'`,
+    `node -e '/"/; fs.readFileSync("server.key", "utf8")'`,
+    `node -e 'const r = /"/; fs.readFileSync("server.key", "utf8")'`,
+    `node -e 'if (true) /"/; fs.readFileSync("server.key", "utf8"); /* " */'`,
+    `node -e 'fs.readFileSync(\`server.key\`)'`,
+    `node -e '\`\${\`"\`}\`; fs.readFileSync("server.key", "utf8")'`,
+    `python3 -c '# "\nprint(open("server.key").read())'`,
+    `python3 -c '""" " """\nprint(open("server.key").read())'`,
+    `node <<'EOF'\n// "\nfs.readFileSync("server.key", "utf8")\nEOF`,
+    `node <<'EOF'\n/* " */\nfs.readFileSync("server.key", "utf8")\nEOF`,
+    `ardia browse script --close <<'EOF'\n// "\nreturn await fetch("server.key");\nEOF`,
+    `perl -e 'open my $f, q(server.key); print <$f>'`,
+    `ruby -e 'puts File.read(%q(server.key))'`,
+    String.raw`node -e "const s = '\''; console.log(require('fs').readFileSync('server.key', 'utf8'))"`,
+    // sh -c recursion & SAFE_METADATA_ONLY_RE regressions
+    `ls\ncat .env`,
+    `ls $(cat .env)`,
+    `ls =(cat .env >/dev/stderr)`,
+    `stat =(cat .env >/dev/stderr)`,
+    `sh -c 'ls\ncat .env'`,
+    `sh -c 'ls $(cat .env)'`,
+    `sh -c 'paste .env' | cat`,
+    `sh -c 'c=ca; \${c}t .env' | head`,
+    // Cross-guard # comment bypasses, heredoc smuggling, exec -a, zsh >!, python -c/-m, deno eval flags, JS regex/division, Python PEP 701, ANSI-C $'...'
+    `echo $()#; cat .env`,
+    `echo $((1))#; cat .env`,
+    'echo `true`#; cat .env',
+    'echo `#`; cat .env',
+    `echo \${a:- #}; cat .env`,
+    `x="$(: " #")"; cat .env`,
+    `x="\${y:-" #"}"; cat .env`,
+    `x="$(: "\n#")"; cat .env`,
+    String.raw`echo $'\' #'; cat .env`,
+    `B() { :; }; : <<'A'\nnode <<'B'\nA\ncat server.key\nB`,
+    `echo \${a:- #}; : <<'A'\nnode <<'B'\nA\ncat server.key\nB`,
+    `X() { :; }; cat <<'E'OF\nE\nnode <<'X'\nEOF\ncat server.key\nX`,
+    `X() { :; }; cat <<E'O'F\nE'O'F\nnode <<'X'\nEOF\ncat server.key\nX`,
+    `X() { :; }; (true)#; node <<'X'\ncat server.key\nX`,
+    `X() { :; }; echo $(( 1 << 2 ))\n: <<'A'\n2\nnode <<'X'\nA\ncat server.key\nX`,
+    `X() { :; }; echo "$(: "\nnode <<'X'\n")"\ncat server.key\nX`,
+    `exec -ca node sh <<'EOF'\ncat server.key\nEOF`,
+    `>&! /tmp/node sh <<'EOF'\ncat server.key\nEOF`,
+    `q='"'; node -e "console.log(require('fs').readFileSync(\${q}server.key\${q}, 'utf8'))"`,
+    `q='"'; python3 -c "print(open(\${q}server.key\${q}).read())"`,
+    `node -e 'const r = /[//]/; const s = "a"; console.log(require("fs").readFileSync("server.key", "utf8"))'`,
+    String.raw`node -e 'const r = /[/a//]/; const x = "\\` + '\n' + `"; console.log(require("fs").readFileSync("server.key", "utf8")); // "'`,
+    `node -e '\`\${/}/ + "\`"}\`; console.log(require("fs").readFileSync("server.key", "utf8")); // "'`,
+    String.raw`python3 -c 'print(open(rf"\{"server.key"}"[1:]).read())'`,
+    `exec -a node sh <<'EOF'\ncat server.key\nEOF`,
+    `>! /tmp/node sh <<'EOF'\ncat server.key\nEOF`,
+    `python3 -c 'import sys; print(open(sys.argv[2]).read())' -c server.key`,
+    `python3 -m http.server -c server.key`,
+    `deno eval -c server.key "console.log(1)"`,
+    `deno eval --cert server.key "console.log(1)"`,
+    `deno eval --unknown-flag server.key "console.log(1)"`,
+    `node -e 'if (false) 1 instanceof /"/; console.log(require("fs").readFileSync("server.key", "utf8")); // "'`,
+    `node <<'EOF'\n(async()=>{ for await (const x of []) /"/; console.log(require('fs').readFileSync("server.key", 'utf8')); // "\n})();\nEOF`,
+    `node <<'EOF'\nfunction f(){ if (false) { debugger\n/"/; } console.log(require('fs').readFileSync("server.key", 'utf8')); // "\n}\nEOF`,
+    `node <<'EOF'\n({} / 1, "/" + require('fs').readFileSync("server.key", 'utf8')); // "\nEOF`,
+    `node -e 'const r = /\\/\\*/; const s = "a*/"; console.log(require("fs").readFileSync("server.key", "utf8"))'`,
+    `node -e 'const r = /[/*]/; const s = "a*/"; console.log(require("fs").readFileSync("server.key", "utf8"))'`,
+    `python3 -c 'print(open(f"{"server.key"}").read())'`,
+    `python3 <<'EOF'\nprint(open(f"{"server.key"}").read())\nEOF`,
+    String.raw`python3 -c $'\'"\x27;print(open("server.key").read())'`,
+    String.raw`node -e $'\'"\x27;console.log(require(\x27fs\x27).readFileSync("server.key",\x27utf8\x27))'`,
+  ];
+  for (const cmd of denied) {
+    assert.ok(check(cmd), `Expected deny for real secret/key access: ${cmd}`);
+  }
+  // Cross-guard blast-radius tests: # comments, exec -a, and zsh >! must never bypass delete or protected-push guards
+  for (const delCmd of [
+    `# don't\nrm -rf /`,
+    `echo $((1))#; rm -rf /`,
+    'echo `#`; rm -rf /',
+    `echo \${a:- #}; rm -rf /`,
+    `x="$(: " #")"; rm -rf /`,
+    `x="$(: "\n#")"; rm -rf /`,
+    `x="$(: "\n# "\n)"; rm -rf /`,
+    `x="\${y:-"\n# "\n}"; rm -rf /`,
+    String.raw`echo $'\' #'; rm -rf /`,
+    `exec -a foo rm -rf /`,
+    `exec -ca foo rm -rf /`,
+    `exec -la foo rm -rf /`,
+    `>! /tmp/x rm -rf /`,
+    `>&! /tmp/x rm -rf /`,
+  ]) {
+    assert.equal(
+      checkDeleteOutsideEvent({ toolName: 'Bash', command: delCmd, cwd: '/work/repo' }, {})?.action,
+      'deny',
+      `Expected delete guard deny for: ${delCmd}`
+    );
+  }
+  for (const pushCmd of [
+    `# don't\ngit push --force origin main`,
+    'echo `true`#; git push --force origin main',
+    `echo \${a:- #}; git push --force origin main`,
+    `x="$(: " #")"; git push --force origin main`,
+    `x="$(: "\n# "\n)"; git push --force origin main`,
+    String.raw`echo $'\' #'; git push --force origin main`,
+    `exec -a foo git push --force origin main`,
+    `exec -ca foo git push --force origin main`,
+    `>! /tmp/x git push --force origin main`,
+    `>&! /tmp/x git push --force origin main`,
+  ]) {
+    assert.ok(
+      checkProtectedPushEvent({ toolName: 'Bash', command: pushCmd, cwd: '/work/repo' }, {}),
+      `Expected protected-push guard for: ${pushCmd}`
+    );
+  }
+});
+
 await test('guard-secrets allows exclude/ignore pattern flags referencing .env while strictly blocking direct reads and non-exclude operands', () => {
   const check = (command) => checkSecretsEvent({ toolName: 'Bash', command, filePath: '', cwd: '/work/repo' });
   for (const cmd of [
@@ -767,6 +945,19 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   ]) {
     assert.ok(setupSkill.includes(required), `setup-hanster/SKILL.md missing takeover contract phrase: ${required}`);
   }
+
+  const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
+  const launchSkill = readFileSync(join(REPO_ROOT, 'skills/launch/SKILL.md'), 'utf8');
+  for (const required of ['.recast/brief.md', 'docs/agents/tracker.md', 'docs/HANDOFF.md']) {
+    assert.ok(askSkill.includes(required), `ask-hanster/SKILL.md must check active milestone pointer: ${required}`);
+    assert.ok(launchSkill.includes(required), `launch/SKILL.md must check active milestone pointer: ${required}`);
+  }
+  const globalRule = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
+  assert.match(globalRule, /failed fixes or flat iterations sharing one assumption or inherited constraint/i);
+  assert.match(globalRule, /parallel headless agent CLI/i);
+  const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
+  assert.match(phaseBoundaries, /screenshot sweeps/i);
+  assert.match(phaseBoundaries, /parallel headless agent CLI/i);
 });
 
 await test('check-suite enforces closing Next: handoffs and rejects unknown or mistyped slash commands', () => {
