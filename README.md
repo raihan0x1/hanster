@@ -131,10 +131,10 @@ Guided front-desk mentor and workflow runner across all 6 stages. Use it when un
 
 #### `/setup-hanster`
 
-Once-per-repo onboarding that detects your stack (TypeScript/React, Python, Postgres/Supabase, Rust), UI surface, verified commands, tracker, and legacy third-party agent clutter, then writes a tailored **Project Blueprint** without touching global config. Run it inside a repository to set up Hanster or clean older boilerplate (`.impeccable/`, `skills-lock.json`, local third-party `.agents/skills/*` while preserving Hanster `verify-*` harnesses, old `docs/agents/*`, duplicated `CLAUDE.md`); use `/evolve` later to adjust rules. After one grouped approval checklist, removed files are backed up outside the repo and you get `AGENTS.md`, `CODING_STANDARDS.md`, optional `CONSTRAINTS.md`, `DESIGN.md` (UI repos), and `docs/agents/tracker.md`.
+Once-per-repo onboarding that detects your stack (TypeScript/React, Python, Postgres/Supabase, Rust), UI surface, verified commands, tracker, and existing agent files, then writes a tailored **Project Blueprint** without touching global config. Run it inside a repository to set up Hanster or tidy overlapping agent files; your other skills, plugins and rules are kept unless you choose to remove them; use `/evolve` later to adjust rules. After one grouped approval checklist, removed files are backed up outside the repo and you get `AGENTS.md`, `CODING_STANDARDS.md`, optional `CONSTRAINTS.md`, `DESIGN.md` (UI repos), and `docs/agents/tracker.md`.
 
 > **Example:** `/setup-hanster Set up this storefront repo and keep our CODING_STANDARDS.md.`
-> **Next:** Audits stack and legacy files silently, then shows an approval checklist before touching anything.
+> **Next:** Checks the stack and existing agent files silently, then shows an approval checklist before touching anything.
 
 [Skill instructions](./skills/setup-hanster/SKILL.md) · [Blueprint templates](./skills/setup-hanster/references/blueprint-templates.md)
 
@@ -265,7 +265,7 @@ Short standing principles and mechanical safety checks stay outside the skill me
 - [`rules/AGENTS.md`](./rules/AGENTS.md) — compact global standing rules (smallest-complete-change ladder, `shortcut:` debt convention, evidence-first debugging, Stop Points + Unattended / AFK Runs).
 - [`scripts/codebase-map.mjs`](./scripts/codebase-map.mjs) — zero-dependency `<2KB` symbol map so agents reuse existing helpers before writing new code.
 - [`hooks/`](./hooks/) — fail-open guard hooks for all four agents (OpenCode through the `opencode-guards.mjs` plugin): hard `deny` on secret/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for out-of-workspace deletes (`guard-delete-outside.mjs`) and main/force pushes (`guard-protected-push.mjs`; `git config hanster.allowMainPush true` lets one repo push to main, force pushes stay guarded), with transparent wrapper unwrapping (`rtk`, `sudo`, `env`).
-- [`guides/`](./guides/) — on-demand Stack Guides (`typescript-react.md`, `python.md`, `postgres-supabase.md`, `rust.md`) loaded only when touching that stack, adding zero entries to the global skill menu.
+- [Stack Guides](./skills/ask-hanster/references/stack-guides/) — on-demand references (`typescript-react.md`, `python.md`, `postgres-supabase.md`, `rust.md`) loaded only when touching that stack, adding zero entries to the global skill menu.
 
 ## Agent setup
 

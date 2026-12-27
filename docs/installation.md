@@ -10,7 +10,7 @@ When developing or dogfooding from a local clone of `raihan0x1/hanster`, link al
 # Preview changes first
 node scripts/install.mjs --dry-run
 
-# Link all 14 shipped skills across all 4 agents (leaves 0x1-ai-memory and Tool Skills untouched)
+# Link all 14 shipped skills across all 4 agents (leaves your other skills untouched)
 node scripts/install.mjs
 
 # Optional: also wire rules/AGENTS.md and the safety hooks into all 4 agents
@@ -50,6 +50,6 @@ To let agents push to `main` in one repository, run `git config hanster.allowMai
 
 ## 4. Set up each repository
 
-Installing the Suite on your machine makes the skills available everywhere. Inside any code repository, run `/setup-hanster` (or `$setup-hanster` in Codex) to audit and clean any legacy third-party agent clutter (backing it up under `~/.hanster-backups/setup-hanster/`), detect the stack, and create or upgrade the tailored **Project Blueprint** (`AGENTS.md`, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, `DESIGN.md` for UI repos, and optional `docs/agents/tracker.md`) after you approve the checklist.
+Installing the Suite on your machine makes the skills available everywhere. Inside any code repository, run `/setup-hanster` (or `$setup-hanster` in Codex) to detect the stack, review existing agent files (your other skills and rules are kept by default; anything you choose to remove is backed up under `~/.hanster-backups/setup-hanster/`), and create or upgrade the tailored **Project Blueprint** (`AGENTS.md`, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, `DESIGN.md` for UI repos, and optional `docs/agents/tracker.md`) after you approve the checklist.
 
 You do not have to run `/setup-hanster` before using `/ask-hanster` — daily workflows work immediately even in unconfigured repos.

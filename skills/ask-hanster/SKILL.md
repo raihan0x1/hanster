@@ -43,7 +43,7 @@ Use this when the user wants work done now.
    - New feature or refactor → **`xray`** (understand code) → **`/compass`** (align decisions & domain docs) → **`/slice`** (if multi-session) → **`blueprint`** / **`recast`** (when design is open) → **`forge`** → **`prove`** + **`verdict`** → **`/launch`**.
    - "What is wrong with this repo?" → **`/checkup`** (read-only audit) → let the user pick one finding → enter **Plan**.
    - Repeated mistakes or stale agent rules → **`/evolve`**.
-   - When touching TypeScript/React, Python, Postgres/Supabase, or Rust, also read the matching on-demand **Stack Guide** under `guides/`.
+   - When touching TypeScript/React, Python, Postgres/Supabase, or Rust, also read the matching on-demand **Stack Guide** in [stack-guides](./references/stack-guides/).
 2. **Show the route and ask first.** Before non-trivial work, name the skill for each step in one line (`xray → recast → prove`). Then ask what only the user can decide, with a recommended answer for each: the outcome they want, what must stay, and what they dislike today. Skip what they already answered. A quick "go" approves the plan as shown, not costs or steps you left out.
 3. **Mentor inline (1–3 sentences):** before starting, briefly explain *why* we begin at that stage and what failure it prevents, so the user builds engineering instinct without reading a lecture.
 4. **Start Step 1 once the route is clear:**
@@ -60,11 +60,11 @@ Use this when the user wants work done now.
 Use this when the user shares a GitHub URL, skill repository, or local skill path to evaluate.
 
 1. Read the external skill's full instructions before forming a verdict; a title or README alone is insufficient. Inspect its license and any unsafe shell/network/data-exfiltration behavior.
-2. Compare it against our 14-skill Suite ([suite-map.md](./references/suite-map.md)) and our non-skill **Guardrails** (`rules/AGENTS.md`, `scripts/codebase-map.mjs`, `hooks/`).
+2. Compare it against our 14-skill Suite ([suite-map.md](./references/suite-map.md)) and our non-skill **Guardrails** (listed in the same map).
 3. Give one concrete verdict with evidence:
    - **Skip** — already covered by `<skill or guardrail>`, naming the exact overlap.
    - **Absorb idea** — name the specific mechanic that fills a real gap, note license compatibility, and ask before editing any Suite skill.
-   - **Keep as Tool Skill** — teaches an agent how to operate a specific external app or CLI (like `ardia` or `orca-cli`) and stays outside the Suite.
+   - **Keep as Tool Skill** — teaches an agent how to operate a specific external app or CLI and stays outside the Suite.
 
 ## Boundaries
 

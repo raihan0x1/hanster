@@ -100,11 +100,11 @@ flowchart TB
 
 #### `/setup-hanster`
 
-**Buat apa:** Setup sekali per **repo** (folder proyek kode) untuk mendeteksi bahasa/framework (TypeScript/React, Python, Postgres/Supabase, Rust), mengecek apakah ada tampilan antarmuka (UI), mencatat perintah tes, dan merapikan file setup agen pihak ketiga yang lama. Pengaturan global di komputermu tidak disentuh.
+**Buat apa:** Setup sekali per **repo** (folder proyek kode) untuk mendeteksi bahasa/framework (TypeScript/React, Python, Postgres/Supabase, Rust), mengecek apakah ada tampilan antarmuka (UI), mencatat perintah tes, dan merapikan file aturan agen yang tumpang tindih. Pengaturan global di komputermu tidak disentuh.
 
-**Kapan dipakai:** Jalankan sekali di dalam proyek baru atau proyek yang sudah penuh file aturan lama (`.impeccable/`, `skills-lock.json`, `.agents/skills/*` pihak ketiga lokal — sambil menjaga harness `verify-*` milik Hanster — `docs/agents/*` lama, atau `CLAUDE.md` yang dobel). Untuk memperbaiki aturan setelah proyek berjalan, pakai `/evolve`.
+**Kapan dipakai:** Jalankan sekali di dalam proyek baru atau proyek yang file aturan agennya dobel atau saling bertentangan. Skill, plugin, dan aturan lain milikmu tetap disimpan, kecuali kamu sendiri memilih menghapusnya. Untuk memperbaiki aturan setelah proyek berjalan, pakai `/evolve`.
 
-**Hasil akhirnya:** Satu daftar persetujuan dulu sebelum apa pun diubah. Setelah kamu setuju, file lama di-backup di luar repo lalu dibuatkan **Project Blueprint** (peta proyek rapi: `AGENTS.md`, `CODING_STANDARDS.md`, dan bila cocok `CONSTRAINTS.md`, `DESIGN.md`, serta `docs/agents/tracker.md`).
+**Hasil akhirnya:** Satu daftar persetujuan dulu sebelum apa pun diubah. Setelah kamu setuju, file yang kamu setujui untuk dihapus di-backup di luar repo, lalu dibuatkan **Project Blueprint** (peta proyek rapi: `AGENTS.md`, `CODING_STANDARDS.md`, dan bila cocok `CONSTRAINTS.md`, `DESIGN.md`, serta `docs/agents/tracker.md`).
 
 > **Contoh prompt:** `/setup-hanster Setup repo toko buku ini, tapi pertahankan CODING_STANDARDS.md yang sudah ada.`
 > **Yang terjadi selanjutnya:** Agen mengecek isi repo diam-diam, lalu menampilkan checklist persetujuan lengkap sebelum mem-backup atau menulis file apa pun.

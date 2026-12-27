@@ -18,7 +18,7 @@ Keep every file short, factual, and tailored to what actually exists in the repo
 - `<src/or/app/>` — <what lives here>
 - [CODING_STANDARDS.md](CODING_STANDARDS.md) — review standards (judgement calls)
 - [CONSTRAINTS.md](CONSTRAINTS.md) — non-negotiable quality gates *(include only if created)*
-- [DESIGN.md](DESIGN.md) — UI tokens and visual anchors for `recast` *(UI repos only)*
+- [DESIGN.md](DESIGN.md) — UI tokens and visual anchors *(UI repos only)*
 - [GLOSSARY.md](GLOSSARY.md) — domain vocabulary *(add pointer once created)*
 
 ## Repo Rules
@@ -59,7 +59,7 @@ Do not add lint/type suppressions, skip tests, weaken assertions, or leave stubs
 | <observable threshold or invariant> | <what breaks if lowered> | `<exact command or check>` |
 ```
 
-## 4. `DESIGN.md` (UI Repos Only — Seed for `recast`)
+## 4. `DESIGN.md` (UI Repos Only)
 
 Record only **verified facts** read from the repository (never invent fonts or colors):
 
@@ -80,19 +80,20 @@ Record only **verified facts** read from the repository (never invent fonts or c
 
 - **Tracker:** <GitHub Issues | GitLab | Gitea | Linear | Local `.scratch/`>
 - **Repo / Project:** `<owner/repo or URL>`
-- **CLI / Tool:** `<gh | glab | orca linear | local markdown>`
+- **CLI / Tool:** `<gh | glab | tracker CLI | local markdown>`
 - **Ticket rules:** <labels, branch naming, PR merge rule>
 ```
 
-## Legacy Takeover Mapping
+## Existing Agent Files
 
-When auditing an existing repository, classify every found artifact cleanly before asking the user:
+Keep everything by default. Propose a change only for the problem named here, and wait for approval.
 
-| Legacy Footprint | Default Action (after user approval) | Hanster Replacement |
-|---|---|---|
-| `docs/agents/{domain,issue-tracker,triage-labels}.md` + `## Agent skills` block | Backup & remove 3 boilerplate files; strip old block from `AGENTS.md` | Single compact `docs/agents/tracker.md` (if tracker is used) + direct pointer to `GLOSSARY.md` / `docs/adr/` once populated |
-| `.impeccable/` directory + `<!-- impeccable:design-map -->` / `design-full.md` pointers | Absorb any unique color/font/rule tokens into `DESIGN.md`, backup & remove `.impeccable/` | Clean `DESIGN.md` anchored for `recast` |
-| `skills-lock.json`, project-local third-party `.agents/skills/*` (excluding Hanster-managed `.agents/skills/verify-*/`), `.claude/skills/*` | Backup & remove third-party local skills; preserve `.agents/skills/verify-*/` harnesses created by `prove` | Global Hanster Suite skills + project-local `verify-<app>` harnesses |
-| Project `.opencode/opencode.json` loading `@dietrichgebert/ponytail` or old plugins | Backup & strip superseded plugin entries (or remove file if empty) | Global OpenCode config (`0x1-memory`, `rtk`, Hanster) |
-| Duplicated `CLAUDE.md` + `AGENTS.md` (not external symlink) | Merge unique project rules into `AGENTS.md`; replace `CLAUDE.md` with `@AGENTS.md` | Single source of truth in `AGENTS.md` |
-| Real project knowledge (`CODING_STANDARDS.md`, `GLOSSARY.md`, custom domain docs like `architecture-gotchas.md`, `dsh-theming.md`, `DESIGN.md` rules) | Ask explicitly: **Migrate & keep (default)** or **Rewrite fresh** | Integrated into Hanster Blueprint pointers |
+| Found in the repository | Default action |
+|---|---|
+| Project-local skills, plugins, their config and lock files | Keep. Mention one only if its instructions contradict the project's own rules |
+| Rules files for other tools | Keep. If one repeats `AGENTS.md`, offer to replace the repeated part with a pointer |
+| The same rules in `CLAUDE.md` and `AGENTS.md` | Offer to merge unique rules into `AGENTS.md` and set `CLAUDE.md` to `@AGENTS.md` |
+| `AGENTS.md` or `CLAUDE.md` that links to a shared file outside the repo | Leave the shared file alone and ask before replacing the link |
+| Several files describing the same tracker setup | Offer to combine them into `docs/agents/tracker.md` |
+| A pointer to a file that no longer exists | Offer to fix or remove the pointer |
+| Project knowledge (standards, glossary, design rules, domain docs) | Migrate and keep. Rewrite only if the user asks |

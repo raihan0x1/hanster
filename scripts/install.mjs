@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Local symlink installer connecting this repo's skills (and opt-in global rule) to Claude Code, Codex, Antigravity, and OpenCode.
-// Never touches 0x1-ai-memory or external Tool Skills (e.g. ardia, orca-cli).
+// Never touches skills, hooks or MCP servers that belong to other tools.
 import {
   copyFileSync,
   existsSync,

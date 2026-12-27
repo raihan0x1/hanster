@@ -25,7 +25,7 @@ Inspect in strict priority order: **1. Bug & Boundary → 2. Risk (Security / Da
 - Honor intentional `shortcut:` comments unless assumed load already crosses their named ceiling.
 
 ### B. Shortcut Debt Ledger (`shortcut:` Scan)
-Run `git grep --no-index --exclude-standard -nE '(#|//|/[*]) ?(shortcut|ponytail):'` (ignoring non-deferral prose like "keyboard shortcut").
+Run `git grep --no-index --exclude-standard -nE '(#|//|/[*]) ?shortcut:'` (ignoring non-deferral prose like "keyboard shortcut").
 - List each marker with `<file>:<line>`, ceiling, and upgrade trigger.
 - Flag any marker missing an upgrade trigger as **`no-trigger`** (high rot risk).
 

@@ -1,5 +1,5 @@
 interface:
   display_name: "Setup Hanster"
-  short_description: "Audit/clean legacy agent setups, detect stack, and establish the Hanster Project Blueprint."
+  short_description: "Detect the stack, review existing agent files, and write the Project Blueprint."
 policy:
   allow_implicit_invocation: false

@@ -957,14 +957,14 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
 
   const setupSkill = readFileSync(join(REPO_ROOT, 'skills/setup-hanster/SKILL.md'), 'utf8');
   for (const required of [
-    'docs/agents/{domain,issue-tracker,triage-labels}.md',
-    '.impeccable/',
-    'skills-lock.json',
+    'docs/agents/tracker.md',
+    'Keep by default',
+    'Not being part of Hanster is never a reason to remove them',
     '~/.hanster-backups/setup-hanster/',
     'Stop Point',
     'Empty or new folder:',
   ]) {
-    assert.ok(setupSkill.includes(required), `setup-hanster/SKILL.md missing takeover contract phrase: ${required}`);
+    assert.ok(setupSkill.includes(required), `setup-hanster/SKILL.md missing contract phrase: ${required}`);
   }
 
   const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
@@ -985,7 +985,7 @@ await test('check-suite enforces closing Next: handoffs and rejects unknown or m
   const dir = mkdtempSync(join(tmpdir(), 'hanster-next-check-'));
   try {
     for (const entry of [
-      'skills', '.claude-plugin', '.codex-plugin', '.agents', 'rules', 'guides',
+      'skills', '.claude-plugin', '.codex-plugin', '.agents', 'rules',
       'scripts', 'hooks', 'docs', 'plugin.json', 'hooks.json', 'GLOSSARY.md',
     ]) {
       cpSync(join(REPO_ROOT, entry), join(dir, entry), { recursive: true });

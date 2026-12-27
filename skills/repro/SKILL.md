@@ -20,7 +20,7 @@ Do not propose fixes or guess root causes until **one named, fast command** exec
 1. Failing unit or integration test
 2. Single `curl` / HTTP request against the running service
 3. CLI invocation on a minimal fixture file
-4. Headless browser / `ardia` / Playwright script driving the real screen
+4. Browser automation script (such as Playwright) driving the real screen
 5. Captured log, trace, or database snapshot replay
 6. Throwaway minimal repro script in a temp folder
 7. Automated `git bisect run <cmd>` (for regressions between known-good and bad commits)

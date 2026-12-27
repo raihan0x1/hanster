@@ -41,7 +41,7 @@ A concise, stack-specific reference (such as TypeScript/React, Python, Postgres,
 _Avoid_: Vendor pack, stack skill, language skill
 
 **Tool Skill**:
-An external skill owned by a specific application or CLI (such as `ardia` or `orca-cli`) that teaches an agent how to operate that tool and stays outside the **Suite**.
+An external skill owned by a specific application or CLI that teaches an agent how to operate that tool and stays outside the **Suite**.
 _Avoid_: External skill, plugin, helper
 
 **Stop Point**:

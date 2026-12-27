@@ -27,7 +27,7 @@ Before stating that a feature works, a bug is fixed, or checks pass:
 Choose the lightest proof that genuinely exercises the changed surface:
 - **Pure logic / library / CLI:** run the test suite and invoke the real CLI binary/script on realistic inputs; inspect stdout, stderr, exit code, and written files.
 - **API / backend / database:** exercise the running local endpoint (`curl` or HTTP script) and verify the persisted state or response payload directly.
-- **Web / UI:** open and drive the running screen in a real browser (`ardia` or Playwright), verifying real interaction, console/network errors, and layout; hand full visual/a11y/theme QA to **`recast` Phase 4**.
+- **Web / UI:** open and drive the running screen in a real browser (the browser tool you have, or Playwright), verifying real interaction, console/network errors, and layout; hand full visual/a11y/theme QA to **`recast` Phase 4**.
 - **Subagent work:** always inspect the subagent's actual diff and rerun the verification command yourself instead of trusting a subagent summary.
 
 Enforce five live-verification rules whenever driving a running server or browser:
