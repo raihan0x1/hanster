@@ -1,6 +1,6 @@
 # Recast pagination
 
-Run `node scripts/check-recast.mjs` locally and in CI with Playwright and Chromium installed.
+Run `node tests/check-recast.mjs` locally and in CI with Playwright and Chromium installed.
 The shipped probe stays dependency-free.
 
 | Constraint | Reason | Enforcement |

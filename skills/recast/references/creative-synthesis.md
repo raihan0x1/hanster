@@ -39,7 +39,7 @@ A hand-coded `<svg>` scene is allowed when the host accepts nothing else, such a
 
 ## 1. Find the working surface (new apps and redesigns)
 
-A dashboard looks generic when every fact gets a card. Build the screen around one thing from the user's work instead. [`pilot-desk.html`](../examples/pilot-desk.html) shows the level to reach. A harbour pilot must choose when a ship can cross, so the ship floats on the real water depth, the tide curve is the time control, and every ship's row shares that time axis. Dragging one line updates everything. Learn how it thinks. Don't reuse its ships, waves, colors or layout.
+A dashboard looks generic when every fact gets a card. Build the screen around one thing from the user's work instead. For example, a harbour pilot must choose when a ship can cross, so the ship floats on the real water depth, the tide curve is the time control, and every ship's row shares that time axis. Dragging one line updates everything. Learn how that thinks — anchor on the real object of the current product instead of reusing generic cards.
 
 1. **Name the decision.** Write one sentence: who decides what, how often, and what they compare.
 2. **List what exists in that work.** Physical objects, places, documents, limits and units, such as bays, tanks, tickets, price levels or shifts. Pick the one that holds the decision.
@@ -142,4 +142,4 @@ Apply **only** when the product owns live datasets, real state, or interactive w
 
 ---
 
-*License: Original Recast documentation is MIT-licensed ([`../LICENSE`](../LICENSE); see [`../NOTICE.md`](../NOTICE.md)).*
+*License: MIT-licensed ([`LICENSE`](../../../LICENSE); see [`NOTICE.md`](../../../NOTICE.md)).*

@@ -115,4 +115,4 @@ When several apply, surface all remaining issues even if the overall verdict is 
 
 ---
 
-*License & modifications: Original Recast prose is MIT-licensed ([`../LICENSE`](../LICENSE)). Modified/adapted critique, Break-It, Taste Capture, and inspection elements from `pbakaus/impeccable` (`Copyright 2025 Paul Bakaus`, Apache-2.0), `emilkowalski/skills` (MIT), and `Leonxlnx/taste-skill` (MIT) retain their original licenses in [`../NOTICE.md`](../NOTICE.md) and [`../LICENSES/Apache-2.0.txt`](../LICENSES/Apache-2.0.txt).*
+*License & modifications: Original prose is MIT-licensed ([`LICENSE`](../../../LICENSE)). Modified/adapted elements from `pbakaus/impeccable` (`Copyright 2025 Paul Bakaus`, Apache-2.0), `emilkowalski/skills` (MIT), and `Leonxlnx/taste-skill` (MIT) retain their original licenses — see [`NOTICE.md`](../../../NOTICE.md).*

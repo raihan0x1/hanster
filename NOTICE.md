@@ -1,3 +1,109 @@
+# Hanster Suite — License Scope & Third-Party Notices
+
+## 1. Scope of Root `LICENSE` (MIT)
+
+Original skills, references, stack guides, rules, hooks, scripts, tests, CI workflows, and documentation authored by Raihan (`raihan0x1`) across all 14 skills in `raihan0x1/hanster` (`skills/{ask-hanster,setup-hanster,xray,compass,slice,blueprint,recast,forge,repro,prove,verdict,launch,checkup,evolve}/`, `rules/`, `hooks/`, `scripts/`, `tests/`, `docs/`, `AGENTS.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `README.md`, and `.github/workflows/ci.yml`) are licensed under the MIT License in [`LICENSE`](./LICENSE) (`Copyright (c) 2026 Raihan (raihan0x1)`).
+
+Adapted third-party concepts and phrasing listed in Sections 2–4 below retain their own original licenses.
+
+---
+
+## 2. Third-Party Material Under MIT
+
+The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails from the following MIT-licensed repositories. Original copyrights and MIT permission notices are preserved below:
+
+- **`DietrichGebert/ponytail`** — https://github.com/DietrichGebert/ponytail
+  - **Copyright:** `Copyright (c) Dietrich Gebert`
+  - **Synthesized concepts:** Six-rung "smallest complete change" ladder, `Never cut` boundary, `shortcut: <limit>, <upgrade trigger>` debt convention, zero-dependency regex codebase map concept (`scripts/codebase-map.mjs` inspired by `hooks/ponytail-map.js`), and cross-agent plugin packaging layout.
+- **`mattpocock/skills`** — https://github.com/mattpocock/skills
+  - **Copyright:** `Copyright (c) Matt Pocock`
+  - **Synthesized concepts:** User-invoked vs. model-invoked skill boundary and one-way call invariant, five-option phase-boundary context tree (`Continue > Clear > Handoff > Subagent > Compact`), once-per-project setup blueprint (`AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `docs/adr/`), and `openai.yaml` frontmatter parity check.
+- **`cursor/plugins` (`pstack`)** — https://github.com/cursor/plugins/tree/main/pstack
+  - **Copyright:** `Copyright (c) Cursor / Lauren Tan (@poteto)`
+  - **Synthesized concepts:** Safe help-vs-work entry triage (`poteto-help` vs `poteto-mode`), attack-the-premise rule after repeated failed fixes, prove-it-works evidence standard, and anti-sycophancy clause.
+- **`EricTechPro/super-board`** — https://github.com/EricTechPro/super-board
+  - **Copyright:** `Copyright (c) Eric Tech`
+  - **Synthesized concepts:** Six-stage SDLC + Anytime suite map layout (`Plan → Design → Build → Test → Deploy → Maintain`) and fail-open deterministic PreToolUse guard hooks (`guard-secrets`, `guard-delete-outside`, `guard-protected-push`).
+- **`addyosmani/agent-skills`** — https://github.com/addyosmani/agent-skills
+  - **Copyright:** `Copyright (c) Addy Osmani`
+  - **Synthesized concepts:** Written quality contracts (`CONSTRAINTS.md`) and production rollout/rollback readiness framing.
+- **`obra/superpowers`** — https://github.com/obra/superpowers
+  - **Copyright:** `Copyright (c) Jesse Vincent`
+  - **Synthesized concepts:** Fresh-output claim gate (`verification-before-completion`) and enumerating five likely failure/edge inputs during spec planning (`writing-plans`).
+- **`emilkowalski/skills`** — https://github.com/emilkowalski/skills
+  - **Copyright:** `Copyright (c) 2026 Emil Kowalski`
+  - **Verified reuse/adaptation (`skills/recast/`):** Custom CSS easing curves (`--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)`, `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` — originally noted upstream from Ionic Framework), `clip-path: inset(0 100% 0 0)` mask reveal, `[data-instant]` tooltips, 30% interruption rule, `learn-taste` Taste Capture concept, and Break-It stress-test strings (`Aleksandra Wisniewska-Kowalczyk`, `bartholomew.fitzgerald@northwind-industries-holdings.example.com`) in `references/senior-craft-recipes.md`, `references/audit-and-direction.md`, and `references/stateful-qa-critic.md`.
+- **`Dammyjay93/interface-design`** — https://github.com/Dammyjay93/interface-design
+  - **Copyright:** `Copyright (c) 2026 Damola Akinleye`
+  - **Verified reuse/adaptation (`skills/recast/`):** Three-layer light micro-shadow ring (`0 0 0 1px ... 0.06, 0 1px 2px -1px ... 0.06, 0 2px 4px 0 ... 0.04`) and dark single hairline ring (`0 0 0 1px ... 0.08`) adapted to OKLCH, plus `text-wrap: balance/pretty` and `1px` inset image outline in `references/senior-craft-recipes.md`, and reference-anchored direction workflow.
+- **`jakubkrehel/skills`** — https://github.com/jakubkrehel/skills
+  - **Copyright:** `Copyright (c) 2026 Jakub Krehel`
+  - **Credited areas (`skills/recast/`):** Fix-Cost Ladder, concentric radii, optical icon geometry, and 44px hit-area guidance (`SKILL.md`, `references/audit-and-direction.md`, `references/senior-craft-recipes.md`).
+- **`Trystan-SA/product-engineer-skills`** — https://github.com/Trystan-SA/product-engineer-skills
+  - **Copyright:** `Copyright (c) 2026 Trystan Sarrade`
+  - **Credited areas (`skills/recast/`):** User-flow and unhappy-path audit framing (`references/audit-and-direction.md`).
+- **`Leonxlnx/taste-skill`** — https://github.com/Leonxlnx/taste-skill
+  - **Copyright:** `Copyright (c) 2026 Leonxlnx`
+  - **Credited areas (`skills/recast/`):** Quarter-size macro visual hierarchy inspection (`references/stateful-qa-critic.md`).
+
+### MIT Permission Notice (Applies to All MIT Works Listed in Section 2)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+## 3. Third-Party Adapted Material Under CC-BY-4.0 (Not Re-Licensed as MIT)
+
+### `heydamir/unslop`
+- **Creator:** Damir Sokolovsky (`@heydamir`)
+- **Original work:** https://github.com/heydamir/unslop (https://heydamir.design/unslop)
+- **License:** Creative Commons Attribution 4.0 International (`CC-BY-4.0`) — https://creativecommons.org/licenses/by/4.0/
+- **Warranty disclaimer:** Per CC-BY-4.0 Section 5, the licensed material is offered as-is and as-available with no representations or warranties of any kind.
+- **Modifications indicated (`skills/recast/`):** Quiet-chrome / one-moment restraint framing, anti-slop signs (e.g. purple gradients, colored glows, hairline surface steps, `animate-pulse`, Wave-2 cream/serif slop tells), and brief framing (`what it does and for whom`) were adapted, condensed, and rewritten in `skills/recast/SKILL.md`, `skills/recast/references/audit-and-direction.md`, and `skills/recast/references/creative-synthesis.md`.
+- **License boundary:** Any expression adapted from `heydamir/unslop` remains licensed under **CC-BY-4.0**, is **not** re-licensed under MIT, and implies no endorsement by Damir Sokolovsky.
+
+---
+
+## 4. Third-Party Adapted Material Under Apache-2.0
+
+Any portions adapted from the Apache-2.0 repositories below remain governed by the **Apache License, Version 2.0** (canonical URL: https://www.apache.org/licenses/LICENSE-2.0; full text included in the Appendix below). Modified files carry modification notices pointing here:
+
+### `pbakaus/impeccable`
+- **Copyright:** `Copyright 2025 Paul Bakaus`
+- **Original work:** https://github.com/pbakaus/impeccable
+- **License:** Apache-2.0
+- **Verified overlap & prominent modification notice (`skills/recast/`):** Adapts and rewrites the four Visitor Modes (`Operate`, `Persuade`, `Read`, `Experience`), discard-old-look / `anti-reference` framing, blind critique posture, and scope boundaries in `skills/recast/SKILL.md`, `skills/recast/references/audit-and-direction.md`, and `skills/recast/references/stateful-qa-critic.md`.
+- **Upstream `NOTICE.md` audit:** Checked `pbakaus/impeccable/NOTICE.md` on 2026-12-20; its notices apply to `ehmo/platform-design-skills`, bundled browser-extension OFL fonts (`Albert Sans`, `Alumni Sans`, `JetBrains Mono`), and DuckDuckGo `autoconsent` (MPL-2.0). None of those components are included here.
+
+### `google-labs-code/design.md`
+- **Author / Project:** Google Labs *(no separate `NOTICE` file present in upstream repository root as of 2026-12-20)*
+- **Original work:** https://github.com/google-labs-code/design.md
+- **License:** Apache-2.0
+- **Scope & prominent modification notice (`skills/recast/`):** Credited for reference-anchored `DESIGN.md` specification discipline (`PHILOSOPHY.md` and `docs/spec.md` inspected on 2026-12-20; Recast's compact `DESIGN.md` template in `skills/recast/references/audit-and-direction.md` is heavily modified for Recast's 4-phase workflow).
+
+No endorsement by any third-party author or project listed above is implied.
+
+---
+
+## Appendix: Apache License, Version 2.0
+
+```text
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -174,28 +280,4 @@
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
+```

@@ -1,37 +1,38 @@
-# Installation & Updates
+# Installation & Guard Hooks
 
-[← Back to README](../README.md#install) · [Suite map](../skills/ask-hanster/references/suite-map.md) · [Glossary](../GLOSSARY.md)
+[← Back to README](../README.md) · [Panduan Bahasa Indonesia](./panduan.md) · [Suite map](../skills/ask-hanster/references/suite-map.md)
 
-## 1. Install on your own machine (instant symlink updates — macOS, Linux & Windows)
+## 1. Install as a User (Recommended)
 
-When developing or dogfooding from a local clone of `raihan0x1/hanster`, link all 14 shipped skills across Claude Code, Codex, Antigravity, and OpenCode so edits take effect immediately in every agent. On Windows 10/11, `install.mjs` uses NTFS directory junctions (no Administrator privilege required) with a safe copy fallback for single-file global rules.
-
-```bash
-# Preview changes first
-node scripts/install.mjs --dry-run
-
-# Link all 14 shipped skills across all 4 agents (leaves your other skills untouched)
-node scripts/install.mjs
-
-# Optional: also wire rules/AGENTS.md and the safety hooks into all 4 agents
-node scripts/install.mjs --with-global-rule --with-hooks
-
-# Remove only Hanster links and hook entries
-node scripts/install.mjs --uninstall --with-global-rule --with-hooks
-```
-
-Filter to specific agents with `--agents claude-code,codex`. If a global rule file already points at `rules/AGENTS.md` (directly, through `~/.agents/AGENTS.md`, or through an `@import` in `~/.claude/CLAUDE.md`), the installer keeps it instead of adding a second copy. Restart OpenCode after the first `--with-hooks` run so it loads the guard plugin. Existing non-symlink files are backed up outside agent scan directories under `~/.hanster-backups/` before replacement.
-
-## 2. Install from GitHub as a native plugin
+Requires **Node.js 20+** for lifecycle hooks and utility scripts.
 
 | Agent | Install command | Update behavior |
 |---|---|---|
-| **Claude Code** | `/plugin marketplace add raihan0x1/hanster` then `/plugin install hanster-skills@hanster-skills` | Auto-updates when enabled on the marketplace (bump `version` in `.claude-plugin/plugin.json`). |
-| **Codex** | `codex plugin marketplace add raihan0x1/hanster` then `codex plugin add hanster-skills@hanster-skills` | Auto-updates at startup (bump `version` in `.codex-plugin/plugin.json`). Run `/hooks` once inside Codex to trust newly added hook scripts. |
-| **Antigravity** | `agy plugin install https://github.com/raihan0x1/hanster` | Native plugin bundling `skills/`, `rules/AGENTS.md`, and `hooks.json`. Re-run install to pull updates from GitHub (or use local symlink above). |
-| **OpenCode** | `npx skills add raihan0x1/hanster -g -a opencode --symlink -y` | Update with `npx skills update -g --source raihan0x1/hanster` (or use local symlink above). Installs skills only: the guards need the local install with `--with-hooks`. |
+| **Claude Code** | `/plugin marketplace add raihan0x1/hanster`<br>`/plugin install hanster-skills@hanster-skills` | Auto-updates when enabled on the marketplace (bump `version` in `.claude-plugin/plugin.json`). Bundles skills and hooks. |
+| **Codex** | `codex plugin marketplace add raihan0x1/hanster`<br>`codex plugin add hanster-skills@hanster-skills` | Auto-updates at startup (bump `version` in `.codex-plugin/plugin.json`). Run `/hooks` once inside Codex to trust newly added hook scripts. |
+| **Antigravity** | `agy plugin install https://github.com/raihan0x1/hanster` | Native plugin bundling `skills/`, `rules/AGENTS.md`, and `hooks.json`. Re-run install to pull updates from GitHub. |
+| **OpenCode** | `npx skills add raihan0x1/hanster -g -a opencode --symlink -y` | Update with `npx skills update -g --source raihan0x1/hanster`. Installs skills only; for guard hooks on OpenCode, use `scripts/install.mjs --agents opencode --with-hooks` below. |
 
-## 3. Guard Hook Behavior (`ask` vs `deny`)
+> **Skills-only universal install:** `npx skills add raihan0x1/hanster -g -a antigravity claude-code codex opencode --symlink -y` installs all 14 skills without global rules or hooks.
+
+---
+
+## 2. Set Up Any Repository (`/setup-hanster`)
+
+Installing the Suite on your machine makes all 14 skills available everywhere. Inside any code repository, run `/setup-hanster` (or `$setup-hanster` in Codex) when you want a tailored **Project Blueprint**:
+
+- Detects your stack, UI surface, and verified test/lint/build commands silently first.
+- Reviews existing agent files and **keeps them by default** — only proposes merging or deleting real duplicates, contradictions, or dead pointers (backing up approved removals outside the repo under `~/.hanster-backups/setup-hanster/`).
+- Asks explicitly how you want Git to track the Blueprint files:
+  - **Commit & push (shared with team):** Blueprint files stay tracked in Git; only `.scratch/` and `.recast/` are ignored.
+  - **Local only via `.git/info/exclude`:** keeps all Hanster Blueprint files and scratch folders strictly local so the team's `.gitignore` and `git status` remain untouched.
+  - **Custom split / `.gitignore`:** pick per-file what to commit vs ignore.
+
+Running `/setup-hanster` is optional — `/ask-hanster` and every other skill work immediately even in unconfigured repositories.
+
+---
+
+## 3. Safety Guard Hooks (`ask` vs `deny`)
 
 | Guard | Claude Code | Codex | Antigravity | OpenCode |
 |---|---|---|---|---|
@@ -40,16 +41,36 @@ Filter to specific agents with `--agents claude-code,codex`. If a global rule fi
 | `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`) | `ask` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
-To let agents push to `main` in one repository, run `git config hanster.allowMainPush true` there. Force pushes stay guarded.
-
-- **Why only Claude Code asks:** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` when started with `--dangerously-skip-permissions`. On those agents, run the blocked command yourself.
+- **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. Force pushes always remain guarded.
+- **Why only Claude Code prompts (`ask`):** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` under `--dangerously-skip-permissions`. On those agents, run the blocked command yourself.
 - **Zero interruptions** for feature-branch pushes and routine deletes inside the workspace.
-- **Limits:** the guards read command text to catch mistakes. They are not a sandbox: a script file that pushes or deletes is not inspected, nor is code run through an agent's own code tool (such as `node_repl` in Codex), and a hook that crashes lets the command through.
-- **Check it for real:** `node scripts/probe-live-guards.mjs` asks every installed agent to break each guard in a throwaway repo and reports what got through. It needs logged-in CLIs and uses a little quota.
-- **Unattended / AFK runs:** settle the plan first (Stop Point 1), work on a feature branch, and tell the agent to run unattended — hooks stay silent for all safe feature-branch work and only gate irreversible boundaries.
+- **Unattended / AFK runs:** settle the plan first (Stop Point 1), work on a feature branch, and tell the agent to run unattended — hooks stay silent for safe feature-branch work and only gate irreversible boundaries.
+- **Limits:** the guards inspect command text to catch mistakes and are not a sandbox. A script file that pushes or deletes is not inspected, nor is code run through an agent's built-in REPL tool, and a crashing hook fails open.
 
-## 4. Set up each repository
+---
 
-Installing the Suite on your machine makes the skills available everywhere. Inside any code repository, run `/setup-hanster` (or `$setup-hanster` in Codex) to detect the stack, review existing agent files (your other skills and rules are kept by default; anything you choose to remove is backed up under `~/.hanster-backups/setup-hanster/`), and create or upgrade the tailored **Project Blueprint** (`AGENTS.md`, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, `DESIGN.md` for UI repos, and optional `docs/agents/tracker.md`) after you approve the checklist.
+## 4. Local Development & Dogfooding (Contributors)
 
-You do not have to run `/setup-hanster` before using `/ask-hanster` — daily workflows work immediately even in unconfigured repos.
+When developing from a local clone of `raihan0x1/hanster`, `scripts/install.mjs` symlinks all 14 skills (and optionally `rules/AGENTS.md` and `hooks/`) across Claude Code, Codex, Antigravity, and OpenCode so local edits take effect immediately. On Windows 10/11 it uses NTFS directory junctions (no Administrator privilege required) with a safe copy fallback for single-file global rules.
+
+```bash
+# Preview changes first
+node scripts/install.mjs --dry-run
+
+# Link all 14 shipped skills across all 4 agents (leaves other skills untouched)
+node scripts/install.mjs
+
+# Also wire rules/AGENTS.md and safety hooks into all 4 agents
+node scripts/install.mjs --with-global-rule --with-hooks
+
+# Limit to specific agents
+node scripts/install.mjs --agents claude-code,codex --with-hooks
+
+# Remove only Hanster links, rules, and hook entries
+node scripts/install.mjs --uninstall --with-global-rule --with-hooks
+```
+
+- If a global rule file already points at `rules/AGENTS.md` (directly or via an `@import` in `~/.claude/CLAUDE.md`), the installer keeps it instead of loading a second copy.
+- Existing non-symlink files are backed up outside agent scan roots under `~/.hanster-backups/` before replacement.
+- Restart OpenCode after the first `--with-hooks` run so it loads `~/.config/opencode/plugins/hanster-guards.js`.
+- **Live CLI guard verification:** `node tests/probe-live-guards.mjs` asks every installed agent CLI to break each guard in a throwaway repo and reports what actually happened (local only; requires logged-in CLIs and uses a small amount of quota).

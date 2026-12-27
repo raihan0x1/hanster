@@ -67,4 +67,4 @@ A launch request does not prove the user sees the page. On error give the path a
 
 ---
 
-*License: Original Recast documentation is MIT-licensed ([`../LICENSE`](../LICENSE); see [`../NOTICE.md`](../NOTICE.md)).*
+*License: MIT-licensed ([`LICENSE`](../../../LICENSE); see [`NOTICE.md`](../../../NOTICE.md)).*

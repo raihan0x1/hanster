@@ -189,8 +189,8 @@ export function checkSuite(root = REPO_ROOT) {
     }
 
     const yamlPath = join(skillsDir, slug, 'agents', 'openai.yaml');
-    if (expectedTier === 'orchestrator' && !existsSync(yamlPath)) {
-      errors.push(`Orchestrator Skill "${slug}" must ship agents/openai.yaml with allow_implicit_invocation: false.`);
+    if (!existsSync(yamlPath)) {
+      errors.push(`Shipped skill "${slug}" must ship agents/openai.yaml.`);
     }
     if (existsSync(yamlPath)) {
       const yaml = readFileSync(yamlPath, 'utf8');
@@ -200,14 +200,12 @@ export function checkSuite(root = REPO_ROOT) {
       }
     }
 
-    // Check internal links on Hanster-authored skills
-    if (slug !== 'recast') {
-      checkRelativeLinks(skillMdPath, errors);
-      const refsDir = join(skillsDir, slug, 'references');
-      if (existsSync(refsDir)) {
-        for (const f of readdirSync(refsDir)) {
-          if (f.endsWith('.md')) checkRelativeLinks(join(refsDir, f), errors);
-        }
+    // Check internal links on every shipped skill
+    checkRelativeLinks(skillMdPath, errors);
+    const refsDir = join(skillsDir, slug, 'references');
+    if (existsSync(refsDir)) {
+      for (const f of readdirSync(refsDir)) {
+        if (f.endsWith('.md')) checkRelativeLinks(join(refsDir, f), errors);
       }
     }
 
@@ -244,11 +242,12 @@ export function checkSuite(root = REPO_ROOT) {
     errors.push('Root plugin.json must declare a non-empty name.');
   }
 
-  // 3. Validate required guardrail files and hook script targets
+  // 3. Validate required guardrail files, unified root license/notice, and hook script targets
   for (const rel of [
+    'LICENSE',
+    'NOTICE.md',
     'rules/AGENTS.md',
     'GLOSSARY.md',
-    'skills/ask-hanster/NOTICE.md',
     'skills/ask-hanster/references/stack-guides/typescript-react.md',
     'skills/ask-hanster/references/stack-guides/python.md',
     'skills/ask-hanster/references/stack-guides/postgres-supabase.md',
@@ -265,6 +264,23 @@ export function checkSuite(root = REPO_ROOT) {
     'docs/adr/0002-three-tier-architecture.md',
   ]) {
     if (!existsSync(join(root, rel))) errors.push(`Missing required Suite file: ${rel}`);
+  }
+
+  for (const forbidden of [
+    'skills/ask-hanster/NOTICE.md',
+    'skills/recast/LICENSE',
+    'skills/recast/NOTICE.md',
+    'skills/recast/LICENSES/Apache-2.0.txt',
+  ]) {
+    if (existsSync(join(root, forbidden))) {
+      errors.push(`Per-skill license/notice file must not exist (use root LICENSE and NOTICE.md): ${forbidden}`);
+    }
+  }
+
+  // Check relative links in root and user-facing docs
+  for (const docRel of ['README.md', 'NOTICE.md', 'docs/panduan.md', 'docs/installation.md']) {
+    const docPath = join(root, docRel);
+    if (existsSync(docPath)) checkRelativeLinks(docPath, errors);
   }
 
   if (agyHooks) {

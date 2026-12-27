@@ -25,7 +25,7 @@ Before code, add this table to `.recast/brief.md` (exclude `.recast/` via `.git/
 |---|---|
 | One or two reveals, progress lines | CSS `animation-timeline: view()` with a finished fallback |
 | Several scrubbed scenes, pinning, split text | GSAP with ScrollTrigger and SplitText (`npm i gsap`, free under its own licence). Copy the files locally for an offline page |
-| An object with depth, or many moving parts | One canvas with Three.js, see [`lapis.html`](../examples/lapis.html) |
+| An object with depth, or many moving parts | One canvas with Three.js (with a clean static fallback when WebGL is absent and idempotent `webglcontextlost` cleanup) |
 | State changes in an app | CSS transitions, View Transitions, or the library the project has |
 
 ```js
@@ -110,4 +110,4 @@ App screens also follow the table, form, and state recipes in [craft recipes](./
 4. Record frames per second during the heaviest scene. Aim for 60. Animate `transform`, `opacity`, and `clip-path`.
 5. Repeat at 390px and with reduced motion. Every fact and control is still there.
 
-*License: see [`../LICENSE`](../LICENSE) and [`../NOTICE.md`](../NOTICE.md).*
+*License: see [`LICENSE`](../../../LICENSE) and [`NOTICE.md`](../../../NOTICE.md).*

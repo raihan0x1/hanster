@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "hanster-skills",
-  "description": "Self-contained engineering skill suite for coding agents (Ask Hanster, Setup Hanster, Recast, and upcoming craft skills).",
+  "description": "Self-contained engineering skill suite for coding agents across Plan, Design, Build, Test, Deploy, and Maintain.",
   "owner": {
     "name": "Raihan (raihan0x1)",
     "url": "https://github.com/raihan0x1"

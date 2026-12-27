@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { runWorkflowTests } from './test-recast-flow.mjs';
@@ -610,123 +610,6 @@ try {
 
     console.log('active control contrast separation (washed toggle vs crisp toggle/underline/sliding indicator) passed');
     await page.close();
-  }
-
-  // 7. Lapis example regressions: zero-error no-WebGL fallback, idempotent webglcontextlost cleanup, placed-order sync, and Rumput Laut CTA contrast
-  {
-    const lapisUrl = pathToFileURL(resolve('skills/recast/examples/lapis.html')).href;
-    // (a) No-WebGL fallback emits 0 console/page errors and renders one .flat fallback
-    const noGlCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    try {
-      const p = await noGlCtx.newPage();
-      const errs = [];
-      p.on('pageerror', (e) => errs.push(e.message));
-      p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
-      await p.addInitScript(() => {
-        const orig = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
-          if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
-          return orig.call(this, type, ...rest);
-        };
-      });
-      await p.goto(lapisUrl, { waitUntil: 'load' });
-      await p.waitForTimeout(250);
-      assert.deepEqual(errs, [], `lapis.html without WebGL emitted console/page errors: ${errs.join('; ')}`);
-      const fallback = await p.evaluate(() => ({
-        noScene: document.documentElement.classList.contains('no-scene'),
-        flatCount: document.querySelectorAll('.flat').length,
-        motionHidden: document.getElementById('motion').hidden,
-      }));
-      assert.deepEqual(fallback, { noScene: true, flatCount: 1, motionHidden: true });
-    } finally {
-      await noGlCtx.close();
-    }
-
-    // (b) webglcontextlost cleans up rAF loop, is idempotent, and placed-order reload + Rumput Laut CTA contrast stay sound
-    const glCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    try {
-      const p = await glCtx.newPage();
-      await p.addInitScript(() => {
-        const orig = window.requestAnimationFrame.bind(window);
-        window.__rafCalls = 0;
-        window.requestAnimationFrame = (fn) => {
-          window.__rafCalls++;
-          return orig(fn);
-        };
-      });
-      // Pre-seed mismatched localStorage (placed = garam, draft = balado) to verify reload sync
-      await p.goto(lapisUrl, { waitUntil: 'load' });
-      await p.evaluate(() => {
-        localStorage.setItem('lapis-v1', JSON.stringify({
-          recipe: ['balado', 'balado', 'balado', 'balado', 'balado', 'balado', 'balado'],
-          qty: 2,
-          form: { name: 'Budi', phone: '081234567890', address: 'Jl. Mawar No. 10, Bandung' },
-          placed: { recipe: ['garam', 'garam', 'jagung', 'jagung', 'laut', 'balado', 'balado'], qty: 2 },
-          playing: true,
-        }));
-      });
-      await p.reload({ waitUntil: 'load' });
-      await p.waitForTimeout(200);
-      const synced = await p.evaluate(() => ({
-        ground: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(),
-        firstLayer: document.querySelector('.layer b')?.textContent,
-        placedVisible: !document.getElementById('placed').hidden,
-      }));
-      assert.deepEqual(synced, { ground: '#b5d6f2', firstLayer: 'Garam Laut', placedVisible: true }, 'reloaded placed order must sync #susun and --ground');
-
-      // Clicking "Ganti-ganti terus" (Rumput Laut first bite) must reopen order cleanly and keep hero CTA contrast >= 3:1
-      await p.getByRole('button', { name: /Ganti-ganti terus/ }).click();
-      await p.waitForFunction(() => getComputedStyle(document.querySelector('.hero .ground')).backgroundColor === 'rgb(20, 80, 60)');
-      const lautState = await p.evaluate(() => {
-        const parse = (rgb) => rgb.match(/\d+/g).map(Number);
-        const lum = ([r, g, b]) => {
-          const ch = [r, g, b].map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
-          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
-        };
-        const btn = document.querySelector('.hero .btn');
-        const groundEl = document.querySelector('.hero .ground');
-        const l1 = lum(parse(getComputedStyle(btn).backgroundColor));
-        const l2 = lum(parse(getComputedStyle(groundEl).backgroundColor));
-        return {
-          formVisible: !document.getElementById('form').hidden,
-          placedHidden: document.getElementById('placed').hidden,
-          ground: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(),
-          ctaBgContrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
-        };
-      });
-      assert.equal(lautState.formVisible, true);
-      assert.equal(lautState.placedHidden, true);
-      assert.equal(lautState.ground, '#14503c');
-      assert(lautState.ctaBgContrast >= 3.0, `Rumput Laut hero CTA button contrast too low: ${lautState.ctaBgContrast.toFixed(2)}:1`);
-
-      // Verify WebGL initialized, then dispatch webglcontextlost twice: must stop rAF loop & listeners and never duplicate .flat
-      assert.equal(await p.evaluate(() => document.documentElement.classList.contains('no-scene')), false, 'expected active WebGL scene before context loss');
-      await p.evaluate(() => {
-        const c = document.getElementById('scene');
-        c.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
-        c.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
-      });
-      await p.waitForTimeout(80);
-      const beforeRaf = await p.evaluate(() => window.__rafCalls);
-      // Exercise scroll and visibilitychange events that an un-removed listener would react to by scheduling rAF
-      await p.evaluate(() => {
-        window.scrollTo(0, 0);
-        window.dispatchEvent(new Event('scroll'));
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
-      await p.waitForTimeout(250);
-      const afterLost = await p.evaluate(() => ({
-        leakedRaf: window.__rafCalls - 0,
-        flatCount: document.querySelectorAll('.flat').length,
-        motionHidden: document.getElementById('motion').hidden,
-      }));
-      assert.equal(afterLost.leakedRaf - beforeRaf, 0, `webglcontextlost leaked ${afterLost.leakedRaf - beforeRaf} rAF frames`);
-      assert.equal(afterLost.flatCount, 1, 'repeated webglcontextlost must not duplicate .flat');
-      assert.equal(afterLost.motionHidden, true);
-    } finally {
-      await glCtx.close();
-    }
-    console.log('lapis example (no-WebGL fallback, webglcontextlost cleanup, placed-order sync, Rumput Laut CTA contrast) passed');
   }
 } finally {
   await browser.close();

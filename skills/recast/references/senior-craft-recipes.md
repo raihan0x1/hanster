@@ -159,4 +159,4 @@ Every row in a data table must align identical action controls on the exact same
   - **Tailwind v4 centering trap:** Tailwind v4 compiles translate utilities to the standalone CSS `translate` property. Combining them with `transform: translate(-50%, -50%)` in custom CSS or `@starting-style` double-shifts modals and command palettes off-center. Use flex/grid centering (`fixed inset-0 grid place-items-center p-4`) or a single transform mechanism, never both.
   - **Tailwind v4 reset & CSS variable hygiene:** Keep resets inside `@layer base`; declare every referenced CSS custom property in theme tokens; prefer `overflow-x: clip` over `100vw` and `100dvh`/`100svh` over `100vh`; pair flex/grid children with `min-w-0` and `shrink-0`; bound modals to `85dvh` with an internal `overflow-y-auto overscroll-contain` body; reserve right padding on mobile native `<select>` so the chevron never collides with text.
 
-*License & third-party MIT notices: see [`../LICENSE`](../LICENSE) and [`../NOTICE.md`](../NOTICE.md).*
+*License & third-party MIT notices: see [`LICENSE`](../../../LICENSE) and [`NOTICE.md`](../../../NOTICE.md).*

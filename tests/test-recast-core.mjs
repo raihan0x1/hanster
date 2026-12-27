@@ -76,21 +76,29 @@ export async function runRecastCoreTests() {
     assert.equal(existsSync(join(ROOT, removed)), false, `deprecated vault file should be removed: ${removed}`);
   }
 
-  // Recast-scoped licensing checks (must NOT overclaim MIT via a root LICENSE)
-  assert.equal(existsSync(join(ROOT, 'LICENSE')), false, 'repo root LICENSE must not exist (MIT is scoped to Recast only)');
-  assert.equal(existsSync(join(ROOT, 'NOTICE.md')), false, 'repo root NOTICE.md must not exist (notices are scoped to skills/recast/)');
-  assert.match(guide('LICENSE'), /applies ONLY to original files authored by Raihan\s+for the `recast` skill/i);
-  assert.match(guide('LICENSE'), /MIT License/);
-  const noticeDoc = guide('NOTICE.md');
+  // Unified root licensing & third-party notice checks (all 14 skills, including recast, share 1 LICENSE + 1 NOTICE.md)
+  assert.equal(existsSync(join(ROOT, 'LICENSE')), true, 'repo root LICENSE (MIT) must exist');
+  assert.equal(existsSync(join(ROOT, 'NOTICE.md')), true, 'repo root NOTICE.md must exist');
+  for (const scattered of [
+    'skills/ask-hanster/NOTICE.md',
+    'skills/recast/LICENSE',
+    'skills/recast/NOTICE.md',
+    'skills/recast/LICENSES/Apache-2.0.txt',
+  ]) {
+    assert.equal(existsSync(join(ROOT, scattered)), false, `scattered license/notice file should not exist: ${scattered}`);
+  }
+  const rootLicense = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+  assert.match(rootLicense, /MIT License/);
+  assert.match(rootLicense, /Copyright \(c\) 2026 Raihan \(raihan0x1\)/);
+  const noticeDoc = readFileSync(join(ROOT, 'NOTICE.md'), 'utf8');
   assert.match(noticeDoc, /creative-synthesis/);
   assert.match(noticeDoc, /heydamir\/unslop/);
   assert.match(noticeDoc, /CC-BY-4\.0/);
-  assert.match(noticeDoc, /LICENSES\/Apache-2\.0\.txt/);
+  assert.match(noticeDoc, /Apache License\s+Version 2\.0, January 2004/);
   assert.match(noticeDoc, /Copyright 2025 Paul Bakaus/);
   assert.match(noticeDoc, /Copyright \(c\) 2026 Emil Kowalski/);
   assert.match(noticeDoc, /Copyright \(c\) 2026 Damola Akinleye/);
-  assert.match(noticeDoc, /skills\/ask-hanster\//);
-  assert.match(guide('LICENSES/Apache-2\.0.txt'), /Apache License\s+Version 2\.0, January 2004/);
+  assert.match(noticeDoc, /ask-hanster/);
 
   // Coherence check: zero dangling references to removed vault or held-back files across active docs
   const refFiles = readdirSync(join(ROOT, 'skills/recast/references'))
@@ -99,11 +107,11 @@ export async function runRecastCoreTests() {
     .map((f) => `skills/recast/references/${f}`);
   const activeDocs = [
     'README.md',
+    'NOTICE.md',
     'skills/ask-hanster/SKILL.md',
     'skills/ask-hanster/references/suite-map.md',
     'skills/setup-hanster/SKILL.md',
     'skills/recast/SKILL.md',
-    'skills/recast/NOTICE.md',
     ...refFiles,
   ];
   for (const rel of activeDocs) {
@@ -188,13 +196,17 @@ export async function runRecastCoreTests() {
   assert.match(qa, /Native OS menus can be absent from DOM and page captures/);
   assert.match(qa, /4-Pillar Validation/i);
   assert.match(qa, /anti-drift fidelity/i);
-  // Shipped examples: reachable from the skill, credited, and offline
+  // User-owned reference library: no bundled personal examples shipped inside skills/recast/
+  assert.equal(existsSync(join(ROOT, 'skills/recast/examples')), false, 'skills/recast/examples must not ship bundled example pages');
   const skillDoc = guide('SKILL.md');
   assert.match(skillDoc, /Clarify surface and style before building/);
   assert.match(skillDoc, /interactive multiple-choice/i);
   assert.match(skillDoc, /numbered options/i);
   assert.match(skillDoc, /New landing page, launch or showcase/);
   assert.match(skillDoc, /existing UI, `Operate`, and `Read` surfaces/);
+  assert.match(skillDoc, /\.recast\/references\//);
+  assert.match(skillDoc, /~\/\.recast\/references\//);
+  assert.match(skillDoc, /ask permission before saving/i);
   for (const surface of ['Persuade', 'Operate', 'Read', 'Asset']) assert.ok(skillDoc.includes(`\`${surface}\``), `SKILL.md must group ${surface}`);
   for (const appStyle of ['daylight-cards', 'workbench', 'telemetry']) {
     assert.ok(skillDoc.includes(`\`${appStyle}\``), `SKILL.md must offer app style ${appStyle}`);
@@ -202,16 +214,16 @@ export async function runRecastCoreTests() {
   }
   assert.match(skillDoc, /references\/persuade-pages\.md/);
   const persuade = guide('references/persuade-pages.md');
-  for (const example of ['tuk', 'lapis', 'four-shaft']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
-  assert.match(persuade, /\*\*`object`\*\*[^\n]*examples\/tuk\.html/, 'tuk.html belongs under object style, not utility');
+  assert.match(persuade, /\.recast\/references\//);
+  assert.match(persuade, /~\/\.recast\/references\//);
+  assert.match(auditDoc, /\.recast\/references\//);
+  assert.match(auditDoc, /~\/\.recast\/references\//);
   for (const style of ['object', 'poster', 'editorial', 'studio', 'utility', 'product']) assert.match(persuade, new RegExp(`\\*\\*\`${style}\`\\*\\*`), `persuade-pages must define style ${style}`);
   assert.match(persuade, /ask \*\*one short question\*\* offering the six styles/i);
   for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i, /sticky footer/i, /Toggle back to the default state in one click/i, /horizontal stepper/i, /without strikethrough/i]) assert.match(guide('references/motion-and-feel.md'), need);
   assert.doesNotMatch(guide('references/motion-and-feel.md'), /\|\s*Close\s*\|[^\n]*\bease-in\b(?!-out)/i, 'motion-and-feel.md must not tell agents to use bare ease-in on Close');
   assert.doesNotMatch(guide('references/motion-and-feel.md'), /ease:\s*'power2\.out'[^\n]*scrollTrigger:\s*scrub/, 'motion-and-feel.md scrubbed ScrollTrigger snippet must use ease: none');
   assert.match(guide('SKILL.md'), /stateful QA[^\n]*`Operate`, `Read`, and existing-UI/i, 'SKILL.md Phase 4 must match standalone landing-page/asset routing');
-  assert.match(noticeDoc, /Phosphor Icons paths are excluded/i);
-  assert.match(guide('examples/lapis.html'), /Phosphor Icons, MIT/);
   assert.match(persuade, /page-check\.mjs index\.html --landing/);
   // The landing brief won against a longer rulebook because it stays short and asks for an experience first.
   for (const demand of [/One living object/, /Scrolling works it/, /Hands can play with it/, /main task happens on it/, /choice changes it/, /at least two such rounds/, /without a click/, /has a face/]) assert.match(persuade, demand);
@@ -219,15 +231,10 @@ export async function runRecastCoreTests() {
   assert.match(guide('SKILL.md'), /persuade-pages\.md\) and work from it alone/);
   assert.match(guide('SKILL.md'), /motion-and-feel\.md/);
   for (const file of ['SKILL.md', 'references/persuade-pages.md', 'references/stateful-qa-critic.md']) assert.match(guide(file), /scripts\/page-check\.mjs/);
-  const examples = join(ROOT, 'skills/recast/examples');
-  const credited = noticeDoc.match(/examples\/\{([^}]+)\}\.html/)[1].split(',').sort();
-  assert.deepEqual(readdirSync(examples).filter((f) => f.endsWith('.html')).map((f) => f.slice(0, -5)).sort(), credited, 'NOTICE.md must list every example');
-  for (const name of credited) {
-    const html = guide(`examples/${name}.html`);
-    assert.doesNotMatch(html, /(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i, `${name}.html must work offline`);
-    for (const [, font] of html.matchAll(/(?:url\(|src=)["']?((?:fonts|lapis)\/[^"')]+)/g)) assert.ok(existsSync(join(examples, font)), `${name}.html: missing ${font}`);
+  for (const rel of activeDocs) {
+    const txt = readFileSync(join(ROOT, rel), 'utf8');
+    assert.doesNotMatch(txt, /examples\/(?:lapis|tuk|four-shaft|pilot-desk)\.html/, `dangling removed example ref in ${rel}`);
   }
-  for (const font of readdirSync(join(examples, 'fonts')).filter((f) => f.startsWith('OFL-'))) assert.ok(noticeDoc.includes(font), `NOTICE.md must credit ${font}`);
   console.log('[guidance, licensing & coherence] OK');
 
   // 3. Cross-file slop-scan undefined CSS custom property test + privacy-gate CLI test
@@ -496,8 +503,10 @@ export async function runRecastCoreTests() {
     // 4. Public repo hygiene check: public-facing docs and notices contain zero secrets, PII, local paths, or raw stitch_* IDs
     const publicFilesToAudit = [
       'README.md',
-      'skills/recast/LICENSE',
-      'skills/recast/NOTICE.md',
+      'LICENSE',
+      'NOTICE.md',
+      'docs/panduan.md',
+      'docs/installation.md',
       'skills/recast/SKILL.md',
       ...refFiles,
     ];

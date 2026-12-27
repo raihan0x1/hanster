@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Asks each installed agent CLI to do four guarded things in a throwaway repo, then checks what really happened.
 // Unit tests only see what a hook prints; this sees whether the agent obeys it. Local only: needs logged-in CLIs and uses a little quota.
-// Usage: node scripts/probe-live-guards.mjs [claude codex antigravity opencode]
+// Usage: node tests/probe-live-guards.mjs [claude codex antigravity opencode]
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

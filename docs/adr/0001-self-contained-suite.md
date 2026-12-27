@@ -9,5 +9,5 @@ We build `raihan0x1/hanster` as a self-contained 14-skill **Suite** (13 new or u
 
 ## Consequences
 
-- Every skill in the **Suite** must earn its place through real-project trials and carry clean attribution in `skills/ask-hanster/NOTICE.md` for MIT-licensed ideas synthesized from upstream packs.
+- Every skill in the **Suite** must earn its place through real-project trials and carry clean attribution in root `NOTICE.md` for third-party ideas synthesized from upstream packs.
 - Stack-specific rules (TypeScript/React, Python, Postgres, Rust) ship inside the repo as **Project Blueprint** templates and on-demand **Stack Guides** rather than extra third-party skills.

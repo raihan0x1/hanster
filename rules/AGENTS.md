@@ -1,8 +1,3 @@
----
-trigger: always_on
-description: Hanster Suite global engineering guardrails: smallest complete change, evidence-first execution, and clean craft across all projects.
----
-
 # Hanster Global Guardrails
 
 A project's own `AGENTS.md` or `CLAUDE.md` overrides these rules where they conflict.

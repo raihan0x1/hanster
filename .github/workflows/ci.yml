@@ -14,9 +14,9 @@ jobs:
           persist-credentials: false
       - run: npm install --no-save --ignore-scripts playwright@1.66.1
       - run: ./node_modules/.bin/playwright install --only-shell chromium
-      - run: node scripts/check-suite.mjs
-      - run: node scripts/test-hanster.mjs
-      - run: node scripts/check-recast.mjs
+      - run: node tests/check-suite.mjs
+      - run: node tests/test-hanster.mjs
+      - run: node tests/check-recast.mjs
 
   windows:
     runs-on: windows-latest
@@ -25,5 +25,5 @@ jobs:
         with:
           persist-credentials: false
       - run: node -v
-      - run: node scripts/check-suite.mjs
-      - run: node scripts/test-hanster.mjs
+      - run: node tests/check-suite.mjs
+      - run: node tests/test-hanster.mjs

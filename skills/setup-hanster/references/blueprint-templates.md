@@ -97,3 +97,37 @@ Keep everything by default. Propose a change only for the problem named here, an
 | Several files describing the same tracker setup | Offer to combine them into `docs/agents/tracker.md` |
 | A pointer to a file that no longer exists | Offer to fix or remove the pointer |
 | Project knowledge (standards, glossary, design rules, domain docs) | Migrate and keep. Rewrite only if the user asks |
+
+## Git Tracking & Local-Only Exclusion
+
+Always ask the user before assuming whether Hanster Blueprint files belong in Git history or stay local. Use `git rev-parse --git-path info/exclude` so rules work in both normal clones and Git worktrees.
+
+### Option A — Shared with team (commit Blueprint, ignore scratch only)
+
+```gitignore
+# Hanster Suite (scratch artifacts)
+.scratch/
+.recast/
+```
+
+### Option B — Local only (`.git/info/exclude`, zero impact on team `.gitignore`)
+
+Include only entries not already committed (`git ls-files`) plus lazy paths the user wants kept local:
+
+```gitignore
+# Hanster Suite (local-only blueprint & scratch)
+AGENTS.md
+CLAUDE.md
+CODING_STANDARDS.md
+CONSTRAINTS.md
+DESIGN.md
+GLOSSARY.md
+docs/adr/
+docs/agents/
+.scratch/
+.recast/
+```
+
+### Option C — Custom split
+
+Keep team-agreed files tracked (for example `AGENTS.md` and `CONSTRAINTS.md`) and list only personal/local files (such as `docs/adr/`, `docs/agents/`, `.scratch/`, `.recast/`) under `.git/info/exclude` or `.gitignore` as approved.

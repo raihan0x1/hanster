@@ -10,5 +10,5 @@ Every capability in the **Suite** belongs to one of three tiers: user-invoked **
 
 ## Consequences
 
-- Every skill directory must keep `SKILL.md` frontmatter and `agents/openai.yaml` invocation policy in sync, enforced automatically by `scripts/check-suite.mjs`.
+- Every skill directory must keep `SKILL.md` frontmatter and `agents/openai.yaml` invocation policy in sync, enforced automatically by `tests/check-suite.mjs`.
 - Global rules stay compact (`rules/AGENTS.md`) and are paired with thin per-agent plugin manifests (`.claude-plugin/`, `.codex-plugin/`, root `plugin.json`) plus `scripts/install.mjs` for instant local symlink updates across Claude Code, Codex, Antigravity, and OpenCode.

@@ -8,14 +8,14 @@ If the user named a style, gave a reference, or delegated ("you pick / just buil
 
 | Style | Look & structure | Motion & scroll signature | Main task & bar |
 |---|---|---|---|
-| **`object`** | One drawn/3D trade object on bold flat colour bands with chunky display type | Scrolling works the object (combs, scrubs, stacks, pours); hands drag/press it | Task happens **on the object**; see [`examples/lapis.html`](../examples/lapis.html) and [`examples/tuk.html`](../examples/tuk.html) |
+| **`object`** | One drawn/3D trade object on bold flat colour bands with chunky display type | Scrolling works the object (combs, scrubs, stacks, pours); hands drag/press it | Task happens **on the object** itself |
 | **`poster`** | Viewport-scale poster headline, real photos, bold colour shifts, graphic bands | GSAP/ScrollTrigger trade verbs (shutter roll, ticket print & stamp, opposing bands, rolling numbers) | Trade ritual (printed ticket, live board) — no 3D needed |
 | **`editorial`** | Hero photography, refined serif/grotesk type, calm warm or dark chapters | Photos open from a slit/frame (`clip-path`), sticky cards uncover, lookbook travel | Live filter, before/after, or menu/room spread that shifts the whole page |
 | **`studio`** | Oversized architectural wordmark, stark dark/light contrast, generous negative space | Sticky stacked case-study decks, hover preview inside type, letter-by-letter close | Playable work/specimen switcher or live demo inside the showcase |
-| **`utility`** | Real space, availability, or measurement is the hero on screen 1 — zero fluff | Lit rooms = free rooms, live slot/map scrub, tactile trade control (glass, tape, ruler) | Inspect real slots/specs and book immediately; see [`examples/four-shaft.html`](../examples/four-shaft.html) |
+| **`utility`** | Real space, availability, or measurement is the hero on screen 1 — zero fluff | Lit rooms = free rooms, live slot/map scrub, tactile trade control (glass, tape, ruler) | Inspect real slots/specs and book immediately |
 | **`product`** | Precision 1px hairlines, light or obsidian ground, authentic software specimen on screen 1 | Live sandbox, terminal, or workflow animates with scroll and answers direct clicks | Try the real product flow on the page before signing up or installing |
 
-Use the user's reference if there is one; otherwise open the closest shipped example above in a browser, scroll it slowly, use it, and capture frames while it moves. Take the reasoning, never the look. In `lapis.html` (`lapis/scene.src.js`) and `tuk.html`, `grep -n "PATTERN [a-z]"` lists the techniques.
+Check the user's supplied reference first, then any saved matching style under `.recast/references/` (project) or `~/.recast/references/` (global) if present. Open a matched reference in a browser, scroll and use it, and take the reasoning (never copy the look or unrelated branding). If no reference exists, originate cleanly from the trade and locked style. After the user approves a page they love, ask permission before saving it to `.recast/references/` or `~/.recast/references/` for future runs.
 
 ## 2. Five demands (adapted to the locked style)
 
@@ -55,4 +55,4 @@ node <skill-dir>/scripts/page-check.mjs index.html --landing
 
 Fix every failure. Reviews (`empty-area`, `one-ground`, `still-page`, `dead-press`) point where to look; never let them kill a scene that works. Then place, fail, retry, reload, and cancel an order yourself at both widths.
 
-*License: see [`../LICENSE`](../LICENSE) and [`../NOTICE.md`](../NOTICE.md).*
+*License: see [`LICENSE`](../../../LICENSE) and [`NOTICE.md`](../../../NOTICE.md).*

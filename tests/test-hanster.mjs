@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Behavioral tests for Hanster Suite Wave 1: check-suite, codebase-map, dual-protocol guard hooks, and 4-agent installer.
+// Behavioral tests for the Hanster Suite: check-suite, codebase-map, dual-protocol guard hooks, and 4-agent installer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -11,8 +11,8 @@ import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
 import { checkSuite } from './check-suite.mjs';
-import { buildCodebaseMap } from './codebase-map.mjs';
-import { runInstall } from './install.mjs';
+import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
+import { runInstall } from '../scripts/install.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 // Push cases need a repo without `hanster.allowMainPush`; the maintainer may have opted this checkout in.
@@ -961,6 +961,9 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     'Keep by default',
     'Not being part of Hanster is never a reason to remove them',
     '~/.hanster-backups/setup-hanster/',
+    '.git/info/exclude',
+    '.gitignore',
+    'git ls-files',
     'Stop Point',
     'Empty or new folder:',
   ]) {
@@ -974,6 +977,7 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     assert.ok(launchSkill.includes(required), `launch/SKILL.md must check active milestone pointer: ${required}`);
   }
   const globalRule = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
+  assert.doesNotMatch(globalRule, /^---\r?\n/, 'rules/AGENTS.md must stay free of client-specific YAML frontmatter');
   assert.match(globalRule, /failed fixes or flat iterations sharing one assumption or inherited constraint/i);
   assert.match(globalRule, /parallel headless agent CLI/i);
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
@@ -985,8 +989,9 @@ await test('check-suite enforces closing Next: handoffs and rejects unknown or m
   const dir = mkdtempSync(join(tmpdir(), 'hanster-next-check-'));
   try {
     for (const entry of [
-      'skills', '.claude-plugin', '.codex-plugin', '.agents', 'rules',
+      'skills', '.claude-plugin', '.codex-plugin', '.agents', '.github', 'rules',
       'scripts', 'hooks', 'docs', 'plugin.json', 'hooks.json', 'GLOSSARY.md',
+      'CONSTRAINTS.md', 'LICENSE', 'NOTICE.md', 'README.md',
     ]) {
       cpSync(join(REPO_ROOT, entry), join(dir, entry), { recursive: true });
     }
@@ -1072,6 +1077,25 @@ await test('check-suite enforces closing Next: handoffs and rejects unknown or m
       const valid = checkSuite(dir);
       assert.equal(valid.ok, true, `Expected pass for "${sample}", got:\n${valid.errors.join('\n')}`);
     }
+
+    // 8. Scattered per-skill license/notice, missing worker openai.yaml, and broken doc links must fail
+    writeFileSync(join(dir, 'skills/ask-hanster/NOTICE.md'), 'stray notice\n');
+    const strayRes = checkSuite(dir);
+    assert.equal(strayRes.ok, false);
+    assert.ok(strayRes.errors.some((e) => e.includes('skills/ask-hanster/NOTICE.md')));
+    rmSync(join(dir, 'skills/ask-hanster/NOTICE.md'));
+
+    rmSync(join(dir, 'skills/recast/agents/openai.yaml'));
+    const noYamlRes = checkSuite(dir);
+    assert.equal(noYamlRes.ok, false);
+    assert.ok(noYamlRes.errors.some((e) => e.includes('recast') && e.includes('openai.yaml')));
+    cpSync(join(REPO_ROOT, 'skills/recast/agents/openai.yaml'), join(dir, 'skills/recast/agents/openai.yaml'));
+
+    const panduanPath = join(dir, 'docs/panduan.md');
+    writeFileSync(panduanPath, `${readFileSync(panduanPath, 'utf8')}\n[Broken](./does-not-exist.md)\n`);
+    const brokenDocRes = checkSuite(dir);
+    assert.equal(brokenDocRes.ok, false);
+    assert.ok(brokenDocRes.errors.some((e) => e.includes('Broken relative link') && e.includes('does-not-exist.md')));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

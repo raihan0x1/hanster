@@ -18,4 +18,4 @@ curl -s -A "photo-search/1.0" "https://commons.wikimedia.org/w/api.php?action=qu
 - A stranger's photo never carries an invented name.
 - Stop after two searches. Never leave a grey box or fake a photo with gradients.
 
-*License: see [`../LICENSE`](../LICENSE) and [`../NOTICE.md`](../NOTICE.md).*
+*License: see [`LICENSE`](../../../LICENSE) and [`NOTICE.md`](../../../NOTICE.md).*
