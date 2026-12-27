@@ -46,6 +46,14 @@ A page of type and boxes is a form. Show the thing being sold, whole and as peop
   curl -s "https://api.openverse.org/v1/images/?q=barber+haircut&license=cc0,pdm,by&page_size=20"
   ```
 
+  It limits requests per day. When it refuses, use Wikimedia Commons with a generic client name:
+
+  ```sh
+  curl -s -A "photo-search/1.0" "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=barber+haircut+filetype:bitmap&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600"
+  ```
+
+  Check `LicenseShortName` on each result. Prefer CC0, public domain, and CC BY. CC BY-SA also binds your edited version of the photo.
+
   Download several, look at each at full size, and keep the few that belong together. Save them locally with title, author, source, and licence in a credits file, and credit `by` photos on the page. Give the set one crop and one colour treatment. Say in the hand-off that they are stand-ins.
 - **Every named person has a face beside the name**, such as each barber, teacher, or reviewer. Use the project's photos, or portraits from [Inkfolk](https://github.com/mdanassaif/Inkfolk) (`npm i inkfolk`, MIT, offline SVG; [how to use it](./senior-craft-recipes.md)). A name in bare type is unfinished, and a stranger's photo never carries an invented name.
 - **A drawn or 3D product must pass the name test.** Capture it alone, without words. Would someone who hasn't read the page name it? If a crisp could be toast, fix its outline, thickness, and light, or use a photo.
