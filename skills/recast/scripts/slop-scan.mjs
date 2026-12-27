@@ -15,9 +15,10 @@
 //   node slop-scan.mjs --self-test
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, normalize, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const UI_EXTS = new Set(['.tsx', '.jsx', '.ts', '.js', '.vue', '.svelte', '.html', '.css', '.scss']);
 const IGNORE_DIRS = new Set([
@@ -603,6 +604,7 @@ export function scanDir(targetDir) {
       if (!missing.length) continue;
       for (const v of missing) undefinedCssVars.add(v);
       feUxCounts['undefined-css-var'] = (feUxCounts['undefined-css-var'] || 0) + missing.length;
+      if (fileStates[rel]) fileStates[rel].findings['undefined-css-var'] = missing.length;
       const existing = perFileByRel.get(rel);
       if (existing) {
         existing.fe_ux['undefined-css-var'] = missing.length;
@@ -663,6 +665,7 @@ export function scanDir(targetDir) {
 
   return {
     root,
+    scan_target: resolve(target),
     ui_file_count: files.length,
     route_page_count: routePageCount,
     audit_mode: files.length < 40 ? 'inline' : 'group by shared owner',
@@ -699,9 +702,11 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Short lines printed last, because agents often read only the tail of a report. */
 export function summarizeKept(before, current, qa = null) {
-  if (!before.files) return ['Snapshot has no per-file data. Take a new --before to see findings in changed files.', qaLine(qa, [])];
-  const changed = Object.entries(current.files).filter(([rel, f]) => before.files[rel]?.hash !== f.hash);
-  if (!changed.length) return ['No files changed since the snapshot.', qaLine(qa, [])];
+  if (!before.files) return ['Snapshot has no per-file data. Take a new --before to see findings in changed files.', qaLine(qa, current, false)];
+  const curFiles = current.files ?? {};
+  const changed = Object.entries(curFiles).filter(([rel, f]) => before.files[rel]?.hash !== f.hash);
+  const removed = Object.keys(before.files).filter((rel) => !(rel in curFiles));
+  if (!changed.length && !removed.length) return ['No files changed since the snapshot.', qaLine(qa, current, false)];
   const totals = new Map();
   const perFile = [];
   for (const [rel, f] of changed) {
@@ -716,9 +721,17 @@ export function summarizeKept(before, current, qa = null) {
     }
     if (sum) perFile.push([rel, sum]);
   }
-  const lines = [`${plural(changed.length, 'file')} changed since the snapshot.`];
+  const headline = changed.length && removed.length
+    ? `${plural(changed.length, 'file')} changed and ${plural(removed.length, 'file')} removed since the snapshot.`
+    : changed.length
+      ? `${plural(changed.length, 'file')} changed since the snapshot.`
+      : `${plural(removed.length, 'file')} removed since the snapshot.`;
+  const lines = [headline];
   const icons = [...totals].filter(([id]) => /icon|avatar/.test(id)).map(([id, { now, was }]) => `${id} ${now} (was ${was})`);
-  const libraries = [...new Set(changed.flatMap(([, f]) => f.icon_libraries))].sort();
+  const changedLibraries = new Set(changed.flatMap(([, f]) => f.icon_libraries ?? []));
+  const libraries = changedLibraries.size
+    ? [...new Set([...(current.icon_libraries ?? []), ...Object.values(curFiles).flatMap((f) => f.icon_libraries ?? [])])].sort()
+    : [];
   if (libraries.length > 1) icons.push(`${libraries.length} libraries in use: ${libraries.join(', ')}`);
   const ranked = [...totals].filter(([id]) => !/icon|avatar/.test(id)).sort(([, a], [, b]) => (b.now - b.was) - (a.now - a.was) || b.now - a.now);
   if (ranked.length) {
@@ -733,20 +746,37 @@ export function summarizeKept(before, current, qa = null) {
   if (added.length) {
     lines.push(`New API calls: ${added.slice(0, 6).join(', ')}${added.length > 6 ? ` +${added.length - 6} more` : ''}. Test access rules and review them before commit.`);
   }
-  lines.push(qaLine(qa, changed.map(([, f]) => f)));
+  lines.push(qaLine(qa, current, true));
   return lines;
 }
 
-function qaLine(qa, changed) {
-  if (!qa) return changed.length ? 'QA: not run for these changes.' : 'QA: not run.';
-  const later = changed.filter((f) => f.mtime > qa.at).length;
-  return later ? `QA: ${qa.verdict} is stale. ${plural(later, 'file')} changed after it. Run it again.` : `QA: ${qa.verdict}, current.`;
+function qaLine(qa, current, hasChanges) {
+  if (!qa) return hasChanges ? 'QA: not run for these changes.' : 'QA: not run.';
+  const curFiles = current?.files ?? {};
+  const stale = new Set();
+  for (const [rel, f] of Object.entries(curFiles)) {
+    if (f.mtime > qa.at) stale.add(rel);
+    if (qa.files_hashes && qa.files_hashes[rel] !== f.hash) stale.add(rel);
+  }
+  if (qa.files_hashes) {
+    for (const rel of Object.keys(qa.files_hashes)) {
+      if (!(rel in curFiles)) stale.add(rel);
+    }
+  }
+  return stale.size
+    ? `QA: ${qa.verdict} is stale. ${plural(stale.size, 'file')} changed after it. Run it again.`
+    : `QA: ${qa.verdict}, current.`;
 }
 
-function readReceipt(snapshotPath) {
+function readReceipt(snapshotPath, snapshotRaw) {
   try {
-    const { verdict, at } = JSON.parse(readFileSync(`${snapshotPath}.qa.json`, 'utf8'));
-    return typeof verdict === 'string' && Number.isFinite(at) ? { verdict, at } : null;
+    const parsed = JSON.parse(readFileSync(`${snapshotPath}.qa.json`, 'utf8'));
+    const { verdict, at, snapshot_hash, files_hashes } = parsed;
+    if (typeof verdict !== 'string' || !Number.isFinite(at)) return null;
+    const expectedHash = createHash('sha256').update(snapshotRaw).digest('hex');
+    if (snapshot_hash !== expectedHash) return null;
+    const validHashes = files_hashes && typeof files_hashes === 'object' && !Array.isArray(files_hashes) ? files_hashes : null;
+    return { verdict, at, snapshot_hash, files_hashes: validHashes };
   } catch {
     return null;
   }
@@ -962,9 +992,10 @@ function main() {
   const report = scanDir(target);
   if (beforePath) {
     writeFileSync(beforePath, JSON.stringify(report, null, 2), { flag: 'wx', mode: 0o600 });
+    try { unlinkSync(`${beforePath}.qa.json`); } catch { /* none */ }
     report.snapshot_path = beforePath;
   }
-  const { files: _files, ...printed } = report;
+  const { files: _files, scan_target: _scanTarget, ...printed } = report;
 
   let kept = null;
   if (keptPath) {
@@ -972,14 +1003,15 @@ function main() {
       console.error(`Snapshot file not found: ${keptPath} (run with --before first).`);
       process.exit(2);
     }
-    const prev = JSON.parse(readFileSync(keptPath, 'utf8'));
+    const prevRaw = readFileSync(keptPath, 'utf8');
+    const prev = JSON.parse(prevRaw);
     try {
       kept = diffKept(prev, report, { allowDirMismatch });
     } catch (err) {
       console.error(err.message);
       process.exit(2);
     }
-    kept.summary = summarizeKept(prev, report, readReceipt(keptPath));
+    kept.summary = summarizeKept(prev, report, readReceipt(keptPath, prevRaw));
     printed.kept_check = kept;
     if (kept.dropped_count > 0) process.exitCode = 1;
   }
@@ -1030,4 +1062,5 @@ function main() {
   }
 }
 
-main();
+const isCli = process.argv[1] && existsSync(process.argv[1]) && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url;
+if (isCli) main();

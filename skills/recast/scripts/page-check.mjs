@@ -3,15 +3,15 @@
 // and touch checks. No dependency of its own: it uses the Playwright it finds.
 //
 // Usage:
-//   node page-check.mjs <file.html | http://localhost:3000/route> [--landing] [--json]
-//   --landing also reviews pacing (empty areas, one ground, no picture) and whether scrolling moves anything
+//   node page-check.mjs <file.html | file:///path/file.html | http://localhost:3000/route> [--landing] [--json]
+//   --landing also reviews pacing (empty areas, one ground, no picture), scroll response, and press feedback
 // Exit: 0 no detected defects (check reviews), 1 problems found, 2 blocked (no Playwright or no browser)
 
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runDomAuditInBrowser } from './dom-audit.mjs';
 
 const WIDTHS = [320, 375, 390, 768, 1024, 1280, 1440, 1920];
@@ -21,15 +21,37 @@ const landing = process.argv.includes('--landing');
 
 const target = process.argv.slice(2).find((a) => !a.startsWith('--'));
 if (!target) {
-  console.error('Usage: node page-check.mjs <file.html | http://localhost:3000/route> [--landing] [--json]');
+  console.error('Usage: node page-check.mjs <file.html | file:///path/file.html | http://localhost:3000/route> [--landing] [--json]');
   process.exit(2);
 }
-const isWeb = /^https?:\/\//.test(target);
-if (!isWeb && !existsSync(target)) {
-  console.error(`BLOCKED: ${target} does not exist.`);
-  process.exit(2);
+const isWeb = /^https?:\/\//i.test(target);
+const isFileUrl = /^file:\/\//i.test(target);
+let url;
+if (isWeb) {
+  url = target;
+} else if (isFileUrl) {
+  let localPath;
+  try {
+    const parsed = new URL(target);
+    parsed.search = '';
+    parsed.hash = '';
+    localPath = fileURLToPath(parsed);
+  } catch {
+    console.error(`BLOCKED: invalid file URL: ${target}`);
+    process.exit(2);
+  }
+  if (!existsSync(localPath) || !statSync(localPath).isFile()) {
+    console.error(`BLOCKED: ${target} is not an existing file.`);
+    process.exit(2);
+  }
+  url = target;
+} else {
+  if (!existsSync(target) || !statSync(target).isFile()) {
+    console.error(`BLOCKED: ${target} is not an existing file.`);
+    process.exit(2);
+  }
+  url = pathToFileURL(resolve(target)).href;
 }
-const url = isWeb ? target : pathToFileURL(resolve(target)).href;
 
 function findChromium() {
   const npx = join(homedir(), '.npm/_npx');
@@ -64,21 +86,26 @@ const loadErrors = new Set();
 
 async function open(options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => loadErrors.add(e.message));
-  page.on('console', (m) => m.type() === 'error' && loadErrors.add(m.text()));
-  await page.addInitScript(() => {
-    const request = window.requestAnimationFrame.bind(window);
-    window.__frames = 0;
-    window.requestAnimationFrame = (fn) => {
-      window.__frames++;
-      return request(fn);
-    };
-  });
-  await page.goto(url);
-  await page.waitForTimeout(700);
-  await page.evaluate(() => (document.documentElement.style.scrollBehavior = 'auto'));
-  return page;
+  try {
+    const page = await context.newPage();
+    page.on('pageerror', (e) => loadErrors.add(e.message));
+    page.on('console', (m) => m.type() === 'error' && loadErrors.add(m.text()));
+    await page.addInitScript(() => {
+      const request = window.requestAnimationFrame.bind(window);
+      window.__frames = 0;
+      window.requestAnimationFrame = (fn) => {
+        window.__frames++;
+        return request(fn);
+      };
+    });
+    await page.goto(url);
+    await page.waitForTimeout(700);
+    await page.evaluate(() => (document.documentElement.style.scrollBehavior = 'auto'));
+    return page;
+  } catch (err) {
+    await context.close().catch(() => {});
+    throw err;
+  }
 }
 
 const scrollTo = async (page, part) => {
@@ -202,32 +229,75 @@ const readableText = (page) =>
       dot.fillRect(0, 0, 1, 1);
       return [...dot.getImageData(0, 0, 1, 1).data];
     };
+    const visibleClip = (node) => {
+      let left = 0;
+      let top = 0;
+      let right = innerWidth;
+      let bottom = innerHeight;
+      for (let cur = node; cur && cur !== document.body && cur !== document.documentElement; cur = cur.parentElement) {
+        const cs = getComputedStyle(cur);
+        if (/^rect\(\s*[01]px,\s*[01]px,\s*[01]px,\s*[01]px\s*\)$/.test(cs.clip)) return null;
+        const insetMatch = cs.clipPath.match(/^inset\(\s*([^)]+)\)/);
+        if (insetMatch) {
+          const raw = insetMatch[1].split(/\s+round\b/i)[0].trim().split(/\s+/);
+          if (raw.length >= 1 && raw.length <= 4 && raw.every((tok) => /^-?(?:\d+\.?\d*|\.\d+)(?:px|%)?$/.test(tok))) {
+            const br = cur.getBoundingClientRect();
+            const toPx = (tok, dim) => (tok.endsWith('%') ? (parseFloat(tok) / 100) * dim : parseFloat(tok));
+            const [t, r = t, b = t, l = r] = raw;
+            left = Math.max(left, br.left + toPx(l, br.width));
+            right = Math.min(right, br.right - toPx(r, br.width));
+            top = Math.max(top, br.top + toPx(t, br.height));
+            bottom = Math.min(bottom, br.bottom - toPx(b, br.height));
+            if (right - left <= 1 || bottom - top <= 1) return null;
+          }
+        }
+        const clipsX = /^(?:hidden|clip|scroll|auto)$/.test(cs.overflowX);
+        const clipsY = /^(?:hidden|clip|scroll|auto)$/.test(cs.overflowY);
+        if (clipsX || clipsY) {
+          const br = cur.getBoundingClientRect();
+          if (clipsX) { left = Math.max(left, br.left); right = Math.min(right, br.right); }
+          if (clipsY) { top = Math.max(top, br.top); bottom = Math.min(bottom, br.bottom); }
+          if (right - left <= 1 || bottom - top <= 1) return null;
+        }
+        if (cs.position === 'fixed') break;
+      }
+      return { left, top, right, bottom };
+    };
     const found = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const text = walker.currentNode.data.trim();
       const el = walker.currentNode.parentElement;
-      if (text.length < 2 || !el || el.closest('script,style,noscript,svg,[aria-hidden=true],[inert],:disabled,[aria-disabled=true]')) continue;
+      if (text.length < 2 || !el || el.closest('script,style,noscript,svg,[aria-hidden=true],[hidden],[inert],:disabled,[aria-disabled=true],.sr-only')) continue;
       const style = getComputedStyle(el);
       const [r, g, b, a] = rgb(style.webkitTextFillColor);
       if (style.visibility === 'hidden' || a < 250 || !el.checkVisibility({ checkOpacity: true, opacityProperty: true })) continue;
+      const clip = visibleClip(el);
+      if (!clip) continue;
       const range = document.createRange();
       range.selectNodeContents(walker.currentNode);
       const size = parseFloat(style.fontSize);
-      const lines = [...range.getClientRects()].filter((q) => {
-        const x = q.left + q.width / 2;
-        const y = q.top + q.height / 2;
-        if (q.width < 8 || q.left < 0 || q.right > innerWidth || q.top < innerHeight * 0.12 || q.bottom > innerHeight * 0.88) return false;
-        const top = document.elementFromPoint(x, y);
-        return !top || top === el || el.contains(top) || top.contains(el);
-      });
+      const lines = [];
+      for (const q of range.getClientRects()) {
+        const left = Math.max(q.left, clip.left);
+        const right = Math.min(q.right, clip.right);
+        const top = Math.max(q.top, clip.top);
+        const bottom = Math.min(q.bottom, clip.bottom);
+        const width = right - left;
+        const height = bottom - top;
+        if (width < 8 || height <= 1 || top < innerHeight * 0.12 || bottom > innerHeight * 0.88) continue;
+        const topEl = document.elementFromPoint(left + width / 2, top + height / 2);
+        if (!topEl || topEl === el || el.contains(topEl) || topEl.contains(el)) {
+          lines.push([left, top, width, height]);
+        }
+      }
       if (!lines.length) continue;
       found.push({
         // Scenery-sized words, marked *, stay readable with an object across them, so a person decides.
         words: (size >= 72 ? '*' : '') + text.replace(/\s+/g, ' ').slice(0, 32),
         color: [r, g, b],
         min: size >= 24 || (size >= 18.66 && parseInt(style.fontWeight, 10) >= 700) ? 3 : 4.5,
-        lines: lines.map((q) => [q.left, q.top, q.width, q.height]),
+        lines,
       });
     }
     return found;
@@ -293,33 +363,45 @@ async function checkScrollResponse() {
 
 // A press must be visible at once, before any result arrives.
 async function checkPress() {
+  if (!landing) return;
   const page = await open();
-  const look = (el) => el.evaluate((node) => [node, ...[...node.querySelectorAll('*')].slice(0, 12)].map((part) => {
-    const s = getComputedStyle(part);
-    return [s.transform, s.scale, s.translate, s.backgroundColor, s.color, s.boxShadow, s.opacity, s.filter, s.borderColor].join('|');
-  }).join());
-  const dead = [];
-  let tried = 0;
-  for (const el of await page.$$('button:not(:disabled), a[class*=btn], a[class*=button], [role=button]')) {
-    if (tried === 8) break;
-    try {
-      await el.scrollIntoViewIfNeeded({ timeout: 300 });
-      await el.hover({ timeout: 300 });
-      await page.waitForTimeout(260);
-      const before = await look(el);
-      await page.mouse.down();
-      await page.waitForTimeout(140);
-      const after = await look(el);
-      await page.mouse.move(2, 2); // leave before letting go, so nothing is activated
-      await page.mouse.up();
-      tried++;
-      if (before === after) dead.push(await el.evaluate((node) => (node.textContent.trim() || node.ariaLabel || node.id).replace(/\s+/g, ' ').slice(0, 24)));
-    } catch {
-      // hidden or covered: other checks cover that
+  try {
+    const look = (el) => el.evaluate((node) => [node, ...[...node.querySelectorAll('*')].slice(0, 12)].map((part) => {
+      const s = getComputedStyle(part);
+      return [s.transform, s.scale, s.translate, s.backgroundColor, s.color, s.boxShadow, s.opacity, s.filter, s.borderColor].join('|');
+    }).join());
+    const dead = [];
+    let tried = 0;
+    for (const el of await page.$$('button:not(:disabled), a[class*=btn], a[class*=button], [role=button]')) {
+      if (tried === 8) break;
+      let down = false;
+      try {
+        await el.scrollIntoViewIfNeeded({ timeout: 300 });
+        await el.hover({ timeout: 300 });
+        await page.waitForTimeout(260);
+        const before = await look(el);
+        await page.mouse.down();
+        down = true;
+        await page.waitForTimeout(140);
+        const after = await look(el);
+        await page.mouse.move(-10, -10); // release outside the viewport so no control activates
+        await page.mouse.up();
+        down = false;
+        tried++;
+        if (before === after) dead.push(await el.evaluate((node) => (node.textContent.trim() || node.ariaLabel || node.id).replace(/\s+/g, ' ').slice(0, 24)));
+      } catch {
+        // hidden or covered: other checks cover that
+      } finally {
+        if (down) {
+          await page.mouse.move(-10, -10).catch(() => {});
+          await page.mouse.up().catch(() => {});
+        }
+      }
     }
+    if (tried > 2 && dead.length > tried / 2) reviews.push({ id: 'dead-press', detail: `${dead.length} of ${tried} buttons look the same while pressed: ${dead.slice(0, 4).join(' | ')}` });
+  } finally {
+    await page.context().close().catch(() => {});
   }
-  if (tried > 2 && dead.length > tried / 2) reviews.push({ id: 'dead-press', detail: `${dead.length} of ${tried} buttons look the same while pressed: ${dead.slice(0, 4).join(' | ')}` });
-  await page.context().close();
 }
 
 // Runs in a blank page, which decodes the screenshots. `texts` are measured against a capture without words.
@@ -397,101 +479,121 @@ const readPixels = async ({ bare, full, texts }) => {
 
 async function checkReading() {
   const blank = await (await browser.newContext()).newPage();
-  await Promise.all([[1440, 900], [390, 844]].map(async ([width, height]) => {
-    const page = await open({ viewport: { width, height } });
-    await walk(page);
-    const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
-    const step = Math.max(height * 0.4, end / 24);
-    const seen = new Map();
-    const stops = [];
-    let pictured = !landing;
-    for (let y = 0; ; y = Math.min(end, y + step)) {
-      await page.evaluate((top) => scrollTo(0, top), y);
-      await page.waitForTimeout(160);
-      const full = landing ? (await page.screenshot()).toString('base64') : null;
-      const texts = await readableText(page);
-      pictured ||= await showsPicture(page);
-      const style = await page.addStyleTag({ content: HIDE_TEXT });
-      const bare = (await page.screenshot()).toString('base64');
-      await style.evaluate((node) => node.remove());
-      const { lost, empty, ground } = await blank.evaluate(readPixels, { bare, full, texts });
-      for (const words of new Set(texts.map((t) => t.words))) {
-        const [bad, all] = seen.get(words) ?? [0, 0];
-        seen.set(words, [bad + lost.includes(words), all + 1]);
-      }
-      stops.push({ at: Math.round((100 * y) / Math.max(1, end)), y, empty, ground });
-      if (y >= end) break;
-    }
-    // Art may pass behind a line for a moment while scrolling, as long as the line is clear at another stop.
-    const covered = [...seen].filter(([, [bad, all]]) => bad >= Math.min(2, all)).map(([words]) => words);
-    const small = covered.filter((words) => words[0] !== '*');
-    const large = covered.filter((words) => words[0] === '*').map((words) => words.slice(1));
-    if (small.length) report('text-over-art', `${width}px: too little contrast with what is painted behind it: ${small.slice(0, 4).join(' | ')}`);
-    if (large.length) reviews.push({ id: 'text-over-art', detail: `${width}px: an object crosses these large words. Check they still read: ${large.slice(0, 4).join(' | ')}` });
-    if (!pictured) reviews.push({ id: 'no-picture', detail: `${width}px: type and boxes only. Show the product, the place or the people.` });
-    if (landing) {
-      const bare = stops.filter((s) => s.empty > 1 / 3);
-      if (bare.length) reviews.push({ id: 'empty-area', detail: `${width}px: one blank area fills ${Math.round(100 * Math.max(...bare.map((s) => s.empty)))}% of the window at ${bare.map((s) => s.at + '%').slice(0, 6).join(', ')} of the page. Use the space or shorten the section.` });
-      let from = 0;
-      for (let i = 1; i <= stops.length; i++) {
-        if (i < stops.length && stops[i].ground === stops[from].ground) continue;
-        const screens = (stops[i - 1].y - stops[from].y) / height + 1;
-        if (stops[from].ground && screens >= 4 && screens * height > (end + height) * 0.5) {
-          reviews.push({ id: 'one-ground', detail: `${width}px: the same ground for ${screens.toFixed(1)} screens in a row, from ${stops[from].at}% to ${stops[i - 1].at}%. Give a chapter its own ground.` });
+  try {
+    await Promise.all([[1440, 900], [390, 844]].map(async ([width, height]) => {
+      const page = await open({ viewport: { width, height } });
+      try {
+        await walk(page);
+        const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+        const step = Math.max(height * 0.4, end / 24);
+        const seen = new Map();
+        const stops = [];
+        let pictured = !landing;
+        for (let y = 0; ; y = Math.min(end, y + step)) {
+          await page.evaluate((top) => scrollTo(0, top), y);
+          await page.waitForTimeout(160);
+          const full = landing ? (await page.screenshot()).toString('base64') : null;
+          const texts = await readableText(page);
+          pictured ||= await showsPicture(page);
+          const style = await page.addStyleTag({ content: HIDE_TEXT });
+          const bare = (await page.screenshot()).toString('base64');
+          await style.evaluate((node) => node.remove());
+          const { lost, empty, ground } = await blank.evaluate(readPixels, { bare, full, texts });
+          for (const words of new Set(texts.map((t) => t.words))) {
+            const [bad, all] = seen.get(words) ?? [0, 0];
+            seen.set(words, [bad + lost.includes(words), all + 1]);
+          }
+          stops.push({ at: Math.round((100 * y) / Math.max(1, end)), y, empty, ground });
+          if (y >= end) break;
         }
-        from = i;
+        // Art may pass behind a line for a moment while scrolling, as long as the line is clear at another stop.
+        const covered = [...seen].filter(([, [bad, all]]) => bad >= Math.min(2, all)).map(([words]) => words);
+        const small = covered.filter((words) => words[0] !== '*');
+        const large = covered.filter((words) => words[0] === '*').map((words) => words.slice(1));
+        if (small.length) report('text-over-art', `${width}px: too little contrast with what is painted behind it: ${small.slice(0, 4).join(' | ')}`);
+        if (large.length) reviews.push({ id: 'text-over-art', detail: `${width}px: an object crosses these large words. Check they still read: ${large.slice(0, 4).join(' | ')}` });
+        if (!pictured) reviews.push({ id: 'no-picture', detail: `${width}px: type and boxes only. Show the product, the place or the people.` });
+        if (landing) {
+          const bare = stops.filter((s) => s.empty > 1 / 3);
+          if (bare.length) reviews.push({ id: 'empty-area', detail: `${width}px: one blank area fills ${Math.round(100 * Math.max(...bare.map((s) => s.empty)))}% of the window at ${bare.map((s) => s.at + '%').slice(0, 6).join(', ')} of the page. Use the space or shorten the section.` });
+          let from = 0;
+          for (let i = 1; i <= stops.length; i++) {
+            if (i < stops.length && stops[i].ground === stops[from].ground) continue;
+            const screens = (stops[i - 1].y - stops[from].y) / height + 1;
+            if (stops[from].ground && screens >= 4 && screens * height > (end + height) * 0.5) {
+              reviews.push({ id: 'one-ground', detail: `${width}px: the same ground for ${screens.toFixed(1)} screens in a row, from ${stops[from].at}% to ${stops[i - 1].at}%. Give a chapter its own ground.` });
+            }
+            from = i;
+          }
+        }
+      } finally {
+        await page.context().close().catch(() => {});
       }
-    }
-    await page.context().close();
-  }));
+    }));
+  } finally {
+    await blank.context().close().catch(() => {});
+  }
 }
 
 async function checkReducedMotion() {
   const page = await open({ reducedMotion: 'reduce' });
-  await walk(page);
-  await page.waitForTimeout(IDLE_MS);
-  const rate = await framesPerSecond(page);
-  const loops = await endlessAnimations(page);
-  if (rate > 5 || loops.length) report('moves-with-reduced-motion', `still ${rate} frames per second while idle ${loops.join(', ')}`.trim());
-  await page.context().close();
+  try {
+    await walk(page);
+    await page.waitForTimeout(IDLE_MS);
+    const rate = await framesPerSecond(page);
+    const loops = await endlessAnimations(page);
+    if (rate > 5 || loops.length) report('moves-with-reduced-motion', `still ${rate} frames per second while idle ${loops.join(', ')}`.trim());
+  } finally {
+    await page.context().close().catch(() => {});
+  }
 }
 
 async function checkOwnMotion() {
   const page = await open();
-  for (const part of [0, 0.33, 0.66]) {
-    await scrollTo(page, part);
-    await page.waitForTimeout(IDLE_MS);
-    const moving = (await framesPerSecond(page, 500)) > 20 || (await endlessAnimations(page)).length > 0;
-    const canStop = await page.evaluate(() =>
-      [...document.querySelectorAll('button,[role=button],[role=switch],input[type=checkbox]')].some(
-        (el) => el.matches('[data-motion-toggle]') || /\b(pause|stop|jeda|hentikan)\b/i.test(`${el.getAttribute('aria-label') ?? ''} ${el.textContent} ${el.title}`),
-      ),
-    );
-    if (moving && !canStop) {
-      report('no-pause-control', `something moves by itself for over 5 s at ${Math.round(part * 100)}% of the page. Stop it, or mark its button data-motion-toggle`);
-      break;
+  try {
+    const scrollable = await page.evaluate(() => document.documentElement.scrollHeight > innerHeight + 2);
+    for (const part of scrollable ? [0, 0.33, 0.66] : [0]) {
+      await scrollTo(page, part);
+      await page.waitForTimeout(IDLE_MS);
+      const moving = (await framesPerSecond(page, 500)) > 20 || (await endlessAnimations(page)).length > 0;
+      const canStop = await page.evaluate(() =>
+        [...document.querySelectorAll('button,[role=button],[role=switch],input[type=checkbox]')].some(
+          (el) => el.matches('[data-motion-toggle]') || /\b(pause|stop|jeda|hentikan)\b/i.test(`${el.getAttribute('aria-label') ?? ''} ${el.textContent} ${el.title}`),
+        ),
+      );
+      if (moving && !canStop) {
+        report('no-pause-control', `something moves by itself for over 5 s at ${Math.round(part * 100)}% of the page. Stop it, or mark its button data-motion-toggle`);
+        break;
+      }
     }
+  } finally {
+    await page.context().close().catch(() => {});
   }
-  await page.context().close();
 }
 
 async function checkResize() {
   const page = await open();
-  await page.waitForTimeout(3000);
-  const before = await framesPerSecond(page);
-  for (const width of [1300, 1200, 1100, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.waitForTimeout(150);
+  try {
+    await page.waitForTimeout(3000);
+    const before = await framesPerSecond(page);
+    for (const width of [1300, 1200, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(1200);
+    const after = await framesPerSecond(page);
+    if (after > before * 1.4 + 8) report('resize-adds-loops', `${before} frames per second before, ${after} after four resizes. Cancel the pending frame first`);
+  } finally {
+    await page.context().close().catch(() => {});
   }
-  await page.waitForTimeout(1200);
-  const after = await framesPerSecond(page);
-  if (after > before * 1.4 + 8) report('resize-adds-loops', `${before} frames per second before, ${after} after four resizes. Cancel the pending frame first`);
-  await page.context().close();
 }
 
-await Promise.all([auditThemes(), checkWidths(), checkReading(), checkScrollResponse(), checkPress(), checkReducedMotion(), checkOwnMotion()]);
-await checkResize(); // alone, because it compares frame rates
-await browser.close();
+try {
+  await Promise.all([auditThemes(), checkWidths(), checkReading(), checkScrollResponse(), checkPress(), checkReducedMotion(), checkOwnMotion()]);
+  await checkResize(); // alone, because it compares frame rates
+} finally {
+  await browser.close().catch(() => {});
+}
 for (const message of loadErrors) report('page-error', message.slice(0, 200));
 
 const verdict = problems.length ? 'FAIL' : reviews.length ? 'UNVERIFIED' : 'PASS';

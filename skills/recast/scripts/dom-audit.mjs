@@ -78,29 +78,53 @@ export async function runDomAuditInBrowser() {
   }
 
   // A ground can be a positioned sibling instead of an ancestor. Returns the topmost one lying fully under el.
-  function siblingGround(el, branch) {
-    const inside = el.getBoundingClientRect();
-    const zOf = (cs) => parseInt(cs.zIndex, 10) || 0;
-    const own = getComputedStyle(branch);
-    const raised = own.position && own.position !== 'static';
-    let best = null;
-    let before = true;
-    for (const layer of branch.parentElement?.children || []) {
-      if (layer === branch) {
-        before = false;
-        continue;
-      }
+  const siblingLayers = new WeakMap();
+  function getPositionedSiblings(parent) {
+    let list = siblingLayers.get(parent);
+    if (list) return list;
+    list = [];
+    const children = parent.children || [];
+    for (let idx = 0; idx < children.length; idx++) {
+      const layer = children[idx];
       const cs = getComputedStyle(layer);
       if (!/^(?:absolute|fixed)$/.test(cs.position) || cs.visibility === 'hidden' || cs.display === 'none') continue;
-      const z = zOf(cs);
-      const under = raised ? z < zOf(own) || (z === zOf(own) && before) : z < 0;
       const fill = parseRgba(cs.backgroundColor);
       const image = (cs.backgroundImage && cs.backgroundImage !== 'none') || /^(?:canvas|video|img)$/i.test(layer.tagName);
-      if (!under || (!image && !(fill && fill.a >= 0.99)) || effectiveOpacity(layer) < 0.99) continue;
-      const r = layer.getBoundingClientRect();
-      const follows = cs.position === 'fixed' && r.height >= innerHeight * 0.9; // behind the words wherever they scroll
+      if ((!image && !(fill && fill.a >= 0.99)) || effectiveOpacity(layer) < 0.99) continue;
+      list.push({
+        layer,
+        idx,
+        position: cs.position,
+        z: parseInt(cs.zIndex, 10) || 0,
+        fill,
+        image: Boolean(image),
+        rect: layer.getBoundingClientRect(),
+      });
+    }
+    siblingLayers.set(parent, list);
+    return list;
+  }
+
+  function siblingGround(el, branch) {
+    const parent = branch.parentElement;
+    if (!parent) return null;
+    const layers = getPositionedSiblings(parent);
+    if (!layers.length) return null;
+    const inside = el.getBoundingClientRect();
+    const own = getComputedStyle(branch);
+    const raised = own.position && own.position !== 'static';
+    const ownZ = parseInt(own.zIndex, 10) || 0;
+    const branchIdx = Array.prototype.indexOf.call(parent.children || [], branch);
+    let best = null;
+    for (const item of layers) {
+      if (item.layer === branch) continue;
+      const before = item.idx < branchIdx;
+      const under = raised ? item.z < ownZ || (item.z === ownZ && before) : item.z < 0;
+      if (!under) continue;
+      const r = item.rect;
+      const follows = item.position === 'fixed' && r.height >= vh * 0.9; // behind the words wherever they scroll
       if (r.left > inside.left + 1 || r.right < inside.right - 1 || (!follows && (r.top > inside.top + 1 || r.bottom < inside.bottom - 1))) continue;
-      if (!best || z >= best.z) best = { z, color: image ? null : fill, hasBgImage: Boolean(image) };
+      if (!best || item.z >= best.z) best = { z: item.z, color: item.image ? null : item.fill, hasBgImage: item.image };
     }
     return best;
   }
@@ -630,14 +654,21 @@ export async function runDomAuditInBrowser() {
   let shell = shellMain;
   while (shell && shell.parentElement && shell.parentElement !== document.body) shell = shell.parentElement;
   const colorVars = new Set();
+  const seenSheets = new WeakSet();
   const collect = (rules) => {
     for (const rule of rules) {
       for (const name of rule.style || []) if (name.startsWith('--')) colorVars.add(name);
       if (rule.cssRules) collect(rule.cssRules);
+      if (rule.styleSheet && !seenSheets.has(rule.styleSheet)) {
+        seenSheets.add(rule.styleSheet);
+        try { if (rule.styleSheet.cssRules) collect(rule.styleSheet.cssRules); } catch { /* cross-origin import */ }
+      }
     }
   };
   if (shell) {
     for (const sheet of document.styleSheets || []) {
+      if (seenSheets.has(sheet)) continue;
+      seenSheets.add(sheet);
       // Cross-origin sheets refuse access.
       try { collect(sheet.cssRules); } catch { /* unreadable */ }
     }
@@ -653,7 +684,7 @@ export async function runDomAuditInBrowser() {
     });
   };
   if (colorVars.size) {
-    const popups = [...document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]')]
+    const popups = [...document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], dialog[open]')]
       .filter((el) => el.getClientRects().length && !shell.contains(el));
     const leaked = new Set(popups.flatMap(themeGap));
     if (leaked.size) {
@@ -979,13 +1010,14 @@ async function runSelfTest() {
     tag = 'BUTTON', text = '', rect = { left: 0, top: 100, right: 80, bottom: 132, width: 80, height: 32 },
     style = { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(15, 23, 42)', opacity: '1', overflow: 'visible', fontSize: '14px', fontWeight: '400', fontFamily: 'Manrope, sans-serif' },
     afterStyle = { width: '0px', height: '0px' }, attrs = {}, parent = null,
-    scrollWidth = 80, clientWidth = 80, children = {},
+    scrollWidth = 80, clientWidth = 80, children = {}, domChildren = [],
   } = {}) {
     return {
       nodeType: 1,
       tagName: tag,
       innerText: text,
       parentElement: parent,
+      children: domChildren,
       scrollWidth,
       clientWidth,
       _style: style,
@@ -1009,6 +1041,16 @@ async function runSelfTest() {
     tag: 'P', text: 'Executed trades and PnL', parent: darkHero,
     style: { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(96, 108, 128)', opacity: '1', overflow: 'visible', fontSize: '13px', fontWeight: '400', fontFamily: 'Urbanist, sans-serif' },
   });
+  const fixedWrap = makeEl({ tag: 'DIV', style: { backgroundColor: 'rgba(0, 0, 0, 0)', opacity: '1' } });
+  const fixedBackdrop = makeEl({
+    tag: 'DIV', parent: fixedWrap, rect: { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 },
+    style: { position: 'fixed', zIndex: '-1', backgroundColor: 'rgb(15, 23, 42)', opacity: '1', visibility: 'visible', display: 'block' },
+  });
+  const fixedCaption = makeEl({
+    tag: 'P', text: 'Over fixed dark backdrop', parent: fixedWrap, rect: { left: 20, top: 2000, right: 220, bottom: 2024, width: 200, height: 24 },
+    style: { position: 'static', backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(248, 250, 252)', opacity: '1', overflow: 'visible', fontSize: '16px', fontWeight: '400', fontFamily: 'Manrope, sans-serif' },
+  });
+  fixedWrap.children = [fixedBackdrop, fixedCaption];
   const tinyLink = makeEl({
     tag: 'A', text: 'Logs', rect: { left: 1200, top: 10, right: 1237, bottom: 26, width: 37, height: 16 },
     style: { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(15, 23, 42)', opacity: '1', overflow: 'visible', fontSize: '14px', fontWeight: '400', fontFamily: 'Manrope, sans-serif' },
@@ -1072,7 +1114,7 @@ async function runSelfTest() {
         if (sel === 'table') return [miniTable];
         if (sel.includes('[role="switch"]')) return [tinyLink, tinySwitch, badContrastBtn];
         if (sel.includes('button:not(:disabled)')) return [tinyLink, badContrastBtn];
-        if (sel.startsWith('p, li,')) return [lowContrastSubtitle];
+        if (sel.startsWith('p, li,')) return [lowContrastSubtitle, fixedCaption];
         if (sel.startsWith('section, article')) return [stuckReveal];
         if (sel === 'svg') return [svgHero];
         if (sel === 'header button, header a, nav button, nav a') return [topBtn];

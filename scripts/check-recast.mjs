@@ -2,7 +2,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { runWorkflowTests } from './test-recast-flow.mjs';
 import { runRecastCoreTests } from './test-recast-core.mjs';
@@ -13,17 +14,29 @@ await runRecastCoreTests();
 
 // page-check: one page that breaks every check it adds, and one that moves but does it properly.
 const pageDir = mkdtempSync(join(tmpdir(), 'recast-page-check-'));
-const pageCheck = (name, html, ...flags) => new Promise((done) => {
-  const file = join(pageDir, name);
-  writeFileSync(file, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fixture</title>${html}</html>`);
+const spawnPageCheck = (target, ...flags) => new Promise((done, fail) => {
   let out = '';
-  const child = spawn(process.execPath, [dir + '/page-check.mjs', file, '--json', ...flags]);
+  let err = '';
+  const child = spawn(process.execPath, [dir + '/page-check.mjs', target, '--json', ...flags]);
   child.stdout.on('data', (chunk) => (out += chunk));
+  child.stderr.on('data', (chunk) => (err += chunk));
   child.on('close', (code) => {
-    const result = JSON.parse(out);
-    done({ ...result, code, ids: new Set(result.problems.map((p) => p.id)) });
+    if (code === 2) return done({ code, stdout: out, stderr: err, ids: new Set(), problems: [], reviews: [] });
+    let result;
+    try {
+      result = JSON.parse(out);
+    } catch (parseErr) {
+      return fail(new Error(`page-check.mjs failed to emit JSON (exit ${code}): ${err || out} (${parseErr.message})`));
+    }
+    done({ ...result, code, stderr: err, ids: new Set(result.problems.map((p) => p.id)) });
   });
 });
+const pageCheck = (name, html, ...flags) => {
+  const file = join(pageDir, name);
+  writeFileSync(file, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fixture</title>${html}</html>`);
+  return spawnPageCheck(file, ...flags);
+};
+try {
 const spin = '@keyframes spin { to { rotate: 1turn } } i { display: block; width: 40px; height: 40px; background: #06c }';
 const [broken, sound, fixedLight] = await Promise.all([
   pageCheck('broken.html', `<style>${spin} i { animation: spin 2s linear infinite } h1 { width: 100px; font-size: 60px }</style>
@@ -71,7 +84,35 @@ assert(reviewed(stillPage, 'still-page') && reviewed(fadingPage, 'still-page'), 
 assert(!reviewed(livingPage, 'still-page'), 'a scene driven by scroll must count');
 assert(reviewed(stillPage, 'dead-press') && !reviewed(livingPage, 'dead-press'), 'press feedback judged wrongly');
 assert(!reviewed(clear, 'one-ground') && !reviewed(clear, 'empty-area'), 'pacing is judged on landing pages only');
-rmSync(pageDir, { recursive: true });
+
+// Regression tests: hidden .sr-only/overflow-clipped text must not fail text-over-art, >=72px scenery warns not fails,
+// checkPress must never fire onclick on a fixed top-left button, file:// URLs work, and directories exit 2.
+const [hiddenText, sceneryText, safeCorner, fileUrlCheck, dirBlocked] = await Promise.all([
+  pageCheck('hidden-text.html', `<style>
+    body { margin: 0; background: #fff; color: #111; font: 18px sans-serif; padding: 240px 24px }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; color: #fff }
+    .vh { position: absolute; clip-path: inset(50%); color: #fff }
+    .masked { clip-path: inset(0 100% 0 0); color: #fff }
+    .collapsed { max-height: 0; overflow: hidden; color: #fff }
+  </style><main><h1>Visible copy</h1><span class="sr-only">Screen reader only white label</span><span class="vh">Clipped inset 50 white label</span><p class="masked">Masked reveal off-state white text</p><div class="collapsed"><p>Collapsed white accordion body</p></div></main>`),
+  pageCheck('scenery.html', `<style>* { margin: 0 } body { background: #123; color: #fff; font: 20px sans-serif }
+    section { position: relative; height: 900px; padding: 200px 24px } h1 { position: relative; font-size: 84px; max-width: 380px }
+    canvas { position: absolute; left: 0; top: 150px }</style><main><section><canvas width="380" height="300"></canvas><h1>Big</h1></section></main>
+    <script>const c = document.querySelector('canvas').getContext('2d'); c.fillStyle = '#ffe9b0'; c.fillRect(0, 0, 380, 300);</script>`),
+  pageCheck('corner-btn.html', `<style>* { margin: 0 } body { background: #fff; color: #111; font: 18px sans-serif; padding: 120px 24px }
+    #top-left { position: fixed; left: 0; top: 0; width: 180px; height: 64px; background: #111; color: #fff; border: 0 }
+    #top-left:active { transform: scale(.96) } button { min-height: 48px; padding: 0 18px; background: #111; color: #fff; border: 0 } button:active { transform: scale(.96) }</style>
+    <button id="top-left" onclick="console.error('TOP_LEFT_CLICKED')">Menu</button><main><h1>Safe corner</h1><button>One</button><button>Two</button></main>`, '--landing'),
+  spawnPageCheck(pathToFileURL(join(pageDir, 'sound.html')).href),
+  spawnPageCheck(pageDir),
+]);
+assert(!hiddenText.ids.has('text-over-art'), 'hidden .sr-only or collapsed overflow text false-positived text-over-art');
+assert(!sceneryText.ids.has('text-over-art') && reviewed(sceneryText, 'text-over-art'), '>=72px scenery text over art must be a review, not a hard failure');
+assert(!safeCorner.ids.has('page-error'), 'checkPress must not click a fixed top-left button');
+assert.equal(fileUrlCheck.code, 0, 'page-check must accept file:// URLs');
+assert.equal(fileUrlCheck.verdict, 'PASS');
+assert.equal(dirBlocked.code, 2, 'page-check must reject directory paths with exit 2');
+
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
   assert(broken.ids.has(id), `page-check missed ${id}`);
 }
@@ -87,7 +128,10 @@ assert.equal(fixedLight.pass, false);
 assert.deepEqual(fixedLight.problems, []);
 assert.equal(fixedLight.reviews.filter(r => r.id === 'theme-unverified' && /OS dark.*light/.test(r.detail)).length, 2);
 assert(fixedLight.reviews.some(r => /native.*target OS/i.test(r.detail)));
-console.log('page-check (widths, text, art behind text, pacing, scroll and press feedback, touch, motion, resize, errors) passed');
+console.log('page-check (widths, text, art behind text, hidden text, corner press, file URLs, pacing, scroll and press feedback, touch, motion, resize, errors) passed');
+} finally {
+  rmSync(pageDir, { recursive: true, force: true });
+}
 
 const probe = run(dir + '/dom-audit.mjs', '--print');
 const browser = await chromium.launch();
@@ -112,6 +156,14 @@ try {
     assert.deepEqual(await theme({ open: false }), ['', 1], 'a closed menu needs a look, not a failure');
     assert.deepEqual(await theme({ on: 'root' }), ['', 0]);
     assert.deepEqual(await theme({ inside: true }), ['', 1], 'a menu inside the shell inherits the theme');
+    // Native <dialog open> outside the app shell and @import-ed theme tokens must also be caught.
+    await page.setContent(`<style>
+      @import url("data:text/css,:root{--imp-pop:%230f1b33;--imp-ink:%23e6ecff}.brand{--imp-pop:%23191815;--imp-ink:%23f4f2ec}");
+      body{margin:0;background:#0c0c0a}
+    </style><div id="shell" class="brand" style="color:var(--imp-ink)"><main><h1>Projects</h1></main></div>
+    <dialog open style="background:var(--imp-pop);color:var(--imp-ink);padding:16px">Settings</dialog>`);
+    const importedLeak = (await page.evaluate(probe)).issues.find(i => i.id === 'portal-theme-mismatch')?.detail ?? '';
+    assert.match(importedLeak, /--imp-pop/, 'portal-theme-mismatch must inspect @import stylesheets and native <dialog open>');
     await page.close();
     console.log('portal theme scope passed');
   }
@@ -558,6 +610,123 @@ try {
 
     console.log('active control contrast separation (washed toggle vs crisp toggle/underline/sliding indicator) passed');
     await page.close();
+  }
+
+  // 7. Lapis example regressions: zero-error no-WebGL fallback, idempotent webglcontextlost cleanup, placed-order sync, and Rumput Laut CTA contrast
+  {
+    const lapisUrl = pathToFileURL(resolve('skills/recast/examples/lapis.html')).href;
+    // (a) No-WebGL fallback emits 0 console/page errors and renders one .flat fallback
+    const noGlCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const p = await noGlCtx.newPage();
+      const errs = [];
+      p.on('pageerror', (e) => errs.push(e.message));
+      p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+      await p.addInitScript(() => {
+        const orig = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+          if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
+          return orig.call(this, type, ...rest);
+        };
+      });
+      await p.goto(lapisUrl, { waitUntil: 'load' });
+      await p.waitForTimeout(250);
+      assert.deepEqual(errs, [], `lapis.html without WebGL emitted console/page errors: ${errs.join('; ')}`);
+      const fallback = await p.evaluate(() => ({
+        noScene: document.documentElement.classList.contains('no-scene'),
+        flatCount: document.querySelectorAll('.flat').length,
+        motionHidden: document.getElementById('motion').hidden,
+      }));
+      assert.deepEqual(fallback, { noScene: true, flatCount: 1, motionHidden: true });
+    } finally {
+      await noGlCtx.close();
+    }
+
+    // (b) webglcontextlost cleans up rAF loop, is idempotent, and placed-order reload + Rumput Laut CTA contrast stay sound
+    const glCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const p = await glCtx.newPage();
+      await p.addInitScript(() => {
+        const orig = window.requestAnimationFrame.bind(window);
+        window.__rafCalls = 0;
+        window.requestAnimationFrame = (fn) => {
+          window.__rafCalls++;
+          return orig(fn);
+        };
+      });
+      // Pre-seed mismatched localStorage (placed = garam, draft = balado) to verify reload sync
+      await p.goto(lapisUrl, { waitUntil: 'load' });
+      await p.evaluate(() => {
+        localStorage.setItem('lapis-v1', JSON.stringify({
+          recipe: ['balado', 'balado', 'balado', 'balado', 'balado', 'balado', 'balado'],
+          qty: 2,
+          form: { name: 'Budi', phone: '081234567890', address: 'Jl. Mawar No. 10, Bandung' },
+          placed: { recipe: ['garam', 'garam', 'jagung', 'jagung', 'laut', 'balado', 'balado'], qty: 2 },
+          playing: true,
+        }));
+      });
+      await p.reload({ waitUntil: 'load' });
+      await p.waitForTimeout(200);
+      const synced = await p.evaluate(() => ({
+        ground: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(),
+        firstLayer: document.querySelector('.layer b')?.textContent,
+        placedVisible: !document.getElementById('placed').hidden,
+      }));
+      assert.deepEqual(synced, { ground: '#b5d6f2', firstLayer: 'Garam Laut', placedVisible: true }, 'reloaded placed order must sync #susun and --ground');
+
+      // Clicking "Ganti-ganti terus" (Rumput Laut first bite) must reopen order cleanly and keep hero CTA contrast >= 3:1
+      await p.getByRole('button', { name: /Ganti-ganti terus/ }).click();
+      await p.waitForFunction(() => getComputedStyle(document.querySelector('.hero .ground')).backgroundColor === 'rgb(20, 80, 60)');
+      const lautState = await p.evaluate(() => {
+        const parse = (rgb) => rgb.match(/\d+/g).map(Number);
+        const lum = ([r, g, b]) => {
+          const ch = [r, g, b].map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        };
+        const btn = document.querySelector('.hero .btn');
+        const groundEl = document.querySelector('.hero .ground');
+        const l1 = lum(parse(getComputedStyle(btn).backgroundColor));
+        const l2 = lum(parse(getComputedStyle(groundEl).backgroundColor));
+        return {
+          formVisible: !document.getElementById('form').hidden,
+          placedHidden: document.getElementById('placed').hidden,
+          ground: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(),
+          ctaBgContrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
+        };
+      });
+      assert.equal(lautState.formVisible, true);
+      assert.equal(lautState.placedHidden, true);
+      assert.equal(lautState.ground, '#14503c');
+      assert(lautState.ctaBgContrast >= 3.0, `Rumput Laut hero CTA button contrast too low: ${lautState.ctaBgContrast.toFixed(2)}:1`);
+
+      // Verify WebGL initialized, then dispatch webglcontextlost twice: must stop rAF loop & listeners and never duplicate .flat
+      assert.equal(await p.evaluate(() => document.documentElement.classList.contains('no-scene')), false, 'expected active WebGL scene before context loss');
+      await p.evaluate(() => {
+        const c = document.getElementById('scene');
+        c.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+        c.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+      });
+      await p.waitForTimeout(80);
+      const beforeRaf = await p.evaluate(() => window.__rafCalls);
+      // Exercise scroll and visibilitychange events that an un-removed listener would react to by scheduling rAF
+      await p.evaluate(() => {
+        window.scrollTo(0, 0);
+        window.dispatchEvent(new Event('scroll'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await p.waitForTimeout(250);
+      const afterLost = await p.evaluate(() => ({
+        leakedRaf: window.__rafCalls - 0,
+        flatCount: document.querySelectorAll('.flat').length,
+        motionHidden: document.getElementById('motion').hidden,
+      }));
+      assert.equal(afterLost.leakedRaf - beforeRaf, 0, `webglcontextlost leaked ${afterLost.leakedRaf - beforeRaf} rAF frames`);
+      assert.equal(afterLost.flatCount, 1, 'repeated webglcontextlost must not duplicate .flat');
+      assert.equal(afterLost.motionHidden, true);
+    } finally {
+      await glCtx.close();
+    }
+    console.log('lapis example (no-WebGL fallback, webglcontextlost cleanup, placed-order sync, Rumput Laut CTA contrast) passed');
   }
 } finally {
   await browser.close();

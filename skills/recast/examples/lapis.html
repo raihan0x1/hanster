@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  Recast example: Persuade, a product you configure. Original work, MIT (fonts: SIL OFL, see fonts/. lapis/scene.min.js bundles Three.js, MIT).
+  Recast example: Persuade, a product you configure. Original work, MIT (fonts: SIL OFL, see fonts/. Icons: Phosphor Icons, MIT; lapis/scene.min.js bundles Three.js, MIT, see lapis/).
   A fictional brand of stacked crisps, written in Indonesian. Study the decisions, then design from your own product.
   Do not reuse this layout, palette, or domain.
 
@@ -104,7 +104,7 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 .lead { font-size: clamp(1.1rem, 1rem + .45vw, 1.4rem); line-height: 1.45; max-width: 34ch; margin-top: 28px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 32px; }
 .actions p { font-size: 15px; line-height: 1.4; }
-.hero .btn { background: #1c1712; color: var(--cream); }
+.hero .btn { background: var(--on-ground); color: var(--ground); }
 .hero :focus-visible { outline-color: var(--on-ground); }
 
 /* Stack */
@@ -437,7 +437,10 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; font-wei
       if (okRecipe(s.recipe)) fresh.recipe = s.recipe;
       if (okQty(s.qty)) fresh.qty = s.qty;
       for (const k of Object.keys(fresh.form)) if (typeof s.form?.[k] === 'string') fresh.form[k] = s.form[k];
-      if (s.placed && okRecipe(s.placed.recipe) && okQty(s.placed.qty)) fresh.placed = { recipe: s.placed.recipe, qty: s.placed.qty };
+      if (s.placed && okRecipe(s.placed.recipe) && okQty(s.placed.qty)) {
+        fresh.placed = { recipe: s.placed.recipe, qty: s.placed.qty };
+        fresh.recipe = s.placed.recipe.slice();
+      }
       if (s.playing === false) fresh.playing = false;
     } catch { /* first visit or damaged data: keep the defaults */ }
     return fresh;
@@ -514,20 +517,34 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; font-wei
     setRecipe(next);
   }
   function setRecipe(next, remember = true) {
+    if (step === 'sending') return;
     if (next.join() === state.recipe.join()) return;
+    const wasPlaced = Boolean(state.placed);
+    if (wasPlaced) {
+      state.placed = null;
+      step = 'idle';
+    }
     if (remember) history = [...history.slice(-19), state.recipe];
     state.recipe = next;
     save();
     scene?.setRecipe(next);
     paintRows();
+    if (wasPlaced) paintOrder();
   }
   $('undo').onclick = () => {
+    if (step === 'sending') return;
     const back = history.pop();
     if (!back) return;
+    const wasPlaced = Boolean(state.placed);
+    if (wasPlaced) {
+      state.placed = null;
+      step = 'idle';
+    }
     state.recipe = back;
     save();
     scene?.setRecipe(back);
     paintRows();
+    if (wasPlaced) paintOrder();
     if (!history.length) document.querySelector('input[name=flavor]:checked').focus();
   };
 
@@ -645,6 +662,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; font-wei
       state.recipe = order.recipe.slice();
       step = 'placed';
       save();
+      scene?.setRecipe(state.recipe, { animate: false });
       paintRows();
       paintOrder();
       // PATTERN visible confirmation: the form collapsed, so the new title may be above the window.
@@ -705,18 +723,22 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; font-wei
 
   // ---------- Scene ----------
   const canvas = $('scene');
-  const noScene = () => {
+  const noScene = (event) => {
+    event?.preventDefault?.();
+    scene?.destroy();
     scene = null;
     root.classList.add('no-scene');
-    flat = Object.assign(document.createElement('div'), { className: 'flat', ariaHidden: 'true' });
-    document.querySelector('.tube-side').append(flat);
+    if (!flat) {
+      flat = Object.assign(document.createElement('div'), { className: 'flat', ariaHidden: 'true' });
+      document.querySelector('.tube-side').append(flat);
+    }
     paintRows();
     paintMotion();
   };
   try {
     const anchors = {};
     for (const node of document.querySelectorAll('[data-anchor]')) anchors[node.dataset.anchor] = node;
-    scene = window.createLapisScene({ canvas, flavors: FLAVORS, recipe: state.recipe, anchors, still: () => reduced.matches });
+    scene = window.createLapisScene({ canvas, flavors: FLAVORS, recipe: (state.placed ?? state).recipe, anchors, still: () => reduced.matches });
     canvas.addEventListener('webglcontextlost', noScene);
   } catch {
     noScene();

@@ -173,18 +173,16 @@ flowchart TB
 
 #### `recast`
 
-Recast mengaudit tampilan di browser dan memakai kembali referensi serta keputusan dari sesi yang sama. Kamu bisa meminta audit saja, perbaikan aksesibilitas, desain ulang, atau prototipe.
+**Buat apa:** Mengaudit dan merancang tampilan UI/UX di browser nyata lewat 4 kelompok permukaan (`Persuade`/`Experience` dengan 6 style landing page, `Operate` untuk aplikasi/dashboard, `Read` untuk docs/katalog, dan `Asset` untuk grafis merek). Bila arah masih terbuka, agen bertanya singkat dulu soal permukaan/style sebelum menulis kode, lalu memakai kembali referensi dan umpan balik dari sesi yang sama.
 
-- **Polish only** memperbaiki bagian yang kamu tunjuk sambil mempertahankan tata letak dan identitas visual.
-- **Direct Code** menjadi pilihan utama kalau frontend sudah ada atau desain sudah disetujui. Untuk desain ulang, agen mengerjakan satu layar asli di branch baru. Kamu bisa mencobanya langsung sebelum perubahan diterapkan ke halaman lain.
-- **Design First** membuat HTML interaktif untuk proyek baru yang belum punya desain atau atas permintaanmu. Revisi biasanya disimpan di `.recast/mockups/`. Kalau kamu minta satu file, agen memperbarui `.recast/index.html` yang sama.
+**Kapan dipakai:** Pakai untuk audit tampilan saja, perbaikan aksesibilitas/kontras, poles kontrol yang bermasalah (**Polish only**), desain ulang lewat satu layar asli di branch baru (**Direct Code** — default untuk frontend yang sudah ada), landing page baru dari nol, atau prototipe HTML interaktif offline di `.recast/mockups/` / `.recast/index.html` (**Design First**). Untuk arsitektur backend/kode non-UI, pakai `blueprint`.
 
-Recast mengecek tampilan dengan data contoh dan saat kosong jika relevan. Pengujian mencakup tema yang tampil, pilihan lewat keyboard, dan fokus dialog. Hasilnya `PASS`, `FAIL`, `BLOCKED`, atau `UNVERIFIED`.
+**Hasil akhirnya:** Temuan audit berbasis bukti nyata, pratinjau langsung (data contoh maupun kondisi kosong), pemeriksaan tema, navigasi keyboard, fokus dialog, gerak/scroll, dan laporan QA dengan status `PASS`, `FAIL`, `BLOCKED`, atau `UNVERIFIED`.
 
 > **Contoh prompt:** `Pakai recast untuk audit halaman Pesanan di mode gelap, tes tombol Escape dan Enter pada menu jumlah baris, laporkan temuan saja.`
 > **Yang terjadi selanjutnya:** Agen menjalankan pengecekan DOM dan keyboard langsung, merangkum bug beserta bukti dan cara tesnya, lalu berhenti tanpa mengedit kode aplikasi.
 
-[Instruksi skill](../skills/recast/SKILL.md)
+[Instruksi skill](../skills/recast/SKILL.md) · [Landing pages](../skills/recast/references/persuade-pages.md) · [Motion & feel](../skills/recast/references/motion-and-feel.md) · [Photos](../skills/recast/references/photos.md) · [Brand assets](../skills/recast/references/brand-assets.md)
 
 ---
 

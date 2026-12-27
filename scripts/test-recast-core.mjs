@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluateQualityGate, scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
+import { defaultSnapshotPath, diffKept, scanDir, summarizeKept } from '../skills/recast/scripts/slop-scan.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SCRIPTS_DIR = join(ROOT, 'skills/recast/scripts');
@@ -206,6 +207,11 @@ export async function runRecastCoreTests() {
   for (const style of ['object', 'poster', 'editorial', 'studio', 'utility', 'product']) assert.match(persuade, new RegExp(`\\*\\*\`${style}\`\\*\\*`), `persuade-pages must define style ${style}`);
   assert.match(persuade, /ask \*\*one short question\*\* offering the six styles/i);
   for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i, /sticky footer/i, /Toggle back to the default state in one click/i, /horizontal stepper/i, /without strikethrough/i]) assert.match(guide('references/motion-and-feel.md'), need);
+  assert.doesNotMatch(guide('references/motion-and-feel.md'), /\|\s*Close\s*\|[^\n]*\bease-in\b(?!-out)/i, 'motion-and-feel.md must not tell agents to use bare ease-in on Close');
+  assert.doesNotMatch(guide('references/motion-and-feel.md'), /ease:\s*'power2\.out'[^\n]*scrollTrigger:\s*scrub/, 'motion-and-feel.md scrubbed ScrollTrigger snippet must use ease: none');
+  assert.match(guide('SKILL.md'), /stateful QA[^\n]*`Operate`, `Read`, and existing-UI/i, 'SKILL.md Phase 4 must match standalone landing-page/asset routing');
+  assert.match(noticeDoc, /Phosphor Icons paths are excluded/i);
+  assert.match(guide('examples/lapis.html'), /Phosphor Icons, MIT/);
   assert.match(persuade, /page-check\.mjs index\.html --landing/);
   // The landing brief won against a longer rulebook because it stays short and asks for an experience first.
   for (const demand of [/One living object/, /Scrolling works it/, /Hands can play with it/, /main task happens on it/, /choice changes it/, /at least two such rounds/, /without a click/, /has a face/]) assert.match(persuade, demand);
@@ -278,10 +284,17 @@ export async function runRecastCoreTests() {
     }
     assert.deepEqual(scanJs('st.setProperty(`--typo`, "red")')[0], ['--color', '--ink', '--on-user']);
 
+    // Importing slop-scan.mjs as an ESM module must not execute CLI main() or exit, and its exports must work directly.
+    assert.equal(typeof scanDir, 'function');
+    assert.equal(typeof diffKept, 'function');
+    assert.equal(typeof defaultSnapshotPath, 'function');
+    assert.equal(typeof summarizeKept, 'function');
+
     // --kept must end with what changed: agents read only the tail of a long report
     const keptUi = join(work, 'kept-ui');
     mkdirSync(keptUi, { recursive: true });
     const writeUi = (name, body) => writeFileSync(join(keptUi, name), body);
+    writeUi('tokens.css', ':root { --ink: #111; }\n');
     writeUi('Old.tsx', 'import { Sparkles } from "lucide-react";\nexport const Old = () => <Sparkles />;\n');
     writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\n');
     const keptSnap = join(work, 'kept.json');
@@ -294,14 +307,16 @@ export async function runRecastCoreTests() {
     const idle = await scanKept('--kept', keptSnap, '--json');
     assert.match(idle.tail, /no files changed/i);
     assert.doesNotMatch(idle.tail, /ai-cliche-icons/, 'leave findings in untouched files out of the summary');
-    writeUi('Card.tsx', 'import { Bot, Rocket } from "lucide-react";\nimport { House } from "@phosphor-icons/react";\nexport const Card = () => <p className="uppercase tracking-widest"><Bot /><Rocket /></p>;\n');
+    // Adding a single changed file with a 2nd icon lib + an undefined CSS var must surface both in kept_check.summary.
+    writeUi('Card.tsx', 'import { House } from "@phosphor-icons/react";\nexport const Card = () => <p className="uppercase tracking-widest"><House /></p>;\n');
+    writeUi('card.css', '.card { color: var(--typo-missing); }\n');
     writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\nexport const inbox = () => studio.get<Inbox>("/notifications", { params: {} });\nexport const drop = (id) => studio.delete(`/items/${id}`);\n');
     for (const args of [['--json'], []]) {
       const { code, tail } = await scanKept('--kept', keptSnap, ...args);
       assert.equal(code, 0);
-      assert.match(tail, /2 files changed/);
-      assert.match(tail, /Icons: ai-cliche-icons/);
-      assert.match(tail, /2 libraries in use: @phosphor-icons\/react, lucide-react/);
+      assert.match(tail, /3 files changed/);
+      assert.match(tail, /undefined-css-var 1 \(was 0\)/, 'undefined CSS vars in changed files must appear in --kept summary');
+      assert.match(tail, /2 libraries in use: @phosphor-icons\/react, lucide-react/, 'repo-wide mixed icon libraries must surface when changed file introduces a 2nd lib');
       assert.match(tail, /changed since/, 'the whole summary must fit in ten lines');
       assert.match(tail, /Card\.tsx/);
       assert.match(tail, /GET \/notifications/);
@@ -360,10 +375,12 @@ export async function runRecastCoreTests() {
       prototype: 'FAIL', wrongRoute: 'FAIL', wrongOrigin: 'FAIL', wrongItem: 'FAIL',
     });
     for (const badUrl of ['file:///tmp/.recast/index.html', 'https://app.example/.recast/index.html',
-      'https://app.example/%2Erecast/mockups/r01/index.html', '/workspace', 'data:text/html,preview', null]) {
+      'https://app.example/%2Erecast/mockups/r01/index.html', 'https://user:pass@app.example/workspace', '/workspace', 'data:text/html,preview', null]) {
       const invalid = { ...plan, flows: plan.flows.map(row => ({ ...row, url: badUrl })) };
       assert.equal(grade(results.map(row => ({ ...row, url: badUrl })), invalid), 'UNVERIFIED');
     }
+    const nonFileProtoPlan = { target: 'prototype', flows: [{ id: 'F0', url: 'https://app.example/mock.html', action: 'Open', expected: 'ok' }] };
+    assert.equal(evaluateQualityGate({ ...goodEvidence, flows: [{ id: 'F0', url: 'https://app.example/mock.html', observed: 'ok', pass: true }] }, nonFileProtoPlan).verdict, 'UNVERIFIED', 'prototype target must reject non-file: URLs');
     for (const invalid of [null, {}, { ...plan, target: 'unknown' }, { ...plan, flows: [null] },
       { ...plan, flows: [] }, { ...plan, flows: plan.flows.map(row => ({ ...row, action: ' ' })) },
       { ...plan, flows: plan.flows.map((row, i) => ({ ...row, ...results[i] })) }]) {
@@ -391,7 +408,25 @@ export async function runRecastCoreTests() {
     const later = new Date(Date.now() + 60_000);
     utimesSync(join(keptUi, 'Card.tsx'), later, later);
     assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'an edit after QA needs another run');
+    // Reset future mtime to now, refresh QA receipt, then verify deleting a file AND reverting a file (even with old mtime) both mark QA stale.
+    const now = new Date();
+    utimesSync(join(keptUi, 'Card.tsx'), now, now);
+    assert.equal((await spawnNode(receipt)).code, 0);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS, current/);
+    rmSync(join(keptUi, 'card.css'));
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'deleting a file after QA must mark QA stale');
+    assert.equal((await spawnNode(receipt)).code, 0);
+    writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\n');
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(join(keptUi, 'client.ts'), past, past);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'reverting a file after QA must mark QA stale even with older mtime');
+    // A new --before snapshot at the same path must not inherit an old .qa.json receipt.
+    rmSync(keptSnap);
+    assert.equal((await spawnNode([join(SCRIPTS_DIR, 'slop-scan.mjs'), keptUi, '--before', keptSnap, '--json'])).code, 0);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: not run\./, 'new snapshot must invalidate stale .qa.json');
+    // Snapshot path validation must reject missing files AND directories.
     assert.equal((await spawnNode([...receipt.slice(0, -1), join(work, 'missing.json')])).code, 2, 'reject a receipt for an unknown snapshot');
+    assert.equal((await spawnNode([...receipt.slice(0, -1), keptUi])).code, 2, 'reject a directory passed to --snapshot');
 
     const failProc = await spawnNode([...quality, '--plan', planPath, '--evidence', badEvidencePath]);
     assert.equal(failProc.code, 1);
@@ -425,6 +460,11 @@ export async function runRecastCoreTests() {
       assert.equal(withRefs(bad), 'UNVERIFIED', 'a reference counts only once it was observed and used');
     }
     assert.equal(evaluateQualityGate(goodEvidence, { ...plan, references: [] }).verdict, 'PASS', 'references stay optional');
+    for (const badRefType of ['', 'R1', 123, { id: 'R1' }, true]) {
+      const q = evaluateQualityGate(goodEvidence, { ...plan, references: badRefType });
+      assert.equal(q.verdict, 'UNVERIFIED', `non-array plan.references (${JSON.stringify(badRefType)}) must return UNVERIFIED without throwing`);
+      assert(q.failed_criteria.includes('references'));
+    }
     assert.equal(evaluateQualityGate({ ...goodEvidence, references: Array(4).fill(note) }, { ...plan, references: ['R1', 'R2', 'R3', 'R4'].map(id => ({ ...refPlan.references[0], id })) }).verdict, 'UNVERIFIED', 'at most three examples per screen');
     const select = { before: 'Recent', expected: 'Name', observed: 'Name' };
     const dialog = { tab_contained: true, escape_closed: true, focus_returned: true };

@@ -212,7 +212,9 @@ function drawLabel(c, recipe, flavors) {
 }
 
 export function createScene({ canvas: el, flavors, recipe, anchors, still }) {
-  const renderer = new WebGLRenderer({ canvas: el, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  const context = el.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'high-performance' });
+  if (!context) throw new Error('WebGL2 unavailable');
+  const renderer = new WebGLRenderer({ canvas: el, context, alpha: true, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true;
@@ -299,6 +301,7 @@ export function createScene({ canvas: el, flavors, recipe, anchors, still }) {
   let clock = 0;
   let last = 0;
   let frame = 0;
+  let destroyed = false;
   let current = recipe.slice();
 
   const box = (node) => {
@@ -362,6 +365,7 @@ export function createScene({ canvas: el, flavors, recipe, anchors, still }) {
 
   function draw(now) {
     frame = 0;
+    if (destroyed || !W || !H) return;
     const dt = Math.min(0.05, (now - last) / 1000 || 0);
     last = now;
     const hero = box(anchors.hero);
@@ -474,12 +478,14 @@ export function createScene({ canvas: el, flavors, recipe, anchors, still }) {
   }
 
   function request() {
-    if (!frame) frame = requestAnimationFrame(draw);
+    if (!destroyed && !frame) frame = requestAnimationFrame(draw);
   }
 
   function resize() {
+    if (destroyed) return;
     W = el.clientWidth;
     H = el.clientHeight;
+    if (!W || !H) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(W, H, false);
     const far = H * 2.4;
@@ -503,6 +509,7 @@ export function createScene({ canvas: el, flavors, recipe, anchors, still }) {
   }
 
   function relabel() {
+    if (destroyed) return;
     drawLabel(labelCanvas, current, flavors);
     label.needsUpdate = true;
     request();
@@ -510,13 +517,16 @@ export function createScene({ canvas: el, flavors, recipe, anchors, still }) {
 
   addEventListener('scroll', request, { passive: true });
   document.addEventListener('visibilitychange', request);
-  new ResizeObserver(resize).observe(el);
-  new ResizeObserver(request).observe(document.body);
+  const roCanvas = new ResizeObserver(resize);
+  const roBody = new ResizeObserver(request);
+  roCanvas.observe(el);
+  roBody.observe(document.body);
   resize();
   Promise.all([document.fonts.load('100px "Gasoek One"'), document.fonts.load('600 20px Onest')]).then(relabel, relabel);
 
   return {
     setRecipe(next, { animate = true } = {}) {
+      if (destroyed) return;
       const now = performance.now();
       next.forEach((id, layer) => {
         if (id === current[layer]) return;
@@ -545,6 +555,20 @@ export function createScene({ canvas: el, flavors, recipe, anchors, still }) {
       request();
     },
     refresh: request,
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      removeEventListener('scroll', request);
+      document.removeEventListener('visibilitychange', request);
+      roCanvas.disconnect();
+      roBody.disconnect();
+      pmrem.dispose();
+      renderer.dispose();
+    },
   };
 }
 

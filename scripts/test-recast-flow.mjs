@@ -66,6 +66,33 @@ export async function runWorkflowTests(browser, probe) {
     assert.equal(run('preview', join(dir, 'escape.html'), '--describe').status, 2);
     writeFileSync(join(dir, 'empty.html'), '');
     assert.equal(run('preview', join(dir, 'empty.html'), '--describe').status, 2);
+    // Reject node_modules HTML and invalid flags; --orca falls back safely to link-only in CI.
+    mkdirSync(join(root, 'node_modules/pkg'), { recursive: true });
+    writeFileSync(join(root, 'node_modules/pkg/index.html'), button);
+    assert.equal(describe(join(root, 'node_modules/pkg/index.html')).status, 2);
+    assert.equal(run('preview', file, '--unknown-flag').status, 2);
+    const orcaCi = run('preview', file, '--orca');
+    assert.equal(orcaCi.status, 0);
+    assert.equal(JSON.parse(orcaCi.stdout).status, 'link-only');
+    // Working directory reached through a symlink must still allow .recast/index.html and .recast/mockups/...
+    const linkParent = mkdtempSync(join(tmpdir(), 'recast-cwd-link-'));
+    try {
+      const cwdLink = join(linkParent, 'proj-link');
+      symlinkSync(root, cwdLink, process.platform === 'win32' ? 'junction' : 'dir');
+      rmSync(single);
+      writeFileSync(single, button);
+      const runFromLink = (...args) => spawnSync(process.execPath, [join(scripts, 'preview.mjs'), ...args], {
+        cwd: cwdLink, encoding: 'utf8', env: { ...process.env, CI: 'true' },
+      });
+      const linkedSingle = runFromLink('.recast/index.html', '--describe');
+      assert.equal(linkedSingle.status, 0, `symlink cwd rejected .recast/index.html: ${linkedSingle.stderr}`);
+      assert.equal(fileURLToPath(JSON.parse(linkedSingle.stdout).url), realpathSync(single));
+      const linkedMockup = runFromLink('.recast/mockups/review #1/r01/index.html', '--describe');
+      assert.equal(linkedMockup.status, 0, `symlink cwd rejected .recast/mockups: ${linkedMockup.stderr}`);
+      assert.equal(fileURLToPath(JSON.parse(linkedMockup.stdout).url), realpathSync(file));
+    } finally {
+      rmSync(linkParent, { recursive: true, force: true });
+    }
 
     const snapshot = join(root, 'wiring.json');
     const scan = (...args) => run('slop-scan', dir, ...args, '--json');

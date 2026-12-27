@@ -5,10 +5,11 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function previewUrl(file) {
-  const root = resolve('.recast', 'mockups');
-  const single = resolve('.recast', 'index.html');
+  const cwd = realpathSync('.');
+  const root = resolve(cwd, '.recast', 'mockups');
+  const single = resolve(cwd, '.recast', 'index.html');
   const path = realpathSync(file);
-  const inProject = relative(realpathSync('.'), path);
+  const inProject = relative(cwd, path);
   // Outside .recast, open only a real HTML file of this project, for when the user asked for a plain folder.
   const plain = !isAbsolute(inProject) && !/^(?:\.\.|\.recast|node_modules)(?:[\\/]|$)/.test(inProject) && !lstatSync(file).isSymbolicLink();
   const allowed = path === single

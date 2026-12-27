@@ -15,9 +15,11 @@
 //   - Quality checks evaluate caller-supplied evidence JSON; human reviewers must
 //     independently verify builds, DOM/a11y/responsive/performance checks, and flows.
 
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { scanDir } from './slop-scan.mjs';
 
 export const PRIVACY_DISCLAIMER =
   'Heuristic pattern pre-screen only (not a guarantee of privacy, PII removal, or IP/licensing clearance); mandatory human review required.';
@@ -193,7 +195,7 @@ export function evaluateQualityGate(evidence = {}, plan = {}) {
   if (!Array.isArray(planned) || planned.length) {
     const notes = Array.isArray(data.references) ? data.references : [];
     const ids = new Set(Array.isArray(planned) ? planned.map((row) => row?.id) : []);
-    check('references', ids.size === planned.length && planned.length <= 3
+    check('references', Array.isArray(planned) && ids.size === planned.length && planned.length <= 3
       && planned.every((row) => text(row?.id) && text(row.source) && text(row.job)
         && notes.some((note) => note?.id === row.id && text(note.observed) && text(note.motion) && text(note.applied))));
   }
@@ -297,7 +299,8 @@ if (isCli) {
       const planPath = getFlag(args, '--plan');
       const evPath = getFlag(args, '--evidence');
       const snapshot = getFlag(args, '--snapshot');
-      if (!existsSync(planPath) || !existsSync(evPath) || (args.includes('--snapshot') && !existsSync(snapshot))) {
+      const isFile = (p) => Boolean(p) && existsSync(p) && statSync(p).isFile();
+      if (!isFile(planPath) || !isFile(evPath) || (args.includes('--snapshot') && !isFile(snapshot))) {
         console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--snapshot <wiring.json>] [--json]');
         process.exit(2);
       }
@@ -310,7 +313,22 @@ if (isCli) {
         process.exit(2);
       }
       const res = evaluateQualityGate(evidence, plan);
-      if (snapshot) writeFileSync(`${snapshot}.qa.json`, JSON.stringify({ verdict: res.verdict, at: Date.now() }), { mode: 0o600 });
+      if (snapshot) {
+        const snapRaw = readFileSync(snapshot, 'utf8');
+        const snapshot_hash = createHash('sha256').update(snapRaw).digest('hex');
+        let files_hashes = null;
+        try {
+          const snapJson = JSON.parse(snapRaw);
+          const snapTarget = typeof snapJson?.scan_target === 'string' ? snapJson.scan_target : snapJson?.root;
+          if (typeof snapTarget === 'string' && existsSync(snapTarget)) {
+            const scanned = scanDir(snapTarget);
+            files_hashes = Object.fromEntries(Object.entries(scanned.files).map(([rel, f]) => [rel, f.hash]));
+          }
+        } catch {
+          // Keep hash-bound receipt even if snapshot JSON or target path cannot be re-scanned.
+        }
+        writeFileSync(`${snapshot}.qa.json`, JSON.stringify({ verdict: res.verdict, at: Date.now(), snapshot_hash, files_hashes }), { mode: 0o600 });
+      }
       if (asJson) console.log(JSON.stringify(res, null, 2));
       else {
         console.log('Quality threshold check (' + (res.target ?? 'unknown target') + ', self-reported): ' + res.verdict);

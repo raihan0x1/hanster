@@ -83,7 +83,7 @@ Keep the chosen anchor as the anti-drift reference. Carry only approved layouts,
 
 ## Phase 4 — QA and verdict
 
-Run [stateful QA](./references/stateful-qa-critic.md) on **every** path. For existing UI, reuse the original source root and wiring snapshot.
+Run [stateful QA](./references/stateful-qa-critic.md) on **every** `Operate`, `Read`, and existing-UI path (new standalone landing pages use `page-check.mjs --landing` per [landing pages](./references/persuade-pages.md), and static assets use [brand assets](./references/brand-assets.md)). For existing UI, reuse the original source root and wiring snapshot.
 
 ```sh
 node <skill-dir>/scripts/slop-scan.mjs <ui-root> --kept <snapshot> --json

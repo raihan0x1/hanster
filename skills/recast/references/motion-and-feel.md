@@ -4,7 +4,7 @@ Look things up here. [Landing pages](./persuade-pages.md) holds the brief. Secti
 
 ## 1. Write the scene table first
 
-Before code, add this table to `.recast/brief.md`, one row per chapter.
+Before code, add this table to `.recast/brief.md` (exclude `.recast/` via `.git/info/exclude` / `git rev-parse --git-path info/exclude` inside a repo, or keep it in your plan for a single-file landing page), one row per chapter.
 
 | Chapter | What scrolling does | What the hand can do | Trade verb |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Before code, add this table to `.recast/brief.md`, one row per chapter.
 - **Verbs come from the trade.** A barber cuts, a bakery rises, a clinic squeezes a tube, a print shop goes out of register and lines up. A fade would suit any business, so it is no verb.
 - At least half the chapters have a scene that scrolling plays forwards and backwards. Neighbours use different moves.
 - **One direction for the brand.** If the subject drives forward, everything enters from the left. If it prints, everything comes down out of a slot. Mixed directions feel like a template.
-- One object carries the story. It changes with the reader's choice, and the main task happens on it.
+- One focal subject carries the story (a trade object, ritual, space, or live software specimen matching the locked style). It changes with the reader's choice, and the main task happens on it.
 - **One choice, every listener.** Keep the choice in one state. The scene, prices, form, button text, and ground all follow it, so picking a chair in the first screen is already half the booking.
 - **Let data draw the picture.** Lit windows are free rooms. Filled seats are taken seats. The picture answers a question and stays true.
 - Leave one or two chapters still, such as the form. Contrast makes the rest feel alive.
@@ -36,7 +36,7 @@ gsap.matchMedia().add({ wide: '(min-width: 861px)', calm: '(prefers-reduced-moti
   // the ticket prints, and is done before the reader needs the form
   gsap.fromTo('.ticket', { yPercent: -101 }, { yPercent: 0, ease: 'none', scrollTrigger: scrub('.slot', 'top 86%', 'top 25%') });
   // rows close in from opposite sides
-  gsap.fromTo('.row', { xPercent: (i) => (i % 2 ? 60 : -60) }, { xPercent: 0, ease: 'power2.out', scrollTrigger: scrub('.rows', 'top 92%', 'top 30%') });
+  gsap.fromTo('.row', { xPercent: (i) => (i % 2 ? 60 : -60) }, { xPercent: 0, ease: 'none', scrollTrigger: scrub('.rows', 'top 92%', 'top 30%') });
 });
 ```
 
@@ -64,7 +64,7 @@ Choose by verb. Never use all of them.
 | Press | Scale to 0.96 or a darker fill, on `:active`, before any result | 100 to 150 ms |
 | Hover, pointer only | One property moves, such as an image inside its frame | 150 to 200 ms |
 | Open a menu, dialog, or card | It grows from what was pressed, `cubic-bezier(.16, 1, .3, 1)` | 200 to 300 ms |
-| Close | The same path, about a third faster, ease-in | 150 to 200 ms |
+| Close | The same path, about a third faster, `cubic-bezier(.4, 0, 1, 1)` | 150 to 200 ms |
 | Choose | The selected mark slides to the new option. The scene and the ground follow | 200 to 500 ms |
 | A number changes | Digits roll or count. Tabular figures, no shift | 200 to 400 ms |
 | Success | A moment from the trade: a stamp, a tear, a click shut. Then the next step | up to 900 ms |
@@ -77,7 +77,7 @@ Choose by verb. Never use all of them.
 
 ## 5. If the page has this, it needs that
 
-Behaviour people miss only when it is absent. Take the rows that apply and add them to the QA plan.
+Behaviour people miss only when it is absent. Take the rows that apply and add them to the QA plan (or final checks for standalone landing pages).
 
 | Has | Needs |
 |---|---|
