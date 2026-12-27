@@ -2,7 +2,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { runWorkflowTests } from './test-recast-flow.mjs';
 import { runRecastCoreTests } from './test-recast-core.mjs';
@@ -13,36 +14,159 @@ await runRecastCoreTests();
 
 // page-check: one page that breaks every check it adds, and one that moves but does it properly.
 const pageDir = mkdtempSync(join(tmpdir(), 'recast-page-check-'));
-const pageCheck = (name, html) => new Promise((done) => {
+const spawnPageCheck = (target, ...flags) => new Promise((done, fail) => {
+  let out = '';
+  let err = '';
+  const child = spawn(process.execPath, [dir + '/page-check.mjs', target, '--json', ...flags]);
+  child.stdout.on('data', (chunk) => (out += chunk));
+  child.stderr.on('data', (chunk) => (err += chunk));
+  child.on('close', (code) => {
+    if (code === 2) return done({ code, stdout: out, stderr: err, ids: new Set(), problems: [], reviews: [] });
+    let result;
+    try {
+      result = JSON.parse(out);
+    } catch (parseErr) {
+      return fail(new Error(`page-check.mjs failed to emit JSON (exit ${code}): ${err || out} (${parseErr.message})`));
+    }
+    done({ ...result, code, stderr: err, ids: new Set(result.problems.map((p) => p.id)) });
+  });
+});
+const pageCheck = (name, html, ...flags) => {
   const file = join(pageDir, name);
   writeFileSync(file, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fixture</title>${html}</html>`);
-  let out = '';
-  const child = spawn(process.execPath, [dir + '/page-check.mjs', file, '--json']);
-  child.stdout.on('data', (chunk) => (out += chunk));
-  child.on('close', (code) => done({ code, ids: new Set(JSON.parse(out).problems.map((p) => p.id)) }));
-});
+  return spawnPageCheck(file, ...flags);
+};
+try {
 const spin = '@keyframes spin { to { rotate: 1turn } } i { display: block; width: 40px; height: 40px; background: #06c }';
-const [broken, sound] = await Promise.all([
+const [broken, sound, fixedLight] = await Promise.all([
   pageCheck('broken.html', `<style>${spin} i { animation: spin 2s linear infinite } h1 { width: 100px; font-size: 60px }</style>
     <h1>Unbreakable</h1><div style="width:2200px">wide</div><i></i><button style="height:20px">Go</button>
     <script>const loop = () => requestAnimationFrame(loop); loop(); addEventListener('resize', loop); missing()</script>`),
   pageCheck('sound.html', `<style>${spin} @media (prefers-reduced-motion: no-preference) { i { animation: spin 2s linear infinite } }
+    body {color-scheme:light dark; background:Canvas; color:CanvasText}
     button { min-width: 88px; height: 48px; background: #fff; color: #111; border: 2px solid #111 }</style>
     <h1>Steady</h1><i></i><button>Pause</button>`),
+  pageCheck('manual.html', `<style>body { background:white; color:black } select {width:100px; height:48px}</style>
+    <select aria-label="Rows per page"><option>20</option></select>`),
 ]);
-rmSync(pageDir, { recursive: true });
+// Art can sit behind words without any CSS background to measure, so these need real pixels.
+const scene = (over, tail = '') => `<style>* { margin: 0 } body { background: #123; color: #fff; font: 20px sans-serif }
+  section { position: relative; height: 900px; padding: 200px 24px } h2, p { position: relative; max-width: 320px }
+  canvas { position: absolute; left: 0; top: 150px }</style><main><section>${over ? '<canvas width="380" height="300"></canvas>' : ''}<h2>Tip it over</h2><p>The last few slide out on their own.</p></section>${tail}</main>
+  <script>const c = document.querySelector('canvas')?.getContext('2d'); if (c) { c.fillStyle = '#ffe9b0'; c.fillRect(0, 0, 380, 300) }</script>`;
+const chapters = (colors) => colors.map((c) => `<section style="background:${c}"><h2>Chapter</h2></section>`).join('');
+const [covered, clear, flat, paced] = await Promise.all([
+  pageCheck('covered.html', scene(true)),
+  pageCheck('clear.html', scene(false)),
+  pageCheck('flat.html', scene(false, chapters(['#123', '#123', '#123', '#123'])), '--landing'),
+  pageCheck('paced.html', scene(false, '<svg width="300" height="300"><circle cx="150" cy="150" r="140" fill="#fc0"/></svg>' + chapters(['#a31', '#123', '#264', '#a31']).replaceAll('<h2>', '<h2 style="font-size:150px;max-width:none">')), '--landing'),
+]);
+assert(covered.ids.has('text-over-art'), 'pale words over pale art passed');
+assert(!clear.ids.has('text-over-art'), 'words on their own ground must stay quiet');
+const reviewed = (result, id) => result.reviews.some((r) => r.id === id);
+assert(reviewed(flat, 'one-ground') && reviewed(flat, 'empty-area'), 'five bare chapters on one ground passed');
+assert(!reviewed(paced, 'one-ground'), 'changing grounds must stay quiet');
+assert(reviewed(flat, 'no-picture'), 'a landing page of type and boxes passed');
+assert(!reviewed(paced, 'no-picture'), 'a drawn picture must count as one');
+// Feel: a page that only fades in is still a still page, and a button must answer the press itself.
+const long = (move, press = '') => `<style>* { margin: 0 } body { font: 20px sans-serif } section { height: 1000px; padding: 200px 24px } button { width: 200px; height: 48px } ${press}</style>
+  <main>${'<section><h2>Chapter</h2><div class="art" style="width:300px;height:300px;background:#a31"></div><button>Choose</button></section>'.repeat(5)}</main>
+  <script>addEventListener('scroll', () => { for (const el of document.querySelectorAll('.art')) { const t = Math.min(1, Math.max(0, 1 - el.getBoundingClientRect().top / innerHeight)); ${move} } }, { passive: true })</script>`;
+const looping = `<canvas width="900" height="700" style="position:fixed;inset:0;z-index:-1"></canvas><script>(function f(){requestAnimationFrame(f)})()</script>`;
+const [stillPage, fadingPage, livingPage, loopPage] = await Promise.all([
+  pageCheck('still.html', long(''), '--landing'),
+  pageCheck('fading.html', long('el.style.opacity = .3 + t * .7;'), '--landing'),
+  pageCheck('living.html', long("el.style.clipPath = `inset(0 ${50 - t * 50}% 0 0)`;", 'button:active { transform: scale(.96) }'), '--landing'),
+  pageCheck('loop.html', long('') + looping, '--landing'),
+]);
+assert(!reviewed(loopPage, 'still-page'), 'a scene that always draws cannot be called still');
+assert(reviewed(stillPage, 'still-page') && reviewed(fadingPage, 'still-page'), 'a page that does not respond to scrolling passed');
+assert(!reviewed(livingPage, 'still-page'), 'a scene driven by scroll must count');
+assert(reviewed(stillPage, 'dead-press') && !reviewed(livingPage, 'dead-press'), 'press feedback judged wrongly');
+assert(!reviewed(clear, 'one-ground') && !reviewed(clear, 'empty-area'), 'pacing is judged on landing pages only');
+
+// Regression tests: hidden .sr-only/overflow-clipped text must not fail text-over-art, >=72px scenery warns not fails,
+// checkPress must never fire onclick on a fixed top-left button, file:// URLs work, and directories exit 2.
+const [hiddenText, sceneryText, safeCorner, fileUrlCheck, dirBlocked] = await Promise.all([
+  pageCheck('hidden-text.html', `<style>
+    body { margin: 0; background: #fff; color: #111; font: 18px sans-serif; padding: 240px 24px }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; color: #fff }
+    .vh { position: absolute; clip-path: inset(50%); color: #fff }
+    .masked { clip-path: inset(0 100% 0 0); color: #fff }
+    .collapsed { max-height: 0; overflow: hidden; color: #fff }
+  </style><main><h1>Visible copy</h1><span class="sr-only">Screen reader only white label</span><span class="vh">Clipped inset 50 white label</span><p class="masked">Masked reveal off-state white text</p><div class="collapsed"><p>Collapsed white accordion body</p></div></main>`),
+  pageCheck('scenery.html', `<style>* { margin: 0 } body { background: #123; color: #fff; font: 20px sans-serif }
+    section { position: relative; height: 900px; padding: 200px 24px } h1 { position: relative; font-size: 84px; max-width: 380px }
+    canvas { position: absolute; left: 0; top: 150px }</style><main><section><canvas width="380" height="300"></canvas><h1>Big</h1></section></main>
+    <script>const c = document.querySelector('canvas').getContext('2d'); c.fillStyle = '#ffe9b0'; c.fillRect(0, 0, 380, 300);</script>`),
+  pageCheck('corner-btn.html', `<style>* { margin: 0 } body { background: #fff; color: #111; font: 18px sans-serif; padding: 120px 24px }
+    #top-left { position: fixed; left: 0; top: 0; width: 180px; height: 64px; background: #111; color: #fff; border: 0 }
+    #top-left:active { transform: scale(.96) } button { min-height: 48px; padding: 0 18px; background: #111; color: #fff; border: 0 } button:active { transform: scale(.96) }</style>
+    <button id="top-left" onclick="console.error('TOP_LEFT_CLICKED')">Menu</button><main><h1>Safe corner</h1><button>One</button><button>Two</button></main>`, '--landing'),
+  spawnPageCheck(pathToFileURL(join(pageDir, 'sound.html')).href),
+  spawnPageCheck(pageDir),
+]);
+assert(!hiddenText.ids.has('text-over-art'), 'hidden .sr-only or collapsed overflow text false-positived text-over-art');
+assert(!sceneryText.ids.has('text-over-art') && reviewed(sceneryText, 'text-over-art'), '>=72px scenery text over art must be a review, not a hard failure');
+assert(!safeCorner.ids.has('page-error'), 'checkPress must not click a fixed top-left button');
+assert.equal(fileUrlCheck.code, 0, 'page-check must accept file:// URLs');
+assert.equal(fileUrlCheck.verdict, 'PASS');
+assert.equal(dirBlocked.code, 2, 'page-check must reject directory paths with exit 2');
+
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
   assert(broken.ids.has(id), `page-check missed ${id}`);
 }
 assert.equal(broken.code, 1);
+assert.equal(broken.verdict, 'FAIL');
 assert.deepEqual([...sound.ids], [], 'page-check must stay silent on a sound page');
 assert.equal(sound.code, 0);
-console.log('page-check (widths, text, touch, motion, resize, errors) passed');
+assert.equal(sound.verdict, 'PASS');
+assert.deepEqual(sound.reviews, []);
+assert.equal(fixedLight.code, 0);
+assert.equal(fixedLight.verdict, 'UNVERIFIED');
+assert.equal(fixedLight.pass, false);
+assert.deepEqual(fixedLight.problems, []);
+assert.equal(fixedLight.reviews.filter(r => r.id === 'theme-unverified' && /OS dark.*light/.test(r.detail)).length, 2);
+assert(fixedLight.reviews.some(r => /native.*target OS/i.test(r.detail)));
+console.log('page-check (widths, text, art behind text, hidden text, corner press, file URLs, pacing, scroll and press feedback, touch, motion, resize, errors) passed');
+} finally {
+  rmSync(pageDir, { recursive: true, force: true });
+}
 
 const probe = run(dir + '/dom-audit.mjs', '--print');
 const browser = await chromium.launch();
 try {
   await runWorkflowTests(browser, probe);
+  // A theme class on the app shell never reaches menus portalled to <body>.
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 844 } });
+    const theme = async ({ on = 'shell', open = true, inside = false }) => {
+      const menu = open ? '<div role="menu" style="background:var(--popover);color:var(--ink);padding:16px"><div role="menuitem" tabindex="0">Appearance</div></div>' : '';
+      await page.setContent(`<style>
+        :root{--popover:#0f1b33;--ink:#e6ecff;--gap:8px} .brand{--popover:#191815;--ink:#f4f2ec;--gap:12px}
+        body{margin:0;background:#0c0c0a} button{height:44px;width:120px}
+      </style><div id="shell" class="${on === 'shell' ? 'brand' : ''}" style="color:var(--ink)"><main><h1>Projects</h1><button>Profile</button>${inside ? menu : ''}</main></div>${inside ? '' : menu}`);
+      if (on === 'root') await page.evaluate(() => document.documentElement.classList.add('brand'));
+      const { issues, reviews } = await page.evaluate(probe);
+      return [issues.find(i => i.id === 'portal-theme-mismatch')?.detail ?? '', reviews.filter(r => /portal/i.test(r)).length];
+    };
+    const [leak] = await theme({});
+    assert.match(leak, /--popover/);
+    assert.doesNotMatch(leak, /--gap/, 'compare colors only');
+    assert.deepEqual(await theme({ open: false }), ['', 1], 'a closed menu needs a look, not a failure');
+    assert.deepEqual(await theme({ on: 'root' }), ['', 0]);
+    assert.deepEqual(await theme({ inside: true }), ['', 1], 'a menu inside the shell inherits the theme');
+    // Native <dialog open> outside the app shell and @import-ed theme tokens must also be caught.
+    await page.setContent(`<style>
+      @import url("data:text/css,:root{--imp-pop:%230f1b33;--imp-ink:%23e6ecff}.brand{--imp-pop:%23191815;--imp-ink:%23f4f2ec}");
+      body{margin:0;background:#0c0c0a}
+    </style><div id="shell" class="brand" style="color:var(--imp-ink)"><main><h1>Projects</h1></main></div>
+    <dialog open style="background:var(--imp-pop);color:var(--imp-ink);padding:16px">Settings</dialog>`);
+    const importedLeak = (await page.evaluate(probe)).issues.find(i => i.id === 'portal-theme-mismatch')?.detail ?? '';
+    assert.match(importedLeak, /--imp-pop/, 'portal-theme-mismatch must inspect @import stylesheets and native <dialog open>');
+    await page.close();
+    console.log('portal theme scope passed');
+  }
   for (const theme of ['light', 'dark']) {
     for (const width of [390, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
@@ -67,6 +191,7 @@ try {
       await select.evaluate(el => el.style.width = '80px');
       const wideNative = await audit();
       assert.equal(wideNative.pass, true);
+      assert.equal(wideNative.surface, theme);
       assert.equal(wideNative.reviews.length, 1);
       assert.match(wideNative.reviews[0], /native.*target OS.*contrast/i);
       await page.keyboard.press('Tab');
@@ -189,6 +314,19 @@ try {
     assert.equal(thinReview.pass, true);
     assert(thinReview.reviews.some((m) => /antialiased/i.test(m)), 'expected dark antialiased advisory review');
 
+    // A ground painted by a sibling layer counts as the background, but only when it sits under the words.
+    const layered = (layer, text = 'z-index:2') => `<style>body { margin: 0; background: #fffdf8; color: #fffaf0; font: 16px sans-serif }
+      section { position: relative; padding: 60px 20px } .ground { position: absolute; inset: 0; background: #241a13; ${layer} } .copy { position: relative; ${text} }</style>
+      <main><section><div class="ground"></div><div class="copy"><p>Cream words on a dark panel</p></div></section></main>`;
+    for (const [layer, text, low] of [['z-index:0', 'z-index:2', false], ['', '', false], ['z-index:0;background:#fff', 'z-index:2', true], ['z-index:0;height:20px', 'z-index:2', true], ['z-index:3', 'z-index:2', true]]) {
+      await page.setContent(layered(layer, text));
+      assert.equal(await has('low-contrast-text'), low, `sibling ground "${layer}" judged wrongly`);
+    }
+
+    // A fixed scene stays behind words that are still below the window, so its CSS colours prove nothing.
+    await page.setContent('<style>body { margin:0; background:#fffdf8 } canvas { position:fixed; inset:0; width:100vw; height:100vh; z-index:-1 } p { margin-top:2000px; color:#fffaf0 }</style><canvas></canvas><p>Cream words over a drawn sea</p>');
+    assert.equal(await has('low-contrast-text'), false, 'words over a fixed scene judged by the page colour');
+
     // 3. Unloaded / broken @font-face webfont detection
     await page.setContent(`<style>
       @font-face { font-family: 'BrokenPreviewFont'; src: url('data:font/woff2;base64,invalid'); }
@@ -256,7 +394,339 @@ try {
     await scene('.scene { position: relative; margin-top: 900px; height: 700px; }');
     assert((await audit()).reviews.some((message) => /scroll.*lantern/i.test(message)), 'off-screen art must ask for a scroll, not claim it is covered');
     console.log('painted-away content (broken CSS images, hidden, shifted and covered art) passed');
+
+    // 6. Indistinguishable active control (gray-on-gray segmented toggles vs clear high-contrast/underline/indicator patterns)
+    const activeCase = async (bodyHtml, css = '') => {
+      await page.setContent(`<style>
+        body { margin: 0; background: #ffffff; color: #17191c; font: 14px/1.4 system-ui, sans-serif; padding: 24px; }
+        button { min-height: 36px; padding: 0 12px; border: 0; font: inherit; cursor: pointer; }
+        ${css}
+      </style><main>${bodyHtml}</main>`);
+      return audit();
+    };
+    const washedToggle = await activeCase(
+      `<div class="grp"><button aria-pressed="true">Board</button><button aria-pressed="false">List</button></div>`,
+      `.grp { display: inline-flex; padding: 2px; background: #f4f4f5; }
+       button[aria-pressed="true"] { background: #ffffff; color: #18181b; font-weight: 500; }
+       button[aria-pressed="false"] { background: transparent; color: #52525b; font-weight: 500; }`
+    );
+    assert(washedToggle.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed-out Board|List toggle passed');
+
+    const crispToggle = await activeCase(
+      `<div class="grp"><button aria-pressed="true">Board</button><button aria-pressed="false">List</button></div>`,
+      `.grp { display: inline-flex; padding: 2px; background: #f4f4f5; }
+       button[aria-pressed="true"] { background: #17191c; color: #fcfcfa; font-weight: 600; }
+       button[aria-pressed="false"] { background: transparent; color: #52525b; font-weight: 500; }`
+    );
+    assert.deepEqual(crispToggle.issues, [], `high-contrast toggle false-positived: ${JSON.stringify(crispToggle.issues)}`);
+
+    const underlineTabs = await activeCase(
+      `<div role="tablist" style="display:flex;gap:8px;position:relative">
+         <button role="tab" aria-selected="true" style="background:transparent;color:#17191c;border-bottom:2px solid #b45309">Overview</button>
+         <button role="tab" aria-selected="false" style="background:transparent;color:#52525b;border-bottom:2px solid transparent">History</button>
+       </div>`
+    );
+    assert.deepEqual(underlineTabs.issues, [], `underline tablist false-positived: ${JSON.stringify(underlineTabs.issues)}`);
+
+    const slidingIndicatorTabs = await activeCase(
+      `<div role="tablist" style="display:inline-flex;gap:8px;position:relative">
+         <button role="tab" aria-selected="true" style="width:90px;background:transparent;color:#17191c">Datasets</button>
+         <button role="tab" aria-selected="false" style="width:90px;background:transparent;color:#52525b">Notebooks</button>
+         <span aria-hidden="true" style="position:absolute;left:0;bottom:0;width:90px;height:2px;background:#b45309"></span>
+       </div>`
+    );
+    assert.deepEqual(slidingIndicatorTabs.issues, [], `sliding indicator tablist false-positived: ${JSON.stringify(slidingIndicatorTabs.issues)}`);
+
+    // Default browser canvas (no body background): solid active pill must pass
+    await page.setContent(`<!doctype html><html><body style="margin:0;padding:24px;font:14px sans-serif"><main>
+      <div role="tablist" style="display:inline-flex;gap:4px">
+        <button role="tab" aria-selected="true" style="height:36px;padding:0 12px;border:0;background:#2563eb;color:#ffffff;font-weight:600">Board</button>
+        <button role="tab" aria-selected="false" style="height:36px;padding:0 12px;border:0;background:transparent;color:#334155">List</button>
+      </div>
+    </main></body></html>`);
+    assert.deepEqual((await audit()).issues, [], 'solid active tab on default browser canvas false-positived');
+
+    // Tailwind ring/box-shadow, inset underline shadow, outline, text-decoration underline
+    for (const [label, css] of [
+      ['ring box-shadow', `button[aria-selected="true"]{background:#fff;color:#111;box-shadow:0 0 0 2px #2563eb} button[aria-selected="false"]{background:#fff;color:#111;box-shadow:0 0 0 1px #e4e4e7}`],
+      ['inset shadow underline', `button[aria-selected="true"]{background:transparent;color:#111;box-shadow:inset 0 -2px 0 #b45309} button[aria-selected="false"]{background:transparent;color:#52525b;box-shadow:none}`],
+      ['outline active', `button[aria-selected="true"]{background:#fff;color:#111;outline:2px solid #2563eb} button[aria-selected="false"]{background:#fff;color:#111;outline:none}`],
+      ['text-decoration underline', `button[aria-selected="true"]{background:transparent;color:#111;text-decoration:underline;text-decoration-thickness:2px} button[aria-selected="false"]{background:transparent;color:#52525b;text-decoration:none}`],
+    ]) {
+      const res = await activeCase(
+        `<div role="tablist" style="display:inline-flex;gap:8px"><button role="tab" aria-selected="true">Alpha</button><button role="tab" aria-selected="false">Beta</button></div>`,
+        css
+      );
+      assert.deepEqual(res.issues, [], `${label} false-positived: ${JSON.stringify(res.issues)}`);
+    }
+
+    // SVG radio dot & stroke-only checkmark icon
+    const svgRadio = await activeCase(
+      `<div role="radiogroup" style="display:inline-flex;gap:8px">
+         <button role="radio" aria-checked="true" aria-label="Option A" style="background:#fff;color:#111"><svg width="16" height="16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="4" fill="currentColor"/></svg></button>
+         <button role="radio" aria-checked="false" aria-label="Option B" style="background:#fff;color:#111"><svg width="16" height="16" fill="none" stroke="currentColor"></svg></button>
+       </div>`
+    );
+    assert.deepEqual(svgRadio.issues, [], `SVG radio circle false-positived: ${JSON.stringify(svgRadio.issues)}`);
+
+    const strokeCheck = await activeCase(
+      `<div role="radiogroup" style="display:inline-flex;gap:8px">
+         <button role="radio" aria-checked="true" style="background:#fff;color:#111;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>Yes</button>
+         <button role="radio" aria-checked="false" style="background:#fff;color:#111">No</button>
+       </div>`
+    );
+    assert.deepEqual(strokeCheck.issues, [], `stroke-only checkmark icon false-positived: ${JSON.stringify(strokeCheck.issues)}`);
+
+    // Filled vs outline SVG radio where fill="none" sits on child <circle> rather than root <svg>
+    const childFillNoneRadio = await activeCase(
+      `<div role="radiogroup" style="display:inline-flex;gap:8px">
+         <button role="radio" aria-checked="true" aria-label="On" style="background:#fff;color:#111"><svg width="16" height="16"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg></button>
+         <button role="radio" aria-checked="false" aria-label="Off" style="background:#fff;color:#111"><svg width="16" height="16"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+       </div>`
+    );
+    assert.deepEqual(childFillNoneRadio.issues, [], `filled-vs-outline child-circle SVG radio false-positived: ${JSON.stringify(childFillNoneRadio.issues)}`);
+
+    // Pseudo-element patterns on equal-width tabs (including CSS scale, partial opacity fade, and rotate(90deg))
+    for (const [label, css] of [
+      ['pseudo opacity 0->1', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#2563eb;opacity:0}[aria-selected=true]::after{opacity:1}`],
+      ['pseudo opacity 0.15->1', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#2563eb;opacity:0.15}[aria-selected=true]::after{opacity:1}`],
+      ['pseudo width 0->100%', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::after{content:"";position:absolute;left:0;bottom:0;width:0;height:2px;background:#2563eb}[aria-selected=true]::after{width:100%}`],
+      ['pseudo height 0->2px', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::after{content:"";position:absolute;inset:auto 0 0;height:0;background:#2563eb}[aria-selected=true]::after{height:2px}`],
+      ['pseudo scaleX', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#2563eb;transform:scaleX(0)}[aria-selected=true]::after{transform:scaleX(1)}`],
+      ['pseudo css scale', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#2563eb;scale:0 1}[aria-selected=true]::after{scale:1 1}`],
+      ['pseudo rotate(90deg)', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[aria-selected=true]::before{content:"";position:absolute;left:4px;top:14px;width:8px;height:8px;background:#2563eb;transform:rotate(90deg)}`],
+      ['pseudo border-color', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::after{content:"";position:absolute;inset:auto 0 0;border-bottom:2px solid transparent}[aria-selected=true]::after{border-bottom-color:#2563eb}`],
+      ['pseudo border-left', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[aria-selected=true]::before{content:"";position:absolute;inset:4px auto 4px 0;border-left:3px solid #2563eb}`],
+      ['shared ::before + active ::after', `[role=tab]{position:relative;width:90px;background:transparent;color:#111}[role=tab]::before{content:"";display:inline-block;width:6px;height:6px;background:#10b981;margin-right:6px}[aria-selected=true]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#2563eb}`],
+    ]) {
+      const res = await activeCase(
+        `<div role="tablist" style="display:inline-flex;gap:8px"><button role="tab" aria-selected="true">One</button><button role="tab" aria-selected="false">Two</button></div>`,
+        css
+      );
+      assert.deepEqual(res.issues, [], `${label} false-positived: ${JSON.stringify(res.issues)}`);
+    }
+
+    // Dark-mode rgba() text opacity, full-label inner-span pill, vertical tablist sliding bar, translucent default-canvas pill, alpha-varying shadow
+    const darkRgbaTabs = await activeCase(
+      `<div role="tablist" style="display:inline-flex;gap:8px"><button role="tab" aria-selected="true">Alpha</button><button role="tab" aria-selected="false">Beta</button></div>`,
+      `body{background:#0f172a;color:#fff} [role=tab]{background:transparent} [aria-selected=true]{color:#fff;font-weight:600} [aria-selected=false]{color:rgba(255,255,255,0.5);font-weight:400}`
+    );
+    assert.deepEqual(darkRgbaTabs.issues, [], `dark rgba text tabs false-positived: ${JSON.stringify(darkRgbaTabs.issues)}`);
+
+    const innerSpanPill = await activeCase(
+      `<div role="tablist" style="display:inline-flex;gap:8px">
+         <button role="tab" aria-selected="true" style="background:transparent;padding:0"><span style="display:inline-block;padding:6px 12px;border-radius:999px;background:#17191c;color:#fff">Overview</span></button>
+         <button role="tab" aria-selected="false" style="background:transparent;color:#52525b">History</button>
+       </div>`
+    );
+    assert.deepEqual(innerSpanPill.issues, [], `inner-span full-label pill false-positived: ${JSON.stringify(innerSpanPill.issues)}`);
+
+    const verticalTabs = await activeCase(
+      `<div role="tablist" style="display:inline-flex;flex-direction:column;gap:0;position:relative">
+         <button role="tab" aria-selected="true" style="height:36px;padding-left:12px;background:transparent;color:#111">Overview</button>
+         <button role="tab" aria-selected="false" style="height:36px;padding-left:12px;background:transparent;color:#52525b">Settings</button>
+         <span aria-hidden="true" style="position:absolute;left:0;top:0;width:3px;height:36px;background:#2563eb"></span>
+       </div>`
+    );
+    assert.deepEqual(verticalTabs.issues, [], `vertical tablist sliding bar false-positived: ${JSON.stringify(verticalTabs.issues)}`);
+
+    await page.setContent(`<!doctype html><html><body style="margin:0;padding:24px;font:14px sans-serif"><main>
+      <div role="tablist" style="display:inline-flex;gap:4px">
+        <button role="tab" aria-selected="true" style="height:36px;padding:0 12px;border:0;background:rgba(37,99,235,0.45);color:#0f172a">Board</button>
+        <button role="tab" aria-selected="false" style="height:36px;padding:0 12px;border:0;background:transparent;color:#334155">List</button>
+      </div>
+    </main></body></html>`);
+    assert.deepEqual((await audit()).issues, [], 'translucent active pill on default canvas false-positived');
+
+    const alphaShadow = await activeCase(
+      `<div role="tablist" style="display:inline-flex;gap:8px"><button role="tab" aria-selected="true">Alpha</button><button role="tab" aria-selected="false">Beta</button></div>`,
+      `button[aria-selected="true"]{background:#fff;color:#111;box-shadow:0 0 0 2px rgba(37,99,235,1)} button[aria-selected="false"]{background:#fff;color:#111;box-shadow:0 0 0 2px rgba(37,99,235,0.25)}`
+    );
+    assert.deepEqual(alphaShadow.issues, [], `alpha-varying box-shadow false-positived: ${JSON.stringify(alphaShadow.issues)}`);
+
+    // False negatives that MUST be caught: Radix data-state="on"/"off" (light + dark), icon toggles, invisible/hairline borders, ghost/identical pseudos, count badge, washed inner pill, nested button
+    const radixOnOff = await activeCase(
+      `<div class="grp"><button data-state="on">Board</button><button data-state="off">List</button></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5} [data-state=on]{background:#fff;color:#18181b} [data-state=off]{background:transparent;color:#52525b}`
+    );
+    assert(radixOnOff.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed Radix data-state="on"/"off" toggle passed');
+
+    const washedIconToggle = await activeCase(
+      `<div class="grp">
+         <button aria-pressed="true" style="display:inline-flex;align-items:center;gap:6px"><svg width="14" height="14"><rect x="2" y="2" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2"/></svg>Board</button>
+         <button aria-pressed="false" style="display:inline-flex;align-items:center;gap:6px"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="7" x2="12" y2="7"/></svg>List</button>
+       </div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5} [aria-pressed=true]{background:#fff;color:#18181b} [aria-pressed=false]{background:transparent;color:#52525b}`
+    );
+    assert(washedIconToggle.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed Board|List toggle with SVG icons passed');
+
+    const sameColorBorder = await activeCase(
+      `<div class="grp"><button aria-pressed="true">Board</button><button aria-pressed="false">List</button></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5} [aria-pressed=true]{background:#fff;color:#18181b;border:2px solid #fff} [aria-pressed=false]{background:transparent;color:#52525b}`
+    );
+    assert(sameColorBorder.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed toggle with invisible 2px #fff border passed');
+
+    const faintHairline = await activeCase(
+      `<div class="grp"><button aria-pressed="true">Board</button><button aria-pressed="false">List</button></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5} [aria-pressed=true]{background:#fff;color:#18181b;border:1px solid #e4e4e7} [aria-pressed=false]{background:transparent;color:#52525b}`
+    );
+    assert(faintHairline.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed toggle with faint 1px #e4e4e7 hairline passed');
+
+    const identicalPseudoWidthLeak = await activeCase(
+      `<div role="tablist" class="grp"><button role="tab" aria-selected="true">Overview</button><button role="tab" aria-selected="false">API</button></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5} [role=tab]{position:relative} [aria-selected=true]{background:#fff;color:#18181b} [aria-selected=false]{background:transparent;color:#52525b} [role=tab]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#a1a1aa}`
+    );
+    assert(identicalPseudoWidthLeak.issues.some((i) => i.id === 'indistinguishable-active-control'), 'identical decorative ::after on different-width tabs passed');
+
+    const ghostPseudo = await activeCase(
+      `<div role="tablist" class="grp"><button role="tab" aria-selected="true">Board</button><button role="tab" aria-selected="false">List</button></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5} [role=tab]{position:relative} [aria-selected=true]{background:#fff;color:#18181b} [aria-selected=false]{background:transparent;color:#52525b} [aria-selected=true]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#2563eb;opacity:0.06}`
+    );
+    assert(ghostPseudo.issues.some((i) => i.id === 'indistinguishable-active-control'), 'ghost opacity:0.06 active ::after passed');
+
+    const darkWashed = await activeCase(
+      `<div class="grp"><button data-state="on">In-Memory</button><button data-state="off">Live</button></div>`,
+      `body{background:#121316;color:#f5f5f4} .grp{display:inline-flex;padding:2px;background:#1e2024} [data-state=on]{background:#27292e;color:#f5f5f4} [data-state=off]{background:transparent;color:#a1a1aa}`
+    );
+    assert(darkWashed.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed dark-mode data-state toggle passed');
+
+    const countBadgeWashed = await activeCase(
+      `<div role="tablist" class="grp"><button role="tab" aria-selected="true">Inbox <span style="background:#e4e4e7;padding:2px 6px">3</span></button><button role="tab" aria-selected="false">Archive</button></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5} [aria-selected=true]{background:#fff;color:#18181b} [aria-selected=false]{background:transparent;color:#52525b}`
+    );
+    assert(countBadgeWashed.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed tab masked by count badge passed');
+
+    const washedLayoutPill = await activeCase(
+      `<div role="tablist" class="grp"><button role="tab" aria-selected="true" style="position:relative;background:transparent;color:#18181b"><span aria-hidden="true" style="position:absolute;inset:0;background:#ffffff;z-index:-1"></span>Board</button><button role="tab" aria-selected="false" style="background:transparent;color:#52525b">List</button></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5;position:relative;z-index:0}`
+    );
+    assert(washedLayoutPill.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed inner layoutId pill passed');
+
+    const nestedBtnTab = await activeCase(
+      `<div role="tablist" class="grp"><div role="tab" aria-selected="true" style="display:inline-flex;align-items:center;height:36px;padding:0 8px;background:#fff;color:#18181b">Tab 1 <button aria-pressed="true" aria-label="Pin" style="min-height:24px;height:24px;width:24px;padding:0;background:#17191c;color:#fff">P</button></div><div role="tab" aria-selected="false" style="display:inline-flex;align-items:center;height:36px;padding:0 8px;background:transparent;color:#52525b">Tab 2</div></div>`,
+      `.grp{display:inline-flex;padding:2px;background:#f4f4f5}`
+    );
+    assert(nestedBtnTab.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed tab with nested toggle button passed');
+
+    console.log('active control contrast separation (washed toggle vs crisp toggle/underline/sliding indicator) passed');
     await page.close();
+  }
+
+  // 7. Lapis example regressions: zero-error no-WebGL fallback, idempotent webglcontextlost cleanup, placed-order sync, and Rumput Laut CTA contrast
+  {
+    const lapisUrl = pathToFileURL(resolve('skills/recast/examples/lapis.html')).href;
+    // (a) No-WebGL fallback emits 0 console/page errors and renders one .flat fallback
+    const noGlCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const p = await noGlCtx.newPage();
+      const errs = [];
+      p.on('pageerror', (e) => errs.push(e.message));
+      p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+      await p.addInitScript(() => {
+        const orig = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+          if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
+          return orig.call(this, type, ...rest);
+        };
+      });
+      await p.goto(lapisUrl, { waitUntil: 'load' });
+      await p.waitForTimeout(250);
+      assert.deepEqual(errs, [], `lapis.html without WebGL emitted console/page errors: ${errs.join('; ')}`);
+      const fallback = await p.evaluate(() => ({
+        noScene: document.documentElement.classList.contains('no-scene'),
+        flatCount: document.querySelectorAll('.flat').length,
+        motionHidden: document.getElementById('motion').hidden,
+      }));
+      assert.deepEqual(fallback, { noScene: true, flatCount: 1, motionHidden: true });
+    } finally {
+      await noGlCtx.close();
+    }
+
+    // (b) webglcontextlost cleans up rAF loop, is idempotent, and placed-order reload + Rumput Laut CTA contrast stay sound
+    const glCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const p = await glCtx.newPage();
+      await p.addInitScript(() => {
+        const orig = window.requestAnimationFrame.bind(window);
+        window.__rafCalls = 0;
+        window.requestAnimationFrame = (fn) => {
+          window.__rafCalls++;
+          return orig(fn);
+        };
+      });
+      // Pre-seed mismatched localStorage (placed = garam, draft = balado) to verify reload sync
+      await p.goto(lapisUrl, { waitUntil: 'load' });
+      await p.evaluate(() => {
+        localStorage.setItem('lapis-v1', JSON.stringify({
+          recipe: ['balado', 'balado', 'balado', 'balado', 'balado', 'balado', 'balado'],
+          qty: 2,
+          form: { name: 'Budi', phone: '081234567890', address: 'Jl. Mawar No. 10, Bandung' },
+          placed: { recipe: ['garam', 'garam', 'jagung', 'jagung', 'laut', 'balado', 'balado'], qty: 2 },
+          playing: true,
+        }));
+      });
+      await p.reload({ waitUntil: 'load' });
+      await p.waitForTimeout(200);
+      const synced = await p.evaluate(() => ({
+        ground: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(),
+        firstLayer: document.querySelector('.layer b')?.textContent,
+        placedVisible: !document.getElementById('placed').hidden,
+      }));
+      assert.deepEqual(synced, { ground: '#b5d6f2', firstLayer: 'Garam Laut', placedVisible: true }, 'reloaded placed order must sync #susun and --ground');
+
+      // Clicking "Ganti-ganti terus" (Rumput Laut first bite) must reopen order cleanly and keep hero CTA contrast >= 3:1
+      await p.getByRole('button', { name: /Ganti-ganti terus/ }).click();
+      await p.waitForFunction(() => getComputedStyle(document.querySelector('.hero .ground')).backgroundColor === 'rgb(20, 80, 60)');
+      const lautState = await p.evaluate(() => {
+        const parse = (rgb) => rgb.match(/\d+/g).map(Number);
+        const lum = ([r, g, b]) => {
+          const ch = [r, g, b].map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        };
+        const btn = document.querySelector('.hero .btn');
+        const groundEl = document.querySelector('.hero .ground');
+        const l1 = lum(parse(getComputedStyle(btn).backgroundColor));
+        const l2 = lum(parse(getComputedStyle(groundEl).backgroundColor));
+        return {
+          formVisible: !document.getElementById('form').hidden,
+          placedHidden: document.getElementById('placed').hidden,
+          ground: getComputedStyle(document.documentElement).getPropertyValue('--ground').trim(),
+          ctaBgContrast: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05),
+        };
+      });
+      assert.equal(lautState.formVisible, true);
+      assert.equal(lautState.placedHidden, true);
+      assert.equal(lautState.ground, '#14503c');
+      assert(lautState.ctaBgContrast >= 3.0, `Rumput Laut hero CTA button contrast too low: ${lautState.ctaBgContrast.toFixed(2)}:1`);
+
+      // Verify WebGL initialized, then dispatch webglcontextlost twice: must stop rAF loop & listeners and never duplicate .flat
+      assert.equal(await p.evaluate(() => document.documentElement.classList.contains('no-scene')), false, 'expected active WebGL scene before context loss');
+      await p.evaluate(() => {
+        const c = document.getElementById('scene');
+        c.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+        c.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+      });
+      await p.waitForTimeout(80);
+      const beforeRaf = await p.evaluate(() => window.__rafCalls);
+      // Exercise scroll and visibilitychange events that an un-removed listener would react to by scheduling rAF
+      await p.evaluate(() => {
+        window.scrollTo(0, 0);
+        window.dispatchEvent(new Event('scroll'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await p.waitForTimeout(250);
+      const afterLost = await p.evaluate(() => ({
+        leakedRaf: window.__rafCalls - 0,
+        flatCount: document.querySelectorAll('.flat').length,
+        motionHidden: document.getElementById('motion').hidden,
+      }));
+      assert.equal(afterLost.leakedRaf - beforeRaf, 0, `webglcontextlost leaked ${afterLost.leakedRaf - beforeRaf} rAF frames`);
+      assert.equal(afterLost.flatCount, 1, 'repeated webglcontextlost must not duplicate .flat');
+      assert.equal(afterLost.motionHidden, true);
+    } finally {
+      await glCtx.close();
+    }
+    console.log('lapis example (no-WebGL fallback, webglcontextlost cleanup, placed-order sync, Rumput Laut CTA contrast) passed');
   }
 } finally {
   await browser.close();

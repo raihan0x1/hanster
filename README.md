@@ -122,7 +122,7 @@ node scripts/install.mjs --with-global-rule --with-hooks
 
 #### `/ask-hanster`
 
-Guided front-desk mentor and workflow runner across all 6 stages. Use it when unsure which skill fits, juggling a mixed request, or vetting an external skill URL; skip it when you already know the exact skill or only need a 1-line tweak. You get either a short stage recommendation with one copyable prompt (no edits), a step-by-step run pausing only at the three **Stop Points** (plan agreed, push/release, irreversible actions) with context-boundary advice, or a `Skip`, `Absorb idea`, or `Keep as Tool Skill` verdict.
+Guided front-desk mentor and workflow runner across all 6 stages. Use it when unsure which skill fits, juggling a mixed request, or vetting an external skill URL; skip it when you already know the exact skill or only need a 1-line tweak. You get either a short stage recommendation with one copyable prompt (no edits), a step-by-step run pausing only at **Stop Points** (plan agreed, push/release, parallel headless CLI batches, irreversible actions) with context-boundary advice, or a `Skip`, `Absorb idea`, or `Keep as Tool Skill` verdict.
 
 > **Example:** `/ask-hanster Fix the checkout coupon bug, add CSV invoice export, and audit this repo.`
 > **Next:** Splits all three into order, explains why, starts step 1, and pauses only at Stop Points.
@@ -180,12 +180,12 @@ Designs code architecture before implementation: core data shapes first (illegal
 
 #### `recast`
 
-End-to-end UI engineering: live audit, first-principles visual direction (external URLs/HTML are inspected live in a browser), one-decision-at-a-time interview, polish plan, single-pass build, and 4-pillar live QA. Use it for frontend audits, polish, redesigns, landing pages, accessibility/dark-mode fixes, or UI prototypes; use `blueprint` for code architecture or `prove` for non-UI checks. Pick **Polish only**, **Design First** (offline HTML mockups in `.recast/mockups/` with bundled local fonts, revised until approved), or **Direct Code**. Every path ends in live QA reporting `PASS`, `FAIL`, `BLOCKED`, or `UNVERIFIED`.
+Recast groups UI work into four surfaces (`Persuade`/`Experience` with 6 landing page styles, `Operate` apps/dashboards, `Read` docs/catalogs, and `Asset` brand graphics), asks one short clarifying round when the brief is open, and reuses earlier references and feedback. **Polish only** keeps the layout. For an existing frontend or approved design, **Direct Code** is the default (redesigns prove one working screen on a feature branch before rollout). **Design First** starts with interactive offline HTML under `.recast/mockups/` or one `.recast/index.html` revised in place when starting from scratch without a design or on request. Live browser QA (`page-check.mjs`, `dom-audit.mjs`, `privacy-gate.mjs`) reports `PASS`, `FAIL`, `BLOCKED`, or `UNVERIFIED`.
 
 > **Example:** `Use recast to audit the Orders page in dark mode, test Escape/Enter in the page-size menu, findings only.`
 > **Next:** Runs DOM/wiring probes and keyboard checks, lists prioritized defects with evidence, and stops without editing code.
 
-[Skill instructions](./skills/recast/SKILL.md) · [Audit & direction](./skills/recast/references/audit-and-direction.md) · [Creative synthesis](./skills/recast/references/creative-synthesis.md) · [Design First](./skills/recast/references/design-before-code.md) · [Craft recipes](./skills/recast/references/senior-craft-recipes.md) · [Landing pages](./skills/recast/references/persuade-pages.md) · [QA critic](./skills/recast/references/stateful-qa-critic.md)
+[Skill instructions](./skills/recast/SKILL.md) · [Audit & direction](./skills/recast/references/audit-and-direction.md) · [Creative synthesis](./skills/recast/references/creative-synthesis.md) · [Design First](./skills/recast/references/design-before-code.md) · [Craft recipes](./skills/recast/references/senior-craft-recipes.md) · [Landing pages](./skills/recast/references/persuade-pages.md) · [Motion & feel](./skills/recast/references/motion-and-feel.md) · [Photos](./skills/recast/references/photos.md) · [Brand assets](./skills/recast/references/brand-assets.md) · [QA critic](./skills/recast/references/stateful-qa-critic.md)
 
 ### 3. Build
 

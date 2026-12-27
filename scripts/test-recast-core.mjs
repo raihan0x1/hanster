@@ -8,11 +8,12 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluateQualityGate, scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
+import { defaultSnapshotPath, diffKept, scanDir, summarizeKept } from '../skills/recast/scripts/slop-scan.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SCRIPTS_DIR = join(ROOT, 'skills/recast/scripts');
@@ -47,12 +48,22 @@ export async function runRecastCoreTests() {
   assert.match(guide('SKILL.md'), /no blanket ban, no new dependency/i);
   assert.match(guide('SKILL.md'), /One-Screen Pilot/i);
   assert.match(guide('SKILL.md'), /Design Before Code/i);
+  const routing = guide('SKILL.md').split('## Phase 2')[0];
+  assert.match(routing, /existing (?:UI|frontend).*Direct Code/i, 'route existing UI before proposing a design');
+  assert.match(routing, /approved design.*Direct Code/i, 'skip a second mockup for an approved design');
+  assert.match(routing, /no (?:UI|frontend).*no .*design.*Design First/i);
+  assert.match(guide('SKILL.md'), /feature branch[^]*One-Screen Pilot[^]*live preview[^]*explicit approval[^]*remaining routes/i);
+  const pilot = guide('SKILL.md').split('One-Screen Pilot')[1].split('**live preview**')[0];
+  assert.match(pilot, /populated state/i, 'a loaded shell alone cannot prove a data-dependent design');
+  assert.match(pilot, /empty state/i);
+  assert.match(pilot, /local (?:sample|fixture)/i);
+  assert.doesNotMatch(guide('SKILL.md'), /offer exactly two implementation paths|internal implementation check/i);
   assert.match(guide('SKILL.md'), /references\/creative-synthesis\.md/);
   assert.match(guide('SKILL.md'), /references\/design-before-code\.md/);
   assert.match(guide('SKILL.md'), /\.recast\/mockups\//);
   assert.match(guide('SKILL.md'), /anti-drift/i);
   assert.match(guide('SKILL.md'), /4-Pillar Validation/i);
-  assert.match(guide('SKILL.md'), /privacy-gate\.mjs check-quality/);
+  assert.match(guide('SKILL.md'), /privacy-gate\.mjs check-quality --plan \S+ --evidence/);
   assert.match(guide('SKILL.md'), /never automatically uploaded or used to retrain models/i);
   assert.match(guide('SKILL.md'), /`LICENSE`.*`NOTICE\.md`/);
 
@@ -82,6 +93,10 @@ export async function runRecastCoreTests() {
   assert.match(guide('LICENSES/Apache-2\.0.txt'), /Apache License\s+Version 2\.0, January 2004/);
 
   // Coherence check: zero dangling references to removed vault or held-back files across active docs
+  const refFiles = readdirSync(join(ROOT, 'skills/recast/references'))
+    .filter((f) => f.endsWith('.md'))
+    .sort()
+    .map((f) => `skills/recast/references/${f}`);
   const activeDocs = [
     'README.md',
     'skills/ask-hanster/SKILL.md',
@@ -89,12 +104,7 @@ export async function runRecastCoreTests() {
     'skills/setup-hanster/SKILL.md',
     'skills/recast/SKILL.md',
     'skills/recast/NOTICE.md',
-    'skills/recast/references/audit-and-direction.md',
-    'skills/recast/references/creative-synthesis.md',
-    'skills/recast/references/design-before-code.md',
-    'skills/recast/references/persuade-pages.md',
-    'skills/recast/references/senior-craft-recipes.md',
-    'skills/recast/references/stateful-qa-critic.md',
+    ...refFiles,
   ];
   for (const rel of activeDocs) {
     const txt = readFileSync(join(ROOT, rel), 'utf8');
@@ -112,6 +122,7 @@ export async function runRecastCoreTests() {
   assert.match(auditDoc, /no fixed question count/i);
   assert.match(auditDoc, /Mandatory Live Browser Inspection/i);
   assert.match(auditDoc, /Role-Split Multi-Reference Synthesis/i);
+  assert.match(auditDoc, /keep[^\n]*change[^\n]*avoid/i);
   assert.doesNotMatch(auditDoc, /Ask ONLY 3/i);
 
   const synthDoc = guide('references/creative-synthesis.md');
@@ -131,6 +142,7 @@ export async function runRecastCoreTests() {
 
   const dbc = guide('references/design-before-code.md');
   assert.match(dbc, /\.recast\/mockups\//);
+  assert.match(dbc, /\.recast\/index\.html/);
   assert.match(dbc, /git rev-parse --git-path info\/exclude/);
   assert.match(dbc, /fonts\//);
   assert.match(dbc, /\.woff2/);
@@ -155,6 +167,9 @@ export async function runRecastCoreTests() {
   assert.match(recipes, /never strip required confirmation or fake optimistic success/i);
   assert.match(recipes, /Tailwind v4 centering trap/i);
   assert.match(recipes, /\[role="switch"\]/);
+  assert.match(recipes, /People & avatars[^\n]*project's avatar component[^\n]*real photo[^\n]*github\.com\/mdanassaif\/Inkfolk[^\n]*opaque ID[^\n]*128 characters[^\n]*Never guess gender/);
+  assert.match(guide('SKILL.md'), /names a library, link or asset[^\n]*Picks/, 'a resource the user names must be saved');
+  assert.match(auditDoc, /\*\*Picks\*\*[^\n]*when to use it/);
 
   const qa = guide('references/stateful-qa-critic.md');
   assert.match(qa, /page-size-option-contrast/);
@@ -164,14 +179,45 @@ export async function runRecastCoreTests() {
   assert.match(qa, /svg-system-font-hero/);
   assert.match(qa, /unloaded-css-image/);
   assert.match(qa, /data-must-see/);
-  assert.match(qa, /privacy-gate\.mjs check-quality/);
+  assert.match(qa, /indistinguishable-active-control/);
+  assert.match(auditDoc, />= 10` items[^]*triage the \*\*entire\*\* collection[^]*explicit user approval before sending local files/i);
+  assert.match(qa, /privacy-gate\.mjs check-quality --plan \S+ --evidence/);
+  const [examplePlan, example] = qa.split('```json').slice(1).map(block => JSON.parse(block.split('```')[0]));
+  assert.deepEqual(evaluateQualityGate(example, examplePlan).failed_criteria, ['flows'], 'the QA example should fail only its reported save');
   assert.match(qa, /light and dark app themes against both OS appearances, especially a light app on a dark OS/);
   assert.match(qa, /Native OS menus can be absent from DOM and page captures/);
   assert.match(qa, /4-Pillar Validation/i);
   assert.match(qa, /anti-drift fidelity/i);
   // Shipped examples: reachable from the skill, credited, and offline
-  assert.match(guide('SKILL.md'), /references\/persuade-pages\.md/);
-  assert.match(guide('references/persuade-pages.md'), /examples\/tuk\.html/);
+  const skillDoc = guide('SKILL.md');
+  assert.match(skillDoc, /Clarify surface and style before building/);
+  assert.match(skillDoc, /interactive multiple-choice/i);
+  assert.match(skillDoc, /numbered options/i);
+  assert.match(skillDoc, /New landing page, launch or showcase/);
+  assert.match(skillDoc, /existing UI, `Operate`, and `Read` surfaces/);
+  for (const surface of ['Persuade', 'Operate', 'Read', 'Asset']) assert.ok(skillDoc.includes(`\`${surface}\``), `SKILL.md must group ${surface}`);
+  for (const appStyle of ['daylight-cards', 'workbench', 'telemetry']) {
+    assert.ok(skillDoc.includes(`\`${appStyle}\``), `SKILL.md must offer app style ${appStyle}`);
+    assert.ok(guide('references/creative-synthesis.md').includes(`\`${appStyle}\``), `creative-synthesis.md must define app style ${appStyle}`);
+  }
+  assert.match(skillDoc, /references\/persuade-pages\.md/);
+  const persuade = guide('references/persuade-pages.md');
+  for (const example of ['tuk', 'lapis', 'four-shaft']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
+  assert.match(persuade, /\*\*`object`\*\*[^\n]*examples\/tuk\.html/, 'tuk.html belongs under object style, not utility');
+  for (const style of ['object', 'poster', 'editorial', 'studio', 'utility', 'product']) assert.match(persuade, new RegExp(`\\*\\*\`${style}\`\\*\\*`), `persuade-pages must define style ${style}`);
+  assert.match(persuade, /ask \*\*one short question\*\* offering the six styles/i);
+  for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i, /sticky footer/i, /Toggle back to the default state in one click/i, /horizontal stepper/i, /without strikethrough/i]) assert.match(guide('references/motion-and-feel.md'), need);
+  assert.doesNotMatch(guide('references/motion-and-feel.md'), /\|\s*Close\s*\|[^\n]*\bease-in\b(?!-out)/i, 'motion-and-feel.md must not tell agents to use bare ease-in on Close');
+  assert.doesNotMatch(guide('references/motion-and-feel.md'), /ease:\s*'power2\.out'[^\n]*scrollTrigger:\s*scrub/, 'motion-and-feel.md scrubbed ScrollTrigger snippet must use ease: none');
+  assert.match(guide('SKILL.md'), /stateful QA[^\n]*`Operate`, `Read`, and existing-UI/i, 'SKILL.md Phase 4 must match standalone landing-page/asset routing');
+  assert.match(noticeDoc, /Phosphor Icons paths are excluded/i);
+  assert.match(guide('examples/lapis.html'), /Phosphor Icons, MIT/);
+  assert.match(persuade, /page-check\.mjs index\.html --landing/);
+  // The landing brief won against a longer rulebook because it stays short and asks for an experience first.
+  for (const demand of [/One living object/, /Scrolling works it/, /Hands can play with it/, /main task happens on it/, /choice changes it/, /at least two such rounds/, /without a click/, /has a face/]) assert.match(persuade, demand);
+  assert.ok(persuade.split(/\s+/).length < 1000, 'the landing brief must stay short enough to be followed');
+  assert.match(guide('SKILL.md'), /persuade-pages\.md\) and work from it alone/);
+  assert.match(guide('SKILL.md'), /motion-and-feel\.md/);
   for (const file of ['SKILL.md', 'references/persuade-pages.md', 'references/stateful-qa-critic.md']) assert.match(guide(file), /scripts\/page-check\.mjs/);
   const examples = join(ROOT, 'skills/recast/examples');
   const credited = noticeDoc.match(/examples\/\{([^}]+)\}\.html/)[1].split(',').sort();
@@ -179,7 +225,7 @@ export async function runRecastCoreTests() {
   for (const name of credited) {
     const html = guide(`examples/${name}.html`);
     assert.doesNotMatch(html, /(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i, `${name}.html must work offline`);
-    for (const [, font] of html.matchAll(/url\(["']?(fonts\/[^"')]+)/g)) assert.ok(existsSync(join(examples, font)), `${name}.html: missing ${font}`);
+    for (const [, font] of html.matchAll(/(?:url\(|src=)["']?((?:fonts|lapis)\/[^"')]+)/g)) assert.ok(existsSync(join(examples, font)), `${name}.html: missing ${font}`);
   }
   for (const font of readdirSync(join(examples, 'fonts')).filter((f) => f.startsWith('OFL-'))) assert.ok(noticeDoc.includes(font), `NOTICE.md must credit ${font}`);
   console.log('[guidance, licensing & coherence] OK');
@@ -238,8 +284,64 @@ export async function runRecastCoreTests() {
     }
     assert.deepEqual(scanJs('st.setProperty(`--typo`, "red")')[0], ['--color', '--ink', '--on-user']);
 
+    // Importing slop-scan.mjs as an ESM module must not execute CLI main() or exit, and its exports must work directly.
+    assert.equal(typeof scanDir, 'function');
+    assert.equal(typeof diffKept, 'function');
+    assert.equal(typeof defaultSnapshotPath, 'function');
+    assert.equal(typeof summarizeKept, 'function');
+
+    // --kept must end with what changed: agents read only the tail of a long report
+    const keptUi = join(work, 'kept-ui');
+    mkdirSync(keptUi, { recursive: true });
+    const writeUi = (name, body) => writeFileSync(join(keptUi, name), body);
+    writeUi('tokens.css', ':root { --ink: #111; }\n');
+    writeUi('Old.tsx', 'import { Sparkles } from "lucide-react";\nexport const Old = () => <Sparkles />;\n');
+    writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\n');
+    const keptSnap = join(work, 'kept.json');
+    const scanKept = async (...args) => {
+      const { code, stdout } = await spawnNode([join(SCRIPTS_DIR, 'slop-scan.mjs'), keptUi, ...args]);
+      return { code, tail: stdout.trimEnd().split('\n').slice(-10).join('\n') };
+    };
+    const before = await spawnNode([join(SCRIPTS_DIR, 'slop-scan.mjs'), keptUi, '--before', keptSnap, '--json']);
+    assert.equal(JSON.parse(before.stdout).files, undefined, 'per-file state belongs in the snapshot, not the printed report');
+    const idle = await scanKept('--kept', keptSnap, '--json');
+    assert.match(idle.tail, /no files changed/i);
+    assert.doesNotMatch(idle.tail, /ai-cliche-icons/, 'leave findings in untouched files out of the summary');
+    // Adding a single changed file with a 2nd icon lib + an undefined CSS var must surface both in kept_check.summary.
+    writeUi('Card.tsx', 'import { House } from "@phosphor-icons/react";\nexport const Card = () => <p className="uppercase tracking-widest"><House /></p>;\n');
+    writeUi('card.css', '.card { color: var(--typo-missing); }\n');
+    writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\nexport const inbox = () => studio.get<Inbox>("/notifications", { params: {} });\nexport const drop = (id) => studio.delete(`/items/${id}`);\n');
+    for (const args of [['--json'], []]) {
+      const { code, tail } = await scanKept('--kept', keptSnap, ...args);
+      assert.equal(code, 0);
+      assert.match(tail, /3 files changed/);
+      assert.match(tail, /undefined-css-var 1 \(was 0\)/, 'undefined CSS vars in changed files must appear in --kept summary');
+      assert.match(tail, /2 libraries in use: @phosphor-icons\/react, lucide-react/, 'repo-wide mixed icon libraries must surface when changed file introduces a 2nd lib');
+      assert.match(tail, /changed since/, 'the whole summary must fit in ten lines');
+      assert.match(tail, /Card\.tsx/);
+      assert.match(tail, /GET \/notifications/);
+      assert.match(tail, /DELETE \/items\/:param/);
+      assert.doesNotMatch(tail, /GET \/items\b/, 'an existing call is not new');
+      assert.match(tail, /QA: not run/);
+    }
+
+    // Letters in a circle standing in for a person; capitalized words and `initialX` props are not
+    writeUi('People.tsx', `export const People = () => <><span className="rounded-full">{initials}</span>
+      <i>{item.initials}</i><b>{peerInitials(p.name, p.id)}</b><u>{user.name.charAt(0).toUpperCase()}</u>
+      <p>{word.charAt(0).toUpperCase() + word.slice(1)}</p><Embed initialPicks={initialPicks}>{initialPicks}</Embed></>;\n`);
+    assert.match((await scanKept('--kept', keptSnap)).tail, /initials-avatar 4 \(was 0\)/);
+
+    const planPath = join(work, 'plan.json');
     const goodEvidencePath = join(work, 'good-evidence.json');
     const badEvidencePath = join(work, 'bad-evidence.json');
+    const url = 'https://app.example/workspace';
+    const plan = {
+      target: 'app',
+      flows: Array.from({ length: 7 }, (_, i) => ({
+        id: `F${i}`, url, action: `Open dashboard ${i}`, expected: `dashboard-${i}`,
+      })),
+    };
+    const results = plan.flows.map(({ id, expected }) => ({ id, url, observed: expected, pass: true }));
     const goodEvidence = {
       dom_audit_pass: true,
       dom_issues_count: 0,
@@ -248,19 +350,85 @@ export async function runRecastCoreTests() {
       wave2_pileup_files: 0,
       project_checks_pass: true,
       rendered_ui_pass: true,
-      flows: [{ action: 'Save', expected: 'Persist', observed: 'Saved after reload', pass: true }],
+      flows: results,
+      theme_surfaces: { light: 'light' },
+      keyboard: { selects: [], dialogs: [] },
       accessibility_pass: true,
       responsive_pass: true,
       performance_pass: true,
     };
+    const grade = (flows, baseline = plan) => evaluateQualityGate({ ...goodEvidence, flows }, baseline).verdict;
+    const replaceFirst = change => [{ ...results[0], ...change }, ...results.slice(1)];
+    assert.deepEqual({
+      complete: grade(results), reordered: grade([...results].reverse()),
+      partial: grade(results.slice(0, 1)), repeated: grade(Array(7).fill(results[0])),
+      substituted: grade(replaceFirst({ id: 'F7' })), extra: grade([...results, results[0]]),
+      noPlan: evaluateQualityGate(goodEvidence).verdict,
+      duplicatePlan: grade(results, { ...plan, flows: [...plan.flows, plan.flows[0]] }),
+      prototype: grade(replaceFirst({ url: 'file:///tmp/.recast/index.html' })),
+      wrongRoute: grade(replaceFirst({ url: url + '/other' })),
+      wrongOrigin: grade(replaceFirst({ url: 'https://other.example/workspace' })),
+      wrongItem: grade(replaceFirst({ observed: 'dashboard-1', expected: 'dashboard-1' })),
+    }, {
+      complete: 'PASS', reordered: 'PASS', partial: 'UNVERIFIED', repeated: 'UNVERIFIED',
+      substituted: 'UNVERIFIED', extra: 'UNVERIFIED', noPlan: 'UNVERIFIED', duplicatePlan: 'UNVERIFIED',
+      prototype: 'FAIL', wrongRoute: 'FAIL', wrongOrigin: 'FAIL', wrongItem: 'FAIL',
+    });
+    for (const badUrl of ['file:///tmp/.recast/index.html', 'https://app.example/.recast/index.html',
+      'https://app.example/%2Erecast/mockups/r01/index.html', 'https://user:pass@app.example/workspace', '/workspace', 'data:text/html,preview', null]) {
+      const invalid = { ...plan, flows: plan.flows.map(row => ({ ...row, url: badUrl })) };
+      assert.equal(grade(results.map(row => ({ ...row, url: badUrl })), invalid), 'UNVERIFIED');
+    }
+    const nonFileProtoPlan = { target: 'prototype', flows: [{ id: 'F0', url: 'https://app.example/mock.html', action: 'Open', expected: 'ok' }] };
+    assert.equal(evaluateQualityGate({ ...goodEvidence, flows: [{ id: 'F0', url: 'https://app.example/mock.html', observed: 'ok', pass: true }] }, nonFileProtoPlan).verdict, 'UNVERIFIED', 'prototype target must reject non-file: URLs');
+    for (const invalid of [null, {}, { ...plan, target: 'unknown' }, { ...plan, flows: [null] },
+      { ...plan, flows: [] }, { ...plan, flows: plan.flows.map(row => ({ ...row, action: ' ' })) },
+      { ...plan, flows: plan.flows.map((row, i) => ({ ...row, ...results[i] })) }]) {
+      assert.equal(grade(results, invalid), 'UNVERIFIED');
+    }
+    assert.equal(grade(replaceFirst({ url: null })), 'UNVERIFIED');
+    assert.equal(grade(replaceFirst({ pass: false })), 'FAIL');
+    assert.equal(grade([...results, { ...results[0], pass: false }]), 'FAIL');
+    writeFileSync(planPath, JSON.stringify(plan));
     writeFileSync(goodEvidencePath, JSON.stringify(goodEvidence));
     writeFileSync(badEvidencePath, JSON.stringify({ ...goodEvidence, wiring_dropped: 2, critic_verdict: 'fix' }));
 
-    const passProc = await spawnNode([join(SCRIPTS_DIR, 'privacy-gate.mjs'), 'check-quality', '--evidence', goodEvidencePath, '--json']);
+    const quality = [join(SCRIPTS_DIR, 'privacy-gate.mjs'), 'check-quality', '--json'];
+    const missingPlan = await spawnNode([...quality, '--evidence', goodEvidencePath]);
+    assert.equal(missingPlan.code, 2);
+    assert.match(missingPlan.stderr, /--plan/);
+    const passProc = await spawnNode([...quality, '--plan', planPath, '--evidence', goodEvidencePath]);
     assert.equal(passProc.code, 0);
     assert.equal(JSON.parse(passProc.stdout).verdict, 'PASS');
+    assert.equal(JSON.parse(passProc.stdout).target, 'app');
 
-    const failProc = await spawnNode([join(SCRIPTS_DIR, 'privacy-gate.mjs'), 'check-quality', '--evidence', badEvidencePath, '--json']);
+    const receipt = [...quality, '--plan', planPath, '--evidence', goodEvidencePath, '--snapshot', keptSnap];
+    assert.equal((await spawnNode(receipt)).code, 0);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS, current/);
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(keptUi, 'Card.tsx'), later, later);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'an edit after QA needs another run');
+    // Reset future mtime to now, refresh QA receipt, then verify deleting a file AND reverting a file (even with old mtime) both mark QA stale.
+    const now = new Date();
+    utimesSync(join(keptUi, 'Card.tsx'), now, now);
+    assert.equal((await spawnNode(receipt)).code, 0);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS, current/);
+    rmSync(join(keptUi, 'card.css'));
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'deleting a file after QA must mark QA stale');
+    assert.equal((await spawnNode(receipt)).code, 0);
+    writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\n');
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(join(keptUi, 'client.ts'), past, past);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'reverting a file after QA must mark QA stale even with older mtime');
+    // A new --before snapshot at the same path must not inherit an old .qa.json receipt.
+    rmSync(keptSnap);
+    assert.equal((await spawnNode([join(SCRIPTS_DIR, 'slop-scan.mjs'), keptUi, '--before', keptSnap, '--json'])).code, 0);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: not run\./, 'new snapshot must invalidate stale .qa.json');
+    // Snapshot path validation must reject missing files AND directories.
+    assert.equal((await spawnNode([...receipt.slice(0, -1), join(work, 'missing.json')])).code, 2, 'reject a receipt for an unknown snapshot');
+    assert.equal((await spawnNode([...receipt.slice(0, -1), keptUi])).code, 2, 'reject a directory passed to --snapshot');
+
+    const failProc = await spawnNode([...quality, '--plan', planPath, '--evidence', badEvidencePath]);
     assert.equal(failProc.code, 1);
     assert.equal(JSON.parse(failProc.stdout).verdict, 'FAIL');
 
@@ -280,8 +448,38 @@ export async function runRecastCoreTests() {
       ['responsive_pass', false],
       ['performance_pass', false],
     ]) {
-      const q = evaluateQualityGate({ ...goodEvidence, [field]: badVal });
+      const q = evaluateQualityGate({ ...goodEvidence, [field]: badVal }, plan);
       assert.equal(q.eligible, false, `quality gate should reject ${field}=${badVal}`);
+    }
+    const verdict = change => evaluateQualityGate({ ...goodEvidence, ...change }, plan).verdict;
+    const refPlan = { ...plan, references: [{ id: 'R1', source: 'dashboard example', job: 'filter motion' }] };
+    const note = { id: 'R1', observed: 'Focal card carries the total', motion: 'Bars grow 220ms ease-out', applied: 'Projects header' };
+    const withRefs = references => evaluateQualityGate({ ...goodEvidence, references }, refPlan).verdict;
+    assert.equal(withRefs([note]), 'PASS');
+    for (const bad of [undefined, [], [{ ...note, id: 'R2' }], [{ ...note, motion: ' ' }], [{ ...note, applied: undefined }]]) {
+      assert.equal(withRefs(bad), 'UNVERIFIED', 'a reference counts only once it was observed and used');
+    }
+    assert.equal(evaluateQualityGate(goodEvidence, { ...plan, references: [] }).verdict, 'PASS', 'references stay optional');
+    for (const badRefType of ['', 'R1', 123, { id: 'R1' }, true]) {
+      const q = evaluateQualityGate(goodEvidence, { ...plan, references: badRefType });
+      assert.equal(q.verdict, 'UNVERIFIED', `non-array plan.references (${JSON.stringify(badRefType)}) must return UNVERIFIED without throwing`);
+      assert(q.failed_criteria.includes('references'));
+    }
+    assert.equal(evaluateQualityGate({ ...goodEvidence, references: Array(4).fill(note) }, { ...plan, references: ['R1', 'R2', 'R3', 'R4'].map(id => ({ ...refPlan.references[0], id })) }).verdict, 'UNVERIFIED', 'at most three examples per screen');
+    const select = { before: 'Recent', expected: 'Name', observed: 'Name' };
+    const dialog = { tab_contained: true, escape_closed: true, focus_returned: true };
+    const keyboard = { selects: [select], dialogs: [dialog] };
+    assert.equal(verdict({ keyboard, theme_surfaces: { light: 'light', dark: 'dark' } }), 'PASS');
+    assert.equal(verdict({ keyboard: { ...keyboard, selects: [select, { ...select, observed: 'Recent' }] } }), 'FAIL');
+    for (const key of Object.keys(dialog)) {
+      assert.equal(verdict({ keyboard: { ...keyboard, dialogs: [{ ...dialog, [key]: false }] } }), 'FAIL');
+    }
+    for (const theme_surfaces of [undefined, {}, { light: 'light', dark: 'light' }, { dark: 'unknown' }, { other: 'other' }]) {
+      assert.equal(verdict({ theme_surfaces }), 'UNVERIFIED');
+    }
+    for (const incomplete of [undefined, {}, { dialogs: [] }, { selects: [null], dialogs: [] },
+      { ...keyboard, selects: [{ ...select, before: 'Name' }] }, { ...keyboard, dialogs: [{ tab_contained: true }] }]) {
+      assert.equal(verdict({ keyboard: incomplete }), 'UNVERIFIED');
     }
     console.log('[css-var scan & quality-gate CLI] OK');
 
@@ -291,11 +489,7 @@ export async function runRecastCoreTests() {
       'skills/recast/LICENSE',
       'skills/recast/NOTICE.md',
       'skills/recast/SKILL.md',
-      'skills/recast/references/audit-and-direction.md',
-      'skills/recast/references/creative-synthesis.md',
-      'skills/recast/references/design-before-code.md',
-      'skills/recast/references/senior-craft-recipes.md',
-      'skills/recast/references/stateful-qa-critic.md',
+      ...refFiles,
     ];
     for (const rel of publicFilesToAudit) {
       const content = readFileSync(join(ROOT, rel), 'utf8');

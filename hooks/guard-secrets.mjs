@@ -59,8 +59,16 @@ const EXCLUDE_SPACE_FLAG_COMMANDS = new Set([
   'ls', 'gls', 'tree', 'du', 'fd', 'rclone', 'ag', 'ack',
 ]);
 const INTERPRETER_COMMANDS = new Set([
-  'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'python', 'python3', 'node', 'ruby', 'perl', 'eval', 'exec',
+  'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'python', 'python3', 'node', 'bun', 'deno', 'ruby', 'perl', 'eval', 'exec',
 ]);
+const INLINE_KEY_PROP_RUNTIMES = new Set(['node', 'bun', 'deno', 'python', 'python3']);
+const RUNTIME_OPTION_VALUES = new Set([
+  '-r', '--require', '--preload', '--import', '--conditions', '--input-type', '--loader', '--experimental-loader',
+  '-C', '--cwd', '--config', '--env-file', '--env-file-if-exists', '--ext', '-m', '-W', '-X',
+  '-c', '--cert', '--import-map', '--lock',
+]);
+const DENO_EVAL_VALUE_FLAGS = new Set(['-c', '--config', '--cert', '--import-map', '--lock', '--ext', '--env-file']);
+const DENO_EVAL_BOOL_FLAGS = new Set(['-p', '--print', '-q', '--quiet', '--no-check', '--no-config', '--no-lock', '--no-remote', '--no-npm', '--cached-only', '--v8-flags']);
 
 function unquoteShellWord(word) {
   let out = '';
@@ -69,13 +77,18 @@ function unquoteShellWord(word) {
   let escaped = false;
   for (let i = 0; i < word.length; i++) {
     const ch = word[i];
+    const next = word[i + 1];
     if (escaped) {
       out += ch;
       escaped = false;
       continue;
     }
     if (ch === '\\' && !inSingle) {
-      escaped = true;
+      if (!inDouble || next === '$' || next === '`' || next === '"' || next === '\\' || next === '\n') {
+        escaped = true;
+        continue;
+      }
+      out += ch;
       continue;
     }
     if (ch === "'" && !inDouble) {
@@ -116,8 +129,9 @@ function hasShellExpansion(word) {
       continue;
     }
     if (!inSingle) {
-      if (ch === '`' || (ch === '$' && next === '(')) return true;
-      if (!inDouble && (ch === '<' || ch === '>') && next === '(') return true;
+      if (ch === '`' || (ch === '$' && (next === '(' || /[A-Za-z0-9_@*#?$!{-]/.test(next || '')))) return true;
+      if (!inDouble && ch === '$' && next === "'") return true;
+      if (!inDouble && (ch === '<' || ch === '>' || ch === '=') && next === '(') return true;
     }
   }
   return false;
@@ -206,13 +220,445 @@ function dropNoteBody(command) {
   return end < 0 || COULD_RUN_FILE_RE.test(after) ? command : `${header}\n${after}`;
 }
 
+// Inside JS/TS/Python inline code (-e/-c or quoted script heredocs), bare property accesses like `o.Key`,
+// `items[0].key`, or `e.key` are not file paths; keep every quoted string literal intact and fail closed on
+// ambiguous or unclosed syntax so `readFileSync("server.key")` can never be desynchronized.
+const UNQUOTED_KEY_PROP_RE = /(?<![/\\<>.])\b[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*\??\.key\b/gi;
+const BRACKET_KEY_PROP_RE = /(?<=[\])])\??\.key\b/gi;
+
+function replaceUnquotedKeyProps(plain) {
+  return plain
+    .replace(UNQUOTED_KEY_PROP_RE, '__prop__')
+    .replace(BRACKET_KEY_PROP_RE, '.__prop__');
+}
+
+function stripPythonKeyProps(code) {
+  let out = '';
+  let plain = '';
+  const flush = () => {
+    if (!plain) return;
+    out += replaceUnquotedKeyProps(plain);
+    plain = '';
+  };
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === '#') {
+      flush();
+      const nl = code.indexOf('\n', i);
+      if (nl < 0) {
+        out += code.slice(i);
+        return out;
+      }
+      out += code.slice(i, nl + 1);
+      i = nl;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      // Fail closed on Python f-strings / t-strings containing `{` (PEP 701/750 allow nested quote reuse).
+      const prefix = plain.match(/(?:^|[^A-Za-z0-9_])([rRuUbBfFtT]{1,2})$/)?.[1] || '';
+      const isFString = /[ft]/i.test(prefix);
+      flush();
+      const triple = code.slice(i, i + 3) === ch.repeat(3);
+      const delim = triple ? ch.repeat(3) : ch;
+      let j = i + delim.length;
+      let closed = false;
+      while (j < code.length) {
+        if (code[j] === '\\') {
+          if (isFString && code[j + 1] === '{') return code;
+          j += 2;
+          continue;
+        }
+        if (isFString && code[j] === '{') return code;
+        if (!triple && code[j] === '\n') return code;
+        if (triple ? code.startsWith(delim, j) : code[j] === ch) {
+          j += delim.length;
+          closed = true;
+          break;
+        }
+        j++;
+      }
+      if (!closed) return code;
+      out += code.slice(i, j);
+      i = j - 1;
+      continue;
+    }
+    plain += ch;
+  }
+  flush();
+  return out;
+}
+
+function stripJsKeyProps(code) {
+  let out = '';
+  let plain = '';
+  const templateBraceStack = [];
+  const flush = () => {
+    if (!plain) return;
+    out += replaceUnquotedKeyProps(plain);
+    plain = '';
+  };
+  const scanTemplateBody = (startIdx) => {
+    let j = startIdx;
+    while (j < code.length) {
+      const c = code[j];
+      if (c === '\\') {
+        j += 2;
+        continue;
+      }
+      if (c === '`') {
+        out += code.slice(startIdx, j + 1);
+        return j;
+      }
+      if (c === '$' && code[j + 1] === '{') {
+        out += code.slice(startIdx, j + 2);
+        templateBraceStack.push(0);
+        return j + 1;
+      }
+      j++;
+    }
+    return -1;
+  };
+
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i];
+    const next = code[i + 1];
+    if (ch === '/' && next === '/') {
+      flush();
+      const nl = code.indexOf('\n', i);
+      if (nl < 0) {
+        out += code.slice(i);
+        return templateBraceStack.length === 0 ? out : code;
+      }
+      out += code.slice(i, nl + 1);
+      i = nl;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      flush();
+      const end = code.indexOf('*/', i + 2);
+      if (end < 0) return code;
+      out += code.slice(i, end + 2);
+      i = end + 1;
+      continue;
+    }
+    // Fail closed if `/` could open a regex containing quotes, escapes, `/*`, `[...//`, or `{}` inside a template.
+    if (ch === '/') {
+      const nl = code.indexOf('\n', i + 1);
+      const lineEnd = nl < 0 ? code.length : nl;
+      const restLine = code.slice(i + 1, lineEnd);
+      const bracketIdx = restLine.indexOf('[');
+      if (bracketIdx !== -1 && restLine.indexOf('//', bracketIdx) !== -1) return code;
+      const nextSlash = code.indexOf('/', i + 1);
+      if (nextSlash !== -1 && nextSlash < lineEnd) {
+        const between = code.slice(i + 1, nextSlash);
+        if (
+          /['"`\\]/.test(between) ||
+          code[nextSlash + 1] === '*' ||
+          (code[nextSlash + 1] === '/' && between.includes('[')) ||
+          (templateBraceStack.length > 0 && /[{}]/.test(between))
+        ) {
+          return code;
+        }
+      }
+      plain += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      flush();
+      let j = i + 1;
+      let closed = false;
+      while (j < code.length) {
+        if (code[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (code[j] === '\n') return code;
+        if (code[j] === ch) {
+          j++;
+          closed = true;
+          break;
+        }
+        j++;
+      }
+      if (!closed) return code;
+      out += code.slice(i, j);
+      i = j - 1;
+      continue;
+    }
+    if (ch === '`') {
+      flush();
+      out += '`';
+      const resumeIdx = scanTemplateBody(i + 1);
+      if (resumeIdx < 0) return code;
+      i = resumeIdx;
+      continue;
+    }
+    if (templateBraceStack.length > 0 && ch === '{') {
+      templateBraceStack[templateBraceStack.length - 1]++;
+      plain += ch;
+      continue;
+    }
+    if (templateBraceStack.length > 0 && ch === '}') {
+      const top = templateBraceStack[templateBraceStack.length - 1];
+      if (top > 0) {
+        templateBraceStack[templateBraceStack.length - 1] = top - 1;
+        plain += ch;
+      } else {
+        flush();
+        templateBraceStack.pop();
+        out += '}';
+        const resumeIdx = scanTemplateBody(i + 1);
+        if (resumeIdx < 0) return code;
+        i = resumeIdx;
+      }
+      continue;
+    }
+    plain += ch;
+  }
+  if (templateBraceStack.length > 0) return code;
+  flush();
+  return out;
+}
+
+function stripUnquotedKeyProps(code, lang) {
+  return lang === 'python' ? stripPythonKeyProps(code) : stripJsKeyProps(code);
+}
+
+function runtimeLang(cmdName, args = []) {
+  if (cmdName === 'python' || cmdName === 'python3') return 'python';
+  if (cmdName === 'node' || cmdName === 'bun' || cmdName === 'deno') return 'js';
+  if (cmdName === 'ardia' && args[0] === 'browse' && args[1] === 'script') return 'js';
+  return null;
+}
+
+// Inspects every unquoted heredoc on `line` (script or non-script) so non-script bodies are skipped verbatim.
+function inspectLineHeredoc(line) {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  let segStart = 0;
+  let found = null;
+  let heredocCount = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    const next = line[i + 1];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && !inSingle) {
+      escaped = true;
+      continue;
+    }
+    if (!inSingle && (ch === '`' || (ch === '$' && (next === '(' || next === '{')))) return { bail: true };
+    if (!inSingle && !inDouble && ch === '$' && next === "'") return { bail: true };
+    if (!inSingle && !inDouble && ch === '(' && next === '(') return { bail: true };
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (inSingle || inDouble) continue;
+    if (ch === '#') {
+      if (line.slice(i + 1).includes('<<')) return { bail: true };
+      if (i === 0 || /[\s;|&()<>`]/.test(line[i - 1])) break;
+    }
+    const isRedirect = line[i - 1] === '>' || (ch === '&' && next === '>');
+    if (ch === ';' || ch === '(' || ch === ')' || ch === '`' || ((ch === '&' || ch === '|') && !isRedirect)) {
+      if (found && found.segEnd === undefined) found.segEnd = i;
+      if ((ch === '&' || ch === '|') && next === ch) i++;
+      segStart = i + 1;
+      continue;
+    }
+    if (ch === '<' && next === '<' && line[i + 2] !== '<' && line[i - 1] !== '<') {
+      heredocCount++;
+      const m = line.slice(i).match(/^<<(-?)\s*(?:(['"])([^'"\s]+)\2(?=$|[\s;|&()<>])|([^\s;|&()<>]+))/);
+      if (!m) return { bail: true };
+      if (!m[2] && /['"\\]/.test(m[4])) return { bail: true };
+      found = {
+        dash: m[1] === '-',
+        quoted: Boolean(m[2]),
+        tag: m[2] ? m[3] : m[4],
+        opStart: i,
+        opEnd: i + m[0].length,
+        segStart,
+        segEnd: undefined,
+      };
+      i += m[0].length - 1;
+    }
+  }
+  if (inSingle || inDouble || escaped || heredocCount > 1) return { bail: true };
+  if (!found) return null;
+  let lang = null;
+  if (found.quoted) {
+    const segEnd = found.segEnd ?? line.length;
+    const ownerSeg = `${line.slice(found.segStart, found.opStart)} ${line.slice(found.opEnd, segEnd)}`.trim();
+    const words = ownerSeg.match(SHELL_WORD_RE) || [];
+    const [cmdName, ...args] = unwrapCommandTokens(words);
+    lang = runtimeLang(cmdName, args);
+  }
+  return { dash: found.dash, tag: found.tag, lang };
+}
+
+function sanitizeCodeHeredocs(command) {
+  const lines = command.split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const hd = inspectLineHeredoc(line);
+    if (hd?.bail) {
+      out.push(...lines.slice(i));
+      break;
+    }
+    if (hd) {
+      const end = lines.findIndex((candidate, idx) =>
+        idx > i && (hd.dash ? candidate.replace(/^\t+/, '') === hd.tag : candidate === hd.tag)
+      );
+      if (end < 0) {
+        out.push(...lines.slice(i));
+        break;
+      }
+      out.push(line);
+      const body = lines.slice(i + 1, end).join('\n');
+      out.push(hd.lang ? stripUnquotedKeyProps(body, hd.lang) : body);
+      out.push(lines[end]);
+      i = end;
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+function isRedirectToken(word) {
+  return /^(\d*|&)[<>]/.test(word);
+}
+
+function isStandaloneRedirect(word) {
+  return /^(\d*|&)[<>]+(?:&!?|[|!])?$/.test(word);
+}
+
+function nextNonRedirectIndex(words, startIdx) {
+  let idx = startIdx;
+  while (idx < words.length && isRedirectToken(words[idx])) {
+    idx += isStandaloneRedirect(words[idx]) ? 2 : 1;
+  }
+  return idx;
+}
+
+function isCodeFlag(cmdName, arg) {
+  if (cmdName === 'python' || cmdName === 'python3') return arg === '-c';
+  if (cmdName === 'node' || cmdName === 'bun') return /^-[ep]+$/.test(arg) || arg === '--eval' || arg === '--print';
+  return false;
+}
+
+function sanitizeInlineCodeArgs(command) {
+  return splitShellSegments(command)
+    .map((segment) => {
+      const words = segment.match(SHELL_WORD_RE) || [];
+      const [cmdName] = unwrapCommandTokens(words);
+      if (!cmdName || !INLINE_KEY_PROP_RUNTIMES.has(cmdName)) return segment;
+      const lang = runtimeLang(cmdName);
+      let cmdIdx = -1;
+      for (let i = 0; i < words.length; i++) {
+        if (isRedirectToken(words[i])) {
+          if (isStandaloneRedirect(words[i])) i++;
+          continue;
+        }
+        if (words[i].replace(/^['"\\]+|['"]+$/g, '').replace(/^.*\//, '') === cmdName) {
+          cmdIdx = i;
+          break;
+        }
+      }
+      if (cmdIdx < 0) return segment;
+      const updated = [...words];
+      let changed = false;
+      let denoEvalMode = false;
+      for (let i = cmdIdx + 1; i < updated.length; i++) {
+        if (isRedirectToken(updated[i])) {
+          if (isStandaloneRedirect(updated[i])) i++;
+          continue;
+        }
+        const unquoted = unquoteShellWord(updated[i]);
+        if (unquoted === '--') break;
+        if (cmdName === 'deno' && !denoEvalMode && unquoted === 'eval') {
+          denoEvalMode = true;
+          continue;
+        }
+        if (denoEvalMode) {
+          if (!unquoted.startsWith('-')) {
+            if (!hasShellExpansion(updated[i])) {
+              updated[i] = stripUnquotedKeyProps(unquoted, lang);
+              changed = true;
+            }
+            break;
+          }
+          if (DENO_EVAL_VALUE_FLAGS.has(unquoted)) {
+            i = nextNonRedirectIndex(updated, i + 1);
+            continue;
+          }
+          if (DENO_EVAL_BOOL_FLAGS.has(unquoted) || /^--(?:ext|config|cert|import-map|lock|env-file|allow-|unstable)/.test(unquoted)) {
+            continue;
+          }
+          // Fail closed on unknown flags before Deno eval code so a flag's file argument is never stripped.
+          break;
+        }
+        if ((cmdName === 'python' || cmdName === 'python3') && unquoted === '-m') break;
+        if (isCodeFlag(cmdName, unquoted)) {
+          const codeIdx = nextNonRedirectIndex(updated, i + 1);
+          if (codeIdx < updated.length && !hasShellExpansion(updated[codeIdx])) {
+            updated[codeIdx] = stripUnquotedKeyProps(unquoteShellWord(updated[codeIdx]), lang);
+            changed = true;
+          }
+          if (cmdName === 'python' || cmdName === 'python3') break;
+          i = codeIdx;
+          continue;
+        }
+        if ((cmdName === 'node' || cmdName === 'bun') && /^--(?:eval|print)=/.test(unquoted) && !hasShellExpansion(updated[i])) {
+          const eq = unquoted.indexOf('=');
+          updated[i] = `${unquoted.slice(0, eq + 1)}${stripUnquotedKeyProps(unquoted.slice(eq + 1), lang)}`;
+          changed = true;
+          continue;
+        }
+        if (RUNTIME_OPTION_VALUES.has(unquoted)) {
+          i = nextNonRedirectIndex(updated, i + 1);
+          continue;
+        }
+        if (!unquoted.startsWith('-')) break;
+      }
+      return changed ? updated.join(' ') : segment;
+    })
+    .join('\n');
+}
+
+function findShellCArg(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = unquoteShellWord(args[i]);
+    if (a === '--') return null;
+    if (!a.startsWith('-') && !a.startsWith('+')) return null;
+    if ((a === '-o' || a === '+o' || /^-[a-zA-Z]*o$/.test(a)) && !a.includes('c')) {
+      i++;
+      continue;
+    }
+    if (/^-[a-zA-Z]*c$/.test(a)) {
+      let codeIdx = i + 1;
+      if (codeIdx < args.length && unquoteShellWord(args[codeIdx]) === '--') codeIdx++;
+      return codeIdx < args.length ? args[codeIdx] : null;
+    }
+  }
+  return null;
+}
+
 const PATCH_PATH_RE =/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
 
-export function checkSecretsEvent(ev) {
+export function checkSecretsEvent(ev, depth = 0) {
   if (!ev) return null;
   if (ev.toolName === 'apply_patch') {
     const target = [...ev.command.matchAll(PATCH_PATH_RE)].map((m) => m[1].trim()).find(isSensitiveFilePath);
-    return target ? checkSecretsEvent({ ...ev, toolName: 'Edit', command: '', filePath: target }) : null;
+    return target ? checkSecretsEvent({ ...ev, toolName: 'Edit', command: '', filePath: target }, depth) : null;
   }
   if (isFileTool(ev.toolName) && isSensitiveFilePath(ev.filePath)) {
     return `Blocked by Hanster guard-secrets: direct access to sensitive file "${ev.filePath}" is denied. Inspect safe templates (.env.example) or ask the user to handle secrets directly.`;
@@ -222,14 +668,34 @@ export function checkSecretsEvent(ev) {
     if (KEYCHAIN_DUMP_RE.test(cmd)) {
       return 'Blocked by Hanster guard-secrets: dumping raw macOS Keychain passwords via "security ... -w" is denied.';
     }
-    if (SAFE_METADATA_ONLY_RE.test(cmd) && !/[|;&`]/.test(cmd)) return null;
-    if (!READ_COMMAND_RE.test(cmd) && !/<[\s]*[^\s]/.test(cmd) && !/\b(python|python3|node|ruby|perl)\b/.test(cmd)) {
+    if (SAFE_METADATA_ONLY_RE.test(cmd) && !/[|;&`\n]|\$\(|[<>=]\(/.test(cmd)) return null;
+    if (depth === 0 && !READ_COMMAND_RE.test(cmd) && !/<[\s]*[^\s]/.test(cmd) && !/\b(python|python3|node|bun|deno|ruby|perl)\b/.test(cmd)) {
       return null;
     }
-    const tokens = dropExcludeFlags(dropJqFilters(dropNoteBody(cmd))).match(TOKEN_RE) || [];
+    let prepared = sanitizeCodeHeredocs(dropNoteBody(cmd));
+    if (depth < 2) {
+      const remainingSegments = [];
+      for (const segment of splitShellSegments(prepared)) {
+        const words = segment.match(SHELL_WORD_RE) || [];
+        const [cmdName, ...args] = unwrapCommandTokens(words);
+        const codeArg = /^(?:sh|bash|zsh)$/.test(cmdName || '') ? findShellCArg(args) : null;
+        if (codeArg && !hasShellExpansion(codeArg)) {
+          const nestedReason = checkSecretsEvent({ ...ev, command: unquoteShellWord(codeArg) }, depth + 1);
+          if (nestedReason) return nestedReason;
+          const codeIdx = words.indexOf(codeArg);
+          const outerWords = codeIdx >= 0 ? words.filter((_, idx) => idx !== codeIdx) : words;
+          remainingSegments.push(outerWords.join(' '));
+          continue;
+        }
+        remainingSegments.push(segment);
+      }
+      prepared = remainingSegments.join('\n');
+    }
+    const sanitized = sanitizeInlineCodeArgs(dropExcludeFlags(dropJqFilters(prepared)));
+    const tokens = sanitized.match(TOKEN_RE) || [];
     for (const tok of tokens) {
-      // Also split quoted strings on whitespace and punctuation so `bash -c "cat .env"` and `python3 -c "open('.env')"` cannot bypass tokenization.
-      const subParts = tok.split(/[\s'"()\[\],`]+/).filter(Boolean);
+      // Also split quoted strings and shell parameter braces so `bash -c "cat .env"` and `${q}server.key${q}` cannot bypass tokenization.
+      const subParts = tok.split(/[\s'"()\[\]{},`$]+/).filter(Boolean);
       for (const part of [tok, ...subParts]) {
         const stripped = part.replace(/^<+/, '').replace(/^[^=]+=/, '');
         if (isSensitiveFilePath(stripped)) {

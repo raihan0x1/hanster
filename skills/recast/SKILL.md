@@ -5,20 +5,32 @@ description: "Audit and improve an existing UI, originate a bespoke visual direc
 
 # Recast
 
-Audit -> first-principles direction and interview -> polish plan -> implement once -> live QA.
+Audit the actual task, choose the shortest path to a working preview, refine it with the user, then prove the result in a browser.
 
-Work in the user's language. Start from their actual product, medium, and primary task. Originate standalone visual systems from first principles without copying sibling repos or external template packs. Reuse decisions already made. For an explicit audit, prototype, or QA **only** request, honor that boundary and name the deliverable tested. Never report app QA from an audit or prototype.
+Work in the user's language. Honor explicit scope and format first. Audit-only and QA-only requests stop at findings. A prototype-only request stops at the tested prototype. Never claim app QA from a prototype.
 
-- For **Web/App UI**, run Phase 1–4 below.
-- For **static brand & repo visual assets** (logos, emblems, README banners, OG social previews), skip DOM/UI phases and follow [brand-assets.md](./references/brand-assets.md) directly.
+**Clarify surface and style before building when the request is open or vague.** First check `.recast/brief.md`, `DESIGN.md`, and `~/.agents/recast/taste.md` so settled choices are never re-asked. Asking one short multiple-choice round beats guessing and rebuilding. Use the client's interactive multiple-choice tool when available, or short numbered options with a recommended default first. Skip anything the user already answered, settled with a reference or existing UI, or explicitly delegated ("just build it / you pick").
+
+**1. Group the request into one of four surfaces** (if vague — e.g. "build something for a coffee shop" — ask which surface first):
+
+- **New landing page, launch or showcase (`Persuade` / `Experience`)** → read [landing pages](./references/persuade-pages.md) and work from it alone. Skip the phases, mockup folders and other references below unless it points to them. Lock one of its six styles first (ask one short multiple-choice question for style and primary visitor action when missing), then build directly. For an **existing** landing page or showcase, use Section 2 + Phases 1–4 and apply [landing pages](./references/persuade-pages.md) in Phase 2.
+- **App, dashboard, console or store tool (`Operate`)** → for a **new** app with no existing UI or settled design, ask one compact multiple-choice batch covering **style/density** (`daylight-cards` daylight editorial panels, `workbench` mineral-steel master-detail, or `telemetry` obsidian ops bento — defined in [creative synthesis](./references/creative-synthesis.md)), **theme** (`light`, `dark`, or `both`), and **primary task** when unclear; then follow Phases 1–4. For an **existing** app redesign, audit first in Phase 1 and resolve open direction choices in Phase 2.
+- **Docs, editorial site or catalog (`Read`)** → when new, clarify reading vs browse/search/filter focus and theme; then follow Phases 1–4.
+- **Static brand asset (`Asset`)** → logos, banners, OG cards and repo headers → use [brand assets](./references/brand-assets.md) directly.
+
+**2. Choose the build path from the repo** (for existing UI, `Operate`, and `Read` surfaces; state the default and why):
+
+- **Polish only** keeps the layout and identity. Fix the affected frontend controls or states directly (skip surface/style questions).
+- **Existing UI** or **approved design** (even for a new app) → **Direct Code**. Try unsettled details in real components. An approved HTML preview is a visual reference for implementation.
+- **No UI and no settled design** → **Design First (Design Before Code)** with interactive offline HTML. Also use it on explicit request. For a radical alternative that cannot be tried cheaply in place, explain the translation cost and get agreement before switching paths. A reference file alone is not a request for another mockup.
 
 ## Phase 1 — Audit the existing experience
 
-Read [audit and direction](./references/audit-and-direction.md). Inspect the brief, product docs, existing `DESIGN.md`, routes, live callers, shared controls, and actual task flows. **Visually open real in-repo assets** (existing logos, screenshots, artwork, and `.woff2` fonts inside the target project) so you never hallucinate cheap vector substitutes -- while keeping sibling repos opt-in only. Check responsive layout, keyboard, loading, empty, failure, success, and interruption. Keep production files untouched. When the app cannot run, state which findings are source-only.
+Read [audit and direction](./references/audit-and-direction.md). If `.recast/brief.md` exists, continue from it. If `~/.agents/recast/taste.md` exists, read it before proposing visuals. It holds the user's standing preferences, so don't ask for references it already covers. The current request and the project's `DESIGN.md` take priority over it. Recover the task, prior decisions and supplied references from the conversation. Inspect product docs, `DESIGN.md`, routes, live callers and shared controls. Open real project assets, fonts and rendered references. Keep sibling repos opt-in. Test responsive layout, keyboard, loading, empty, failure, success and interruption. Capture the starting screen privately at comparable sizes. Leave app files untouched and label source-only observations.
 
-If the user supplied URLs, `.html` files, or component catalogs as references, render them live in a browser (sanitizing broken export attributes in a temp copy if needed) to inspect actual visuals, typography, and motion -- never read static HTML blind.
+For a new surface, establish the task, content, states and constraints. Skip checks for nonexistent source or routes. For existing UI, record wiring before edits.
 
-From the project root, substitute the installed skill path, UI source root, and a fresh private file in a temporary directory. Keep its path through QA.
+From the project root, substitute the installed skill path, UI source root and a fresh private temporary file. Keep the snapshot through QA.
 
 ```sh
 node <skill-dir>/scripts/slop-scan.mjs <ui-root> --before <snapshot> --json
@@ -28,42 +40,61 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 **Show the audit before asking for a direction.** Give prioritized findings, including what's still broken. Connect location and evidence -> user impact -> applicable standard or heuristic -> proposed fix -> observable acceptance check. Keep a checklist with stable IDs, including deferred items and evidence gaps. Separate defects from aesthetic choices. Don't bury a broken core flow under polish.
 
-## Phase 2 — Synthesize direction and plan polish
+## Phase 2 — Recommend a direction and agree on scope
 
-1. Read [creative synthesis](./references/creative-synthesis.md) and run its **Subtractive Slop Kill Gate** first. Originate at least one **genuinely standalone direction** native to the target medium using one of its three authentic visual paths (Typographic & Hairline Architecture, Live Product / Real-Data Specimen, or Original Art-Directed Visual Asset). Only offer "Sync with existing sibling brand" as an explicit optional choice when relevant -- never copy a sibling repo's artwork or palette unasked. Explain what changes, why it addresses specific findings, what the user gains, and what they give up.
-2. **Visual Self-Critique on EVERY Preview:** Before showing **any** visual preview (Phase 2 direction preview, inline visual, banner/OG, or Phase 3 `r01`), render it in a real browser/Chromium, run `slop-scan.mjs` + `page-check.mjs`, and **visually open the rendered PNG/WebP screenshot** to catch and strip generic AI slop (corner radial glows, pill + ALL-CAPS eyebrows, chip strips, nested stat boxes, pulsing static dots, hand-coded `<svg>` heroes outside the [vector-only host exception](./references/creative-synthesis.md#vector-only-hosts), or duplicated inventories). Verify every visual from rendered output rather than source code or file size alone.
-3. **Interview one decision at a time.** Read docs and code first. Ask the highest-impact unresolved question, present viable options with pros and cons, give a recommendation tied to evidence, then wait. Let each answer determine the next question. Resolve conflicts and dependencies until direction, scope, and behavior are clear. No fixed question count. Record explicit choices, rejections, and delegated defaults. Never infer approval from silence.
-4. **Polish plan.** Use [craft recipes](./references/senior-craft-recipes.md) to map decisions into precise fixes for hierarchy, dark-mode legibility, copy, spacing, controls, states, motion, and accessibility -- each mapped to a shared owner and a test. For landing pages, launches, and product stories, also read [persuade pages](./references/persuade-pages.md) and render its worked example before planning the flow and motion. Show what stays, what changes, and why. No app edits yet.
-5. Establish the scope if still unknown. **Polish only** preserves the layout and visual identity. **Redesign** includes the same fixes with an agreed structural or visual change. For redesign, offer exactly two implementation paths unless already chosen.
-   - **Design First (Design Before Code)** lets the user try and revise offline interactive HTML in a browser before app changes. Recommend it when the direction needs visual validation. It adds a translation step.
-   - **Direct Code** goes straight to real components and state. Recommend it when the direction is settled. Revisions cost more in production code.
+1. Reuse the user's choices. For an open design, use [creative synthesis](./references/creative-synthesis.md) to recommend one original composition grounded in the product. Name what stays, what changes and the task it improves. For polish or a settled design, preserve the agreed composition.
+2. Ask only about a material unresolved trade-off, one decision at a time. Explain the alternatives on the user's screen and recommend one. Skip answered or delegated questions. Get approval of nontrivial scope before edits. Never infer approval from silence.
+3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. When redesigning an existing landing page also apply [landing pages](./references/persuade-pages.md). For app screens use the control and behaviour tables in [motion and feel](./references/motion-and-feel.md) (sections 4 and 5).
 
-## Phase 3 — Implement once
+**Every preview** (including inline visuals and revisions) must pass the [render and visual review](./references/creative-synthesis.md#5-choreography--mandatory-render-and-look-gate). Run `slop-scan.mjs` and `page-check.mjs` on the relevant source and page. Inspect desktop and mobile captures. Try the primary task by pointer and keyboard, including changed selects and dialogs. Resolve defects before presenting.
 
-**Design First only.** Follow [design-before-code](./references/design-before-code.md) and its **Full `r01` Ready Gate**. Check the host's validator, its size and element limits, and what the preview pane can load before building. Build an offline interactive revision under `.recast/mockups/` with bundled local `.woff2` fonts, complete in-scope pages (`<= 6` routes), working agreed interactive artifacts, and live choreography. Self-audit with `slop-scan.mjs`, `dom-audit.mjs`, and visually inspected desktop/mobile screenshots in light and dark before opening it via `scripts/preview.mjs`. Repeat feedback -> revise -> reopen until the user explicitly approves that revision for implementation. Keep app code, dependencies, and the project's `DESIGN.md` untouched until then. Approval of a direction alone does not approve a later revision.
+## Phase 3 — Build and revise in place
 
-**Polish only and Direct Code** skip mockups. For multi-route Direct Code, implement and exercise the highest-impact route as a One-Screen Pilot before applying shared changes everywhere. This is an internal implementation check.
+**Design First only.** Follow [design-before-code](./references/design-before-code.md) and its **Full `r01` Ready Gate**. Open the interactive revision under `.recast/mockups/` or the requested single file via `scripts/preview.mjs`. For prototype-only work stop at the tested preview. Otherwise revise and reopen until explicitly approved for implementation. Keep app code, dependencies and `DESIGN.md` untouched during review.
 
-Apply the agreed plan once. Translate approved layouts, tokens, authentic assets, interactions, and motion to real state and components. Keep the chosen anchor as the anti-drift reference for decisions. Preserve unrelated work when updating existing design documentation. Never port placeholder data or prototype event handlers into production.
+**Before frontend edits**, inspect Git status and the intended base. For a redesign use a new feature branch or isolated worktree by default. Respect a designated task branch, preserve unrelated work and never reset or stash it. If Git is unavailable, disclose that and isolate edits. No production writes, real sends or deploys.
+
+**Direct Code and polish skip HTML.** Preview, revise and test the app on the working branch. If blocked, share the blocker and runnable path. Only redesigns need the rollout checkpoint below.
+
+1. Build a **One-Screen Pilot** on the highest-impact real route with its shell and interactions. Reuse shared primitives and keep visual changes local to the pilot.
+2. For data-dependent screens verify a **populated state** and the **empty state**. Trace the visible content to the actual response. If local data is missing, use an existing local sample or a reversible, clearly labeled fixture matching the contract. Verify the user can see it at the shared URL after reload. Never import production data just to fill a preview. If unavailable, identify what remains unverified.
+3. Share the **live preview** URL and one task to try. Keep revisions on that route. Get **explicit approval** of the rendered direction before extending shared styles or implementing remaining routes. Honor prior rollout approval or explicit delegation. Liking a preview alone does not authorize app edits.
+
+### Revision loop
+
+Long sessions lose earlier instructions. Reread this loop, the brief and the taste file after a context summary or resume. For each round of feedback:
+
+1. **Fix what was named and keep what was liked.** "Too plain" asks for stronger content, scale or color. "Too busy" asks for clearer priority. Deleting elements alone answers neither.
+2. **Give every metric, label and icon a job.** Name the decision it helps with or replace it. Use one icon library. Skip tinted icon boxes and the same icon on every row. Show people with [avatars](./references/senior-craft-recipes.md), not initials.
+3. **Try real volume.** Check 1, 10 and 80 items plus the longest real name in every view the user can switch to.
+4. **After a color or theme change**, open the menus, dialogs and drawers in each theme and visit every changed route. Look for leftovers of the old palette.
+5. **Read all of `kept_check.summary`** from `slop-scan.mjs --kept`. Resolve its findings or say why one stays.
+6. **Treat a new endpoint or access rule as backend work.** Build it with a test for a user who must not see the data (use `forge` when installed). Get an independent review (`verdict` when installed) before commit.
+
+**When the user names a library, link or asset**, even in passing, save it under Picks in `.recast/brief.md` with when to use it. Check Picks and the taste file before choosing icons, avatars, fonts or images. If a pick should apply to every project, offer to add it to the taste file.
+
+**One screen per session.** Update `.recast/brief.md` after each approval. When a screen is approved and checked, recommend a new session for the next one and give its opening line, such as `/recast continue from .recast/brief.md`.
+
+Keep the chosen anchor as the anti-drift reference. Carry only approved layouts, tokens, assets and motion into real state and components. Preserve unrelated design decisions. Never port placeholder metrics or prototype handlers.
 
 - Use the fix ladder. 1. Delete clutter/duplication -> 2. Reuse accessible house controls -> 3. Native platform when it fits closed and open -> 4. Adjust the exact value -> 5. Add only what the task needs.
 - Discover existing project Select components through shared UI exports and live callers. Prefer an accessible match, with a native fallback when appropriate (no blanket ban, no new dependency). Check the open menu too.
-- Change shared primitives first. Run lint and typecheck early. Then cover selected routes, table action alignment, conditional pagination, sorting, race handling, real confirmations, focus, and reduced motion as applicable. Run project lint, typecheck, tests, and build where defined.
+- At rollout update shared primitives first. Run lint and typecheck early. Cover selected routes, table action alignment, conditional pagination, sorting, races, real confirmations, focus and reduced motion. Run project lint, typecheck, tests and build where defined.
 
 ## Phase 4 — QA and verdict
 
-Go directly to [stateful QA](./references/stateful-qa-critic.md) after implementation on **every** path. Run the wiring check against the same source root and original snapshot.
+Run [stateful QA](./references/stateful-qa-critic.md) on **every** `Operate`, `Read`, and existing-UI path (new standalone landing pages use `page-check.mjs --landing` per [landing pages](./references/persuade-pages.md), and static assets use [brand assets](./references/brand-assets.md)). For existing UI, reuse the original source root and wiring snapshot.
 
 ```sh
 node <skill-dir>/scripts/slop-scan.mjs <ui-root> --kept <snapshot> --json
-node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route>
+node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route> [--landing]
 ```
 
-`page-check.mjs` runs `dom-audit.mjs` in both themes and adds width, touch, and motion checks. Run it per route and fix until it passes. Where it reports BLOCKED, evaluate `dom-audit.mjs --print` in the host's browser instead.
+`page-check.mjs` probes both OS preferences, widths, words covered by art, touch and motion. `--landing` adds pacing, scroll response and press feedback for long pages. Inspect its reviews even on exit 0. Verify each supported theme in the app. On signed-in routes or when blocked, use `dom-audit.mjs --print` in the host browser and record any remaining coverage gaps.
 
-Review the final rendered UI visually, resolve DOM and open-state reviews, and perform 4-Pillar Validation on live flows, accessibility, responsiveness, and performance. Retest the audit checklist on the running result. A build or clean DOM alone cannot prove that a button works.
+Review the rendered UI, resolve DOM and open-state reviews, and run 4-Pillar Validation against the full plan.
 
-Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --evidence <private-qa.json> --json` with real observations. Report PASS, FAIL, BLOCKED, or UNVERIFIED with evidence, remaining problems, and deferred scope. Fix failures within scope, rerun affected checks and regressions, then report the latest verdict. Only PASS counts as passing. Work is never automatically uploaded or used to retrain models.
+Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --snapshot <snapshot> --json` before each commit. Omit `--snapshot` when there is none. Later edits make the result stale, and `--kept` reports that. Fix in-scope failures and rerun affected checks and regressions. Report the target, latest verdict (PASS, FAIL, BLOCKED or UNVERIFIED), evidence and deferred scope. Work is never automatically uploaded or used to retrain models.
 
 End with `Next:` naming remaining blockers to fix before re-running `recast` QA when FAIL/BLOCKED/UNVERIFIED; once QA reports PASS, `Next: verdict` (independent code-review skill) or `Next: /launch` when those skills are installed, or a plain next-step summary when running `recast` standalone; or `Next: Done` for audit/prototype-only requests.
 

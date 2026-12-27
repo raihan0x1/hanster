@@ -91,7 +91,7 @@ flowchart TB
 
 **Kapan dipakai:** Pakai saat kamu bingung harus mulai dari mana, punya beberapa permintaan sekaligus, atau mau cek apakah skill dari GitHub lain layak dipakai. Kalau kamu sudah hafal skill yang dituju (atau cuma ubah 1 baris kode), langsung saja tanpa `/ask-hanster`.
 
-**Hasil akhirnya:** Saran tahap + 1 contoh prompt siap salin (tanpa mengubah file), atau eksekusi bertahap yang berhenti hanya di 3 **Stop Point** (titik berhenti wajib untuk minta izin kamu: setelah rencana disepakati, sebelum push/rilis, dan sebelum aksi yang tidak bisa dibatalkan), atau vonis `Skip`, `Absorb idea`, atau `Keep as Tool Skill`.
+**Hasil akhirnya:** Saran tahap + 1 contoh prompt siap salin (tanpa mengubah file), atau eksekusi bertahap yang berhenti hanya di **Stop Point** (titik berhenti wajib untuk minta izin kamu: setelah rencana disepakati, sebelum push/rilis, sebelum batch CLI headless paralel di kuota langganan, dan sebelum aksi yang tidak bisa dibatalkan), atau vonis `Skip`, `Absorb idea`, atau `Keep as Tool Skill`.
 
 > **Contoh prompt:** `/ask-hanster Benerin bug kupon checkout, tambah ekspor faktur CSV, lalu cek apa yang bermasalah di repo ini.`
 > **Yang terjadi selanjutnya:** Agen memecah ketiga tugas jadi daftar berurutan, menjelaskan singkat kenapa mulai dari situ, langsung mengerjakan langkah pertama, dan hanya berhenti di Stop Point.
@@ -173,16 +173,16 @@ flowchart TB
 
 #### `recast`
 
-**Buat apa:** Mengurus kualitas UI dan tampilan dari awal sampai akhir: audit langsung di browser, arah visual orisinal (kalau kamu kasih URL/HTML referensi, agen membukanya langsung di browser), wawancara satu keputusan per giliran, rencana poles, implementasi sekali jalan, dan **QA** (*Quality Assurance*, pengecekan kualitas langsung).
+**Buat apa:** Mengaudit dan merancang tampilan UI/UX di browser nyata lewat 4 kelompok permukaan (`Persuade`/`Experience` dengan 6 style landing page, `Operate` untuk aplikasi/dashboard, `Read` untuk docs/katalog, dan `Asset` untuk grafis merek). Bila arah masih terbuka, agen bertanya singkat dulu soal permukaan/style sebelum menulis kode, lalu memakai kembali referensi dan umpan balik dari sesi yang sama.
 
-**Kapan dipakai:** Pakai untuk audit tampilan, poles antarmuka, desain ulang halaman, landing page, perbaikan mode gelap/aksesibilitas, atau prototipe HTML interaktif. Untuk arsitektur kode belakang layar pakai `blueprint`, dan untuk uji endpoint non-UI pakai `prove`.
+**Kapan dipakai:** Pakai untuk audit tampilan saja, perbaikan aksesibilitas/kontras, poles kontrol yang bermasalah (**Polish only**), desain ulang lewat satu layar asli di branch baru (**Direct Code** — default untuk frontend yang sudah ada), landing page baru dari nol, atau prototipe HTML interaktif offline di `.recast/mockups/` / `.recast/index.html` (**Design First**). Untuk arsitektur backend/kode non-UI, pakai `blueprint`.
 
-**Hasil akhirnya:** Temuan berbasis bukti, lalu kamu memilih **Polish only** (poles tanpa ubah tata letak), **Design First** (mockup HTML offline di `.recast/mockups/` lengkap dengan font lokal untuk kamu coba dan revisi dulu), atau **Direct Code** (langsung ke kode asli). Setiap jalur ditutup dengan QA langsung berisi vonis `PASS`, `FAIL`, `BLOCKED`, atau `UNVERIFIED`.
+**Hasil akhirnya:** Temuan audit berbasis bukti nyata, pratinjau langsung (data contoh maupun kondisi kosong), pemeriksaan tema, navigasi keyboard, fokus dialog, gerak/scroll, dan laporan QA dengan status `PASS`, `FAIL`, `BLOCKED`, atau `UNVERIFIED`.
 
 > **Contoh prompt:** `Pakai recast untuk audit halaman Pesanan di mode gelap, tes tombol Escape dan Enter pada menu jumlah baris, laporkan temuan saja.`
 > **Yang terjadi selanjutnya:** Agen menjalankan pengecekan DOM dan keyboard langsung, merangkum bug beserta bukti dan cara tesnya, lalu berhenti tanpa mengedit kode aplikasi.
 
-[Instruksi skill](../skills/recast/SKILL.md)
+[Instruksi skill](../skills/recast/SKILL.md) · [Landing pages](../skills/recast/references/persuade-pages.md) · [Motion & feel](../skills/recast/references/motion-and-feel.md) · [Photos](../skills/recast/references/photos.md) · [Brand assets](../skills/recast/references/brand-assets.md)
 
 ---
 

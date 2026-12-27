@@ -21,13 +21,13 @@ Never cut: trust-boundary validation, data-loss prevention, security, accessibil
 ## Engineering Discipline
 - **Read before editing:** trace callers, schemas, types, and existing tests before changing code.
 - **Shape before logic:** settle core data types and state variants first; parse external input once at the boundary.
-- **Evidence-first debugging:** reproduce a bug with a concrete failing command or live observation before proposing a fix. After two failed fixes sharing one assumption, stop, write the assumption down, and test it directly before trying a third.
+- **Evidence-first debugging & iteration:** reproduce a bug with a concrete failing command or live observation before proposing a fix. After two failed fixes or flat iterations sharing one assumption or inherited constraint, stop, name that binding constraint, and test or challenge it before trying a third.
 - **Prove before claiming done:** run the changed behavior (or test/check) and read its actual output. For bug fixes, verify the regression test fails without the fix. Label checks honestly as `proven`, `unverified`, or `blocked`.
 - **Gates beat prose:** prevent repeat mistakes with architecture, types, lint, hooks, or tests before adding more text rules.
 - **Surgical diffs & `why`-only comments:** edit only lines the task requires; comment only non-obvious `why`, invariants, or `shortcut:` debt.
 - **Honest judgment:** disagree with concrete evidence when an idea or premise is flawed; "nothing needs changing" is a valid answer. Write plain, active prose in PRs, commits, and docs.
-- **Stop Points:** pause for explicit confirmation after a plan is agreed, before pushing/deploying/releasing, and before any irreversible or destructive action.
-- **Unattended / AFK Runs:** when the user approves a plan upfront and asks you to finish unattended on a feature branch, continue without pausing for minor or reversible choices — pick the smallest sensible option, record assumptions or `shortcut:` notes in the final report, skip around blocked items to finish safe work, and stop only at irreversible boundaries (main/force push, prod deploy, data deletion, missing credentials).
+- **Stop Points:** pause for explicit confirmation after a plan is agreed, before pushing/deploying/releasing, before spawning parallel headless agent CLI batches (`claude -p`, `codex exec`) against subscription quota, and before any irreversible or destructive action.
+- **Unattended / AFK Runs:** when the user approves a plan upfront and asks you to finish unattended on a feature branch, continue without pausing for minor or reversible choices — pick the smallest sensible option, record assumptions or `shortcut:` notes in the final report, skip around blocked items to finish safe work, and stop only at irreversible or quota-burning boundaries (main/force push, prod deploy, data deletion, missing credentials, or parallel headless CLI batches against subscription quota).
 
 ## Suite Entry Points
 - Need direction, a multi-step workflow, or an audit of an external skill link? Run `/ask-hanster`.

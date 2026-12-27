@@ -261,7 +261,7 @@ function drawTide(){
 }
 
 /* A ship from the side. Origin is stern and waterline; L is length, D is draught, both in pixels. */
-const rect=(x,y,w,h,f,r=0)=>`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${r}" fill="var(--${f})"/>`;
+const rect=(x,y,w,h,f,r=0)=>`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(0,w).toFixed(1)}" height="${Math.max(0,h).toFixed(1)}" rx="${r}" fill="var(--${f})"/>`;
 const panes=(x,y,n,gap,w=5,h=4)=>Array.from({length:n},(_,i)=>rect(x+i*gap,y,w,h,'hull')).join('');
 const house=(x,f,h,w=44)=>rect(x,-f-h,w,h,'house')+rect(x-6,-f-h,w+12,9,'house')+panes(x-2,-f-h+3,Math.floor((w+6)/8),8)+panes(x+6,-f-h+17,Math.floor((w-8)/9),9)+panes(x+6,-f-h+28,Math.floor((w-8)/9),9)+rect(x-20,-f-h*.72,12,h*.72,'boot')+rect(x-20,-f-h*.72,12,5,'hull')+rect(x+w/2,-f-h-15,2,15,'hull');
 const load={

@@ -47,6 +47,8 @@ Even when the repo already has `AGENTS.md` or older docs, treat Hanster Suite as
 
 Ask the user to confirm ("all yes", or per-item overrides such as keeping or wiping specific items). Wait for explicit confirmation before modifying or removing any file.
 
+**Empty or new folder:** when there are no project files, agent docs or legacy footprints, nothing can be lost and the user's request is the approval. Write the smallest blueprint that fits, say what you assumed about the stack, and continue with the task they named.
+
 ## 3. Backup, clean, write & verify
 
 1. **Back up outside the repo first:** Copy every approved file/folder scheduled for removal to `~/.hanster-backups/setup-hanster/<repo>/<timestamp>/` before deleting (keep `.bak` copies out of the repository).

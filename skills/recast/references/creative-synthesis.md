@@ -4,16 +4,16 @@ Load in **Phase 2 and Phase 3** whenever originating a visual direction, redesig
 
 ---
 
-## 0. Originality, Medium Honesty & Subtractive Slop Kill Gate
+## 0. Compose around the task, then remove clutter
 
-Run this gate **before** adding a single surface, card, or graphic:
-
-1. **Originality First (No Silent Sibling-Repo Borrowing):** Never copy artwork, palettes, or layouts from a sibling repo (such as another website or portfolio) unless the user asks to unify brands or selects a "Sync existing brand" option during the interview. Always originate at least one **genuinely standalone direction** native to the target deliverable's own domain and medium.
-2. **Medium Honesty (Subtract Before You Add):** Fit craft to the actual medium instead of forcing SaaS dashboard widgets onto every surface:
+1. **Originality First (No Silent Sibling-Repo Borrowing).** For an open direction, design one composition using the target product's own material. Use sibling artwork or brand tokens only on request. Respect a settled design and the parts the user already likes.
+2. **Give the eye a useful starting point.** Name the decision a user makes first. Give the information that answers it more weight through scale, placement, density or contrast. Make the next action easy to find. Choose a detail specific to this product. In a workflow library, a small preview of actual connected steps helps users identify a workflow before opening it. In a text-heavy tool, a well-set comparison row may do the job.
+3. **Check the source.** Trace each metric, status or visualization to a field or calculation. When data is missing, show an honest empty state or choose a supported signal. Label simulations in prototypes. Preserve the visual idea without inventing live numbers.
+4. **Medium Honesty.** Fit the work to the surface.
    - **Web App (`Operate`):** task hierarchy, spatial workbenches, real data visualization, fast keyboard/mouse ergonomics.
    - **Editorial, Docs & Profile README (`Read` / static Markdown):** restraint, sharp typographic scale, generous whitespace, real assets, zero redundant tables or cards repeating native host UI (e.g. GitHub Pinned Repos).
    - **Static Raster Banners & OG Images:** compose HTML with bundled `.woff2` fonts + authentic or generated imagery, render at 2x Retina to WebP/PNG in a headless browser, and visually inspect the output. Reserve inline `<svg>` strictly for geometric icons, path wordmarks, hairlines, and data-driven charts -- never hand-code `<svg>` hero cards with generic OS system fonts. Hosts that accept only vector scenes follow [Vector-Only Hosts](#vector-only-hosts).
-3. **5-Second "Generic AI Template" Kill List:** If **any** of these appear in a preview, inline visual, banner, or mockup, strip and rework BEFORE showing the user:
+5. **5-Second "Generic AI Template" Kill List.** Rework every occurrence below before showing the preview. When removing something useful, keep its function and restore hierarchy through real content, spacing, scale or color.
    - Blurry corner radial-gradient orb or neon glow behind a dark rounded box.
    - Floating handle/status pill paired with a tracked ALL-CAPS eyebrow (`CITY, ID . UTC+7`, `PUBLISHED ECOSYSTEM`).
    - Horizontal strip of 4+ tiny bordered tech/feature chip pills.
@@ -57,8 +57,10 @@ Derive color systems from the physical world of the product rather than default 
 |---|---|---|---|---|
 | Hospitality, culture, editorial, portfolio | Warm rag paper & botanical ink | Soft warm paper (`L 94-97%`, warm hue) + cream raised cards | Deep forest or midnight indigo (`L 14-22%`) with warm off-white `--on-panel` | 1 warm signature accent (ochre, vermilion, amber) + optional muted tint |
 | Developer tools, infra, knowledge engines | Mineral steel or architectural hairline | Crisp light stone or slate-steel ground with 1px structural hairlines | Deep graphite/obsidian rim (`L 12-16%`) with crisp light ink | 1 surgical instrument hue (emerald, cobalt, lime) for active state & focal signals |
-| Trading, telemetry, real-time ops | Obsidian matte telemetry | Matte obsidian (`L 12-15%`) with +3-4% L surface ladder (no dark drop shadows) | 1 solid high-chroma focal card (dark ink on emerald/lime/amber) or inverted light parity | 1 focal accent + restrained semantic gain/loss colors |
-| Consumer SaaS, commerce, studio | Daylight editorial canvas | Soft off-white canvas + pure white framed elevation cards | Deep ink band (`L 14-18%`) for proof/footer anchor | 1 brand hue on primary action & active markers |
+| Trading, telemetry, real-time ops (`telemetry`) | Obsidian matte telemetry | Matte obsidian (`L 12-15%`) with +3-4% L surface ladder (no dark drop shadows) | 1 solid high-chroma focal card (dark ink on emerald/lime/amber) or inverted light parity | 1 focal accent + restrained semantic gain/loss colors |
+| Consumer SaaS, commerce, studio (`daylight-cards`) | Daylight editorial canvas | Soft off-white canvas + pure white framed elevation cards | Deep ink band (`L 14-18%`) for proof/footer anchor | 1 brand hue on primary action & active markers |
+
+*(Operate style presets: `daylight-cards` = Daylight editorial canvas + calm framed cards/focal split; `workbench` = Mineral steel/hairline + Master-Detail Split Workbench; `telemetry` = Obsidian matte telemetry + 12-Column Asymmetric Telemetry Bento.)*
 
 **Mathematical Token Harmony (`color-mix`):**
 Derive muted inks, hairlines, and soft wells directly from `--ink` and `--bg` (and `--on-panel` / `--panel` inside inverted chapters) so every neutral shares the canvas temperature:
@@ -120,7 +122,7 @@ Apply **only** when the product owns live datasets, real state, or interactive w
 - **Mandatory Render -> Vision Self-Critique Gate (ALL Visual Outputs):** Never present an HTML preview, inline visual, static banner, or `r01` mockup based on source code or file size alone. Always:
   1. Render it in a real browser/Chromium across target themes (Light & Dark) and viewports.
   2. Run `slop-scan.mjs` and `dom-audit.mjs` against the rendered preview to verify `0` Wave-2 pile-ups, `0` `svg-system-font-hero`, `0` `unloaded-webfonts`, `0` `low-contrast-text`, `0` `unloaded-css-image`, and `0` `stuck-hidden-reveal`.
-  3. **Open the rendered PNG/WebP screenshot with your image viewer** and inspect it ruthlessly against the Section 0 Kill List. If anything reads like a generic AI template, delete the slop and re-render before showing the user.
+  3. **Open the rendered PNG/WebP screenshot** and check Section 0. In five seconds, identify the primary task, the strongest visual element and the detail specific to this product. Compare with the last liked render. If the result feels bare or interchangeable, strengthen what carries meaning. If it feels crowded, simplify competing elements. Re-render and check again.
 
 ---
 

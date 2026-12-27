@@ -14,6 +14,7 @@ You are the front desk and mentor of the **Hanster Suite** ([suite-map.md](./ref
 
 Before replying to a project request, do a quick read-only check of the current directory:
 - Is this a code repository, and does a **Project Blueprint** (`AGENTS.md`, `CODING_STANDARDS.md`, `GLOSSARY.md`, `DESIGN.md`) exist?
+- Are there active milestone or handoff pointers (`.recast/brief.md`, `docs/agents/tracker.md`, `docs/HANDOFF.md`) listing remaining screens or slices? Read them before recommending `/launch` or assuming a branch is complete.
 - Which Hanster skills are installed right now? Never claim an uninstalled skill is ready to invoke.
 
 Do not block work if `/setup-hanster` has not run yet. If the repo lacks a blueprint and setup would help, add one short line at the end mentioning `/setup-hanster`.
@@ -48,9 +49,9 @@ Use this when the user wants work done now.
    - If the matched **Worker Skill** is installed in this host, invoke or read and follow its `SKILL.md` directly.
    - If the matched capability is a user-invoked **Orchestrator Skill**, carry out its core discipline directly in this session (or suggest running its slash command in a fresh turn) without claiming that slash command ran.
    - Keep following the chosen path on subsequent turns in this chat so the user does not need to type `/ask-hanster` again for the same task.
-4. **Honor the 3 Stop Points (and Unattended / AFK Runs):**
-   - Always pause for explicit confirmation: (1) after a non-trivial plan, design, or scope is agreed (before editing code), (2) before pushing to a protected branch, opening a public release, or deploying, and (3) before any irreversible or destructive action (data deletion, schema drop, force-push, history rewrite).
-   - **Unattended / AFK mode:** once the user approves a plan upfront and asks to run unattended on a feature branch, continue without stopping for minor reversible choices, log assumptions and `shortcut:` notes in the closing report, work around blocked items to finish safe tasks, and pause only at irreversible boundaries.
+4. **Honor the Stop Points (and Unattended / AFK Runs):**
+   - Always pause for explicit confirmation: (1) after a non-trivial plan, design, or scope is agreed (before editing code), (2) before pushing to a protected branch, opening a public release, or deploying, (3) before spawning parallel headless agent CLI batches (`claude -p`, `codex exec`) against subscription quota, and (4) before any irreversible or destructive action (data deletion, schema drop, force-push, history rewrite).
+   - **Unattended / AFK mode:** once the user approves a plan upfront and asks to run unattended on a feature branch, continue without stopping for minor reversible choices, log assumptions and `shortcut:` notes in the closing report, work around blocked items to finish safe tasks, and pause only at irreversible or quota-burning boundaries.
 5. **Close each phase cleanly:** when finishing a major phase (Plan → Build → Test → Deploy), read [phase-boundaries.md](./references/phase-boundaries.md) and end with a 1-line `Phase boundary:` move (`Continue`, `/clear`, handoff, subagent, or `/compact`) plus a `Next:` line naming the next stage skill — or `Next: Done` when the task is genuinely finished.
 
 ### Mode C — Evaluate an external skill link ("do we need this skill?")

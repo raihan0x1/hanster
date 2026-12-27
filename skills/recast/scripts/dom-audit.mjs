@@ -77,26 +77,88 @@ export async function runDomAuditInBrowser() {
     return op;
   }
 
-  function effectiveBgInfo(el) {
+  // A ground can be a positioned sibling instead of an ancestor. Returns the topmost one lying fully under el.
+  const siblingLayers = new WeakMap();
+  function getPositionedSiblings(parent) {
+    let list = siblingLayers.get(parent);
+    if (list) return list;
+    list = [];
+    const children = parent.children || [];
+    for (let idx = 0; idx < children.length; idx++) {
+      const layer = children[idx];
+      const cs = getComputedStyle(layer);
+      if (!/^(?:absolute|fixed)$/.test(cs.position) || cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const fill = parseRgba(cs.backgroundColor);
+      const image = (cs.backgroundImage && cs.backgroundImage !== 'none') || /^(?:canvas|video|img)$/i.test(layer.tagName);
+      if ((!image && !(fill && fill.a >= 0.99)) || effectiveOpacity(layer) < 0.99) continue;
+      list.push({
+        layer,
+        idx,
+        position: cs.position,
+        z: parseInt(cs.zIndex, 10) || 0,
+        fill,
+        image: Boolean(image),
+        rect: layer.getBoundingClientRect(),
+      });
+    }
+    siblingLayers.set(parent, list);
+    return list;
+  }
+
+  function siblingGround(el, branch) {
+    const parent = branch.parentElement;
+    if (!parent) return null;
+    const layers = getPositionedSiblings(parent);
+    if (!layers.length) return null;
+    const inside = el.getBoundingClientRect();
+    const own = getComputedStyle(branch);
+    const raised = own.position && own.position !== 'static';
+    const ownZ = parseInt(own.zIndex, 10) || 0;
+    const branchIdx = Array.prototype.indexOf.call(parent.children || [], branch);
+    let best = null;
+    for (const item of layers) {
+      if (item.layer === branch) continue;
+      const before = item.idx < branchIdx;
+      const under = raised ? item.z < ownZ || (item.z === ownZ && before) : item.z < 0;
+      if (!under) continue;
+      const r = item.rect;
+      const follows = item.position === 'fixed' && r.height >= vh * 0.9; // behind the words wherever they scroll
+      if (r.left > inside.left + 1 || r.right < inside.right - 1 || (!follows && (r.top > inside.top + 1 || r.bottom < inside.bottom - 1))) continue;
+      if (!best || item.z >= best.z) best = { z: item.z, color: item.image ? null : item.fill, hasBgImage: item.image };
+    }
+    return best;
+  }
+
+  function effectiveBgInfo(el, solidOnly = false, fallbackRoot = null) {
     const translucent = [];
     let cur = el;
     while (cur && cur.nodeType === 1) {
       const cs = getComputedStyle(cur);
       const parsed = parseRgba(cs.backgroundColor);
-      if (parsed && parsed.a >= 0.99) {
+      const image = cs.backgroundImage && cs.backgroundImage !== 'none';
+      if (parsed && parsed.a >= 0.99 && !(solidOnly && image)) {
         let out = parsed;
         for (let i = translucent.length - 1; i >= 0; i--) {
           out = compositeOver(translucent[i], out);
         }
         return { color: out, hasBgImage: false };
       }
-      if (cs.backgroundImage && cs.backgroundImage !== 'none') {
+      if (image) {
         return { color: null, hasBgImage: true };
       }
       if (parsed && parsed.a > 0) translucent.push(parsed);
+      const ground = solidOnly ? null : siblingGround(el, cur);
+      if (ground) {
+        const color = ground.color && translucent.reduceRight((out, layer) => compositeOver(layer, out), ground.color);
+        return { color, hasBgImage: ground.hasBgImage };
+      }
       cur = cur.parentElement;
     }
-    if (translucent.length) {
+    if (!solidOnly && fallbackRoot) {
+      const color = translucent.reduceRight((out, layer) => compositeOver(layer, out), fallbackRoot);
+      return { color, hasBgImage: false };
+    }
+    if (!solidOnly && translucent.length) {
       const top = translucent.find((c) => c.a >= 0.75);
       if (top) return { color: top, hasBgImage: false };
     }
@@ -587,7 +649,357 @@ export async function runDomAuditInBrowser() {
   const slowCssImages = imageStates.filter((state) => state && !state.failed).map((state) => state.where);
   if (slowCssImages.length > 0) reviews.push('CSS image still loading after 5s: ' + slowCssImages.slice(0, 5).join(', '));
 
-  return { path: location.pathname, vw, pass: issues.length === 0, issues, reviews };
+  // 15. Theme colors set on the app shell do not reach menus mounted on <body>.
+  const shellMain = [...document.querySelectorAll('main, [role="main"]')].find((el) => el.getClientRects().length);
+  let shell = shellMain;
+  while (shell && shell.parentElement && shell.parentElement !== document.body) shell = shell.parentElement;
+  const colorVars = new Set();
+  const seenSheets = new WeakSet();
+  const collect = (rules) => {
+    for (const rule of rules) {
+      for (const name of rule.style || []) if (name.startsWith('--')) colorVars.add(name);
+      if (rule.cssRules) collect(rule.cssRules);
+      if (rule.styleSheet && !seenSheets.has(rule.styleSheet)) {
+        seenSheets.add(rule.styleSheet);
+        try { if (rule.styleSheet.cssRules) collect(rule.styleSheet.cssRules); } catch { /* cross-origin import */ }
+      }
+    }
+  };
+  if (shell) {
+    for (const sheet of document.styleSheets || []) {
+      if (seenSheets.has(sheet)) continue;
+      seenSheets.add(sheet);
+      // Cross-origin sheets refuse access.
+      try { collect(sheet.cssRules); } catch { /* unreadable */ }
+    }
+  }
+  const isColor = (v) => CSS.supports('color', v) || CSS.supports('color', 'hsl(' + v + ')');
+  const themeGap = (outside) => {
+    const a = getComputedStyle(shellMain);
+    const b = getComputedStyle(outside);
+    return [...colorVars].filter((name) => {
+      const inShell = a.getPropertyValue(name).trim();
+      const other = b.getPropertyValue(name).trim();
+      return inShell && other && inShell !== other && isColor(inShell) && isColor(other);
+    });
+  };
+  if (colorVars.size) {
+    const popups = [...document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], dialog[open]')]
+      .filter((el) => el.getClientRects().length && !shell.contains(el));
+    const leaked = new Set(popups.flatMap(themeGap));
+    if (leaked.size) {
+      issues.push({ id: 'portal-theme-mismatch', detail: 'open popup outside the app shell uses other theme values: ' + [...leaked].slice(0, 5).join(', ') + '. Set the theme class on <html>.' });
+    } else if (!popups.length) {
+      const gap = themeGap(document.body);
+      if (gap.length) reviews.push('Theme colors differ between the app shell and <body> (' + gap.slice(0, 4).join(', ') + '). Open each portalled menu and dialog and rerun.');
+    }
+  }
+
+  // 16. Indistinguishable active state in segmented toggles, tabs, and radiogroups (gray-on-gray active pills)
+  const colorDelta = (c1, c2) => (c1 && c2 ? Math.hypot(c1.r - c2.r, c1.g - c2.g, c1.b - c2.b) : 0);
+  const chroma = (c) => (c ? Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) : 0);
+  const isVisibleBox = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r || r.width <= 1 || r.height <= 1) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && effectiveOpacity(el) >= 0.05;
+  };
+  const visibleBorderSides = (cs) => {
+    const sides = [];
+    for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+      const w = parseFloat(cs['border' + side + 'Width']) || 0;
+      const st = cs['border' + side + 'Style'] || '';
+      const col = parseRgba(cs['border' + side + 'Color']);
+      if (w >= 1 && st && st !== 'none' && st !== 'hidden' && col && col.a >= 0.25) {
+        sides.push({ side, w, col });
+      }
+    }
+    return sides;
+  };
+  const isBgDistinct = (c1, c2) => Boolean(c1 && c2 && (contrastRatio(c1, c2) >= 1.35 || colorDelta(c1, c2) >= 35));
+  const colorKey = (c) => Math.round(c.r) + ',' + Math.round(c.g) + ',' + Math.round(c.b);
+  const rootDefaultBg = () => {
+    const scheme = (getComputedStyle(document.documentElement)?.colorScheme || '').toLowerCase();
+    const darkOnly = scheme.includes('dark') && !scheme.includes('light');
+    const darkBoth = scheme.includes('dark') && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    return darkOnly || darkBoth ? { r: 18, g: 18, b: 18, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
+  };
+  const splitTopCommas = (str) => {
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === '(') depth++;
+      else if (str[i] === ')') depth = Math.max(0, depth - 1);
+      else if (str[i] === ',' && depth === 0) {
+        parts.push(str.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    const tail = str.slice(start).trim();
+    if (tail) parts.push(tail);
+    return parts;
+  };
+  const visibleShadowSigs = (cs, refBg) => {
+    const raw = cs.boxShadow || '';
+    if (!raw || raw === 'none') return [];
+    const sigs = [];
+    for (const part of splitTopCommas(raw)) {
+      const colMatch = part.match(/(?:rgba?|hsla?|oklch|oklab|color)\([^)]*\)/i);
+      const col = colMatch ? parseRgba(colMatch[0]) : null;
+      if (!col || col.a < 0.25) continue;
+      const eff = refBg ? compositeOver(col, refBg) : col;
+      if (refBg && !isBgDistinct(eff, refBg)) continue;
+      const lens = [...part.replace(/(?:rgba?|hsla?|oklch|oklab|color)\([^)]*\)/gi, '').matchAll(/-?[\d.]+px/g)].map((m) => parseFloat(m[0]));
+      if (!lens.some((v) => Math.abs(v) >= 1.5)) continue;
+      sigs.push((/\binset\b/.test(part) ? 'in:' : '') + colorKey(eff) + ':' + lens.map((v) => Math.round(v * 2) / 2).join(','));
+    }
+    return sigs;
+  };
+  const visibleOutlineSig = (cs, refBg) => {
+    const st = cs.outlineStyle || '';
+    const w = parseFloat(cs.outlineWidth) || 0;
+    const col = parseRgba(cs.outlineColor);
+    if (!st || st === 'none' || st === 'hidden' || w < 1.5 || !col || col.a < 0.25) return '';
+    const eff = refBg ? compositeOver(col, refBg) : col;
+    if (refBg && !isBgDistinct(eff, refBg)) return '';
+    return colorKey(eff) + ':' + Math.round(w * 2) / 2;
+  };
+  const isZeroScaled = (cs) => {
+    const sc = (cs.scale || '').trim();
+    if (sc && sc !== 'none') {
+      const nums = sc.split(/\s+/).map(parseFloat).filter((n) => !Number.isNaN(n));
+      if (nums.some((n) => Math.abs(n) < 0.05)) return true;
+    }
+    const tf = cs.transform || '';
+    const m2 = tf.match(/^matrix\(([^)]+)\)/);
+    if (m2) {
+      const n = m2[1].split(',').map((s) => parseFloat(s.trim()));
+      if (n.length >= 4 && (Math.hypot(n[0], n[1]) < 0.05 || Math.hypot(n[2], n[3]) < 0.05)) return true;
+    }
+    const m3 = tf.match(/^matrix3d\(([^)]+)\)/);
+    if (m3) {
+      const n = m3[1].split(',').map((s) => parseFloat(s.trim()));
+      if (n.length >= 8 && (Math.hypot(n[0], n[1], n[2]) < 0.05 || Math.hypot(n[4], n[5], n[6]) < 0.05)) return true;
+    }
+    return false;
+  };
+  const pseudoSig = (el, elCs, pseudo, refBg) => {
+    const pcs = getComputedStyle(el, pseudo);
+    if (!pcs || pcs === elCs || !pcs.content || pcs.content === 'none' || pcs.content === 'normal') return '';
+    if (pcs.display === 'none' || pcs.visibility === 'hidden') return '';
+    const pOp = pcs.opacity !== undefined ? parseFloat(pcs.opacity) : 1;
+    if (Number.isNaN(pOp) || pOp < 0.05 || isZeroScaled(pcs)) return '';
+    const pw = parseFloat(pcs.width) || 0;
+    const ph = parseFloat(pcs.height) || 0;
+    const pbg = parseRgba(pcs.backgroundColor);
+    if (pw >= 1 && ph >= 1 && (pw >= 2 || ph >= 2) && pbg && pbg.a * pOp >= 0.05) {
+      const eff = refBg ? compositeOver(pbg, refBg, pOp) : pbg;
+      if (!refBg || isBgDistinct(eff, refBg)) return 'bg:' + colorKey(eff);
+    }
+    const sides = visibleBorderSides(pcs)
+      .map((s) => ({ ...s, eff: refBg ? compositeOver(s.col, refBg, pOp) : s.col, effAlpha: s.col.a * pOp }))
+      .filter((s) => s.effAlpha >= 0.05 && (!refBg || isBgDistinct(s.eff, refBg)));
+    if (sides.length > 0) return 'bd:' + sides.map((s) => s.side + ':' + colorKey(s.eff) + ':' + s.w).join(',');
+    return '';
+  };
+  const hasDistinctInnerIndicator = (activeEl, inactiveEl, aBg, iBg) => {
+    const collectBoxes = (root, refBg) => {
+      const rootText = (root.innerText || '').trim();
+      const parts = [];
+      for (const node of root.querySelectorAll?.('span, i, div') || []) {
+        const innerBtn = node.closest?.('button, a[href]');
+        if (innerBtn && innerBtn !== root && root.contains?.(innerBtn)) continue;
+        if (!isVisibleBox(node)) continue;
+        const nodeText = (node.innerText || '').trim();
+        // Skip sub-label count/status badges so they never mask a washed-out tab, while allowing full-label inner pills.
+        if (nodeText.length > 0 && (nodeText.length < rootText.length || /^\d+[+]?$/.test(nodeText))) continue;
+        const ncs = getComputedStyle(node);
+        const bg = parseRgba(ncs.backgroundColor);
+        const eff = bg && refBg ? compositeOver(bg, refBg, effectiveOpacity(node)) : bg;
+        if (bg && bg.a * effectiveOpacity(node) >= 0.25 && (!refBg || isBgDistinct(eff, refBg))) {
+          parts.push('bg:' + colorKey(eff));
+        }
+      }
+      return parts.join('|');
+    };
+    const aBox = collectBoxes(activeEl, iBg);
+    const iBox = collectBoxes(inactiveEl, iBg);
+    if (aBox && aBox !== iBox) return true;
+
+    const collectSvg = (root, ownBg) => {
+      let hasShape = false;
+      let hasFilled = false;
+      const colors = [];
+      for (const node of root.querySelectorAll?.('svg circle, svg ellipse, svg path, svg rect, svg polygon, svg polyline, svg line') || []) {
+        const innerBtn = node.closest?.('button, a[href]');
+        if (innerBtn && innerBtn !== root && root.contains?.(innerBtn)) continue;
+        const r = node.getBoundingClientRect();
+        const ncs = getComputedStyle(node);
+        const op = effectiveOpacity(node);
+        if (!r || ncs.display === 'none' || ncs.visibility === 'hidden' || op < 0.05) continue;
+        // Horizontal/vertical SVG <line>/<path> elements have 0 height or 0 width in getBoundingClientRect().
+        if (r.width <= 1 && r.height <= 1) continue;
+        const fill = parseRgba(ncs.fill);
+        if (fill && fill.a * op >= 0.35) {
+          const eff = ownBg ? compositeOver(fill, ownBg, op) : fill;
+          if (!ownBg || isBgDistinct(eff, ownBg)) {
+            hasShape = true;
+            hasFilled = true;
+            colors.push(eff);
+          }
+        }
+        const stroke = parseRgba(ncs.stroke);
+        const sw = parseFloat(ncs.strokeWidth) || 0;
+        if (stroke && stroke.a * op >= 0.35 && sw > 0) {
+          const eff = ownBg ? compositeOver(stroke, ownBg, op) : stroke;
+          if (!ownBg || isBgDistinct(eff, ownBg)) {
+            hasShape = true;
+            colors.push(eff);
+          }
+        }
+      }
+      return { hasShape, hasFilled, colors };
+    };
+    const aSvg = collectSvg(activeEl, aBg);
+    const iSvg = collectSvg(inactiveEl, iBg);
+    if (aSvg.hasShape && !iSvg.hasShape) return true;
+    if (aSvg.hasFilled && !iSvg.hasFilled) return true;
+    if (aSvg.colors.length > 0 && iSvg.colors.length > 0) {
+      return aSvg.colors.some((ac) =>
+        iSvg.colors.every((ic) => (chroma(ac) - chroma(ic) >= 45 && colorDelta(ac, ic) >= 45) || contrastRatio(ac, ic) >= 3.0)
+      );
+    }
+    return false;
+  };
+  const hasSiblingIndicator = (container, activeEl, inactiveEls, refBg) => {
+    if (!container || !container.querySelectorAll) return false;
+    const ar = activeEl.getBoundingClientRect();
+    const ir = inactiveEls[0]?.getBoundingClientRect();
+    const vertical = Boolean(ir && Math.abs(ir.top - ar.top) > Math.abs(ir.left - ar.left));
+    const memberSet = new Set([activeEl, ...inactiveEls]);
+    for (const node of container.querySelectorAll('*')) {
+      if (memberSet.has(node) || [...memberSet].some((m) => m.contains?.(node) || node.contains?.(m))) continue;
+      if (!isVisibleBox(node)) continue;
+      const ncs = getComputedStyle(node);
+      if (!/^(?:absolute|fixed)$/.test(ncs.position || '')) continue;
+      const nbg = parseRgba(ncs.backgroundColor);
+      const nbgOk = Boolean(nbg && nbg.a >= 0.25 && (!refBg || isBgDistinct(compositeOver(nbg, refBg), refBg)));
+      const nbdOk = visibleBorderSides(ncs).some((s) => !refBg || isBgDistinct(compositeOver(s.col, refBg), refBg));
+      if (!nbgOk && !nbdOk) continue;
+      const nr = node.getBoundingClientRect();
+      const overlaps = vertical
+        ? (r) => nr.right > r.left - 4 && nr.left < r.right + 4 && nr.bottom > r.top + 1 && nr.top < r.bottom - 1
+        : (r) => nr.right > r.left + 1 && nr.left < r.right - 1 && nr.bottom > r.top - 4 && nr.top < r.bottom + 4;
+      if (overlaps(ar) && inactiveEls.every((inEl) => !overlaps(inEl.getBoundingClientRect()))) return true;
+    }
+    return false;
+  };
+  const isActiveOption = (el) =>
+    el.getAttribute('aria-selected') === 'true' ||
+    el.getAttribute('aria-pressed') === 'true' ||
+    el.getAttribute('aria-checked') === 'true' ||
+    el.getAttribute('data-state') === 'active' ||
+    el.getAttribute('data-state') === 'on';
+  const isInactiveOption = (el) =>
+    el.getAttribute('aria-selected') === 'false' ||
+    el.getAttribute('aria-pressed') === 'false' ||
+    el.getAttribute('aria-checked') === 'false' ||
+    el.getAttribute('data-state') === 'inactive' ||
+    el.getAttribute('data-state') === 'off';
+
+  const groupMap = new Map();
+  for (const grp of document.querySelectorAll('[role="tablist"], [role="radiogroup"]')) {
+    const rawItems = [...(grp.querySelectorAll?.('[role="tab"], [role="radio"], button') || [])].filter(isVisibleBox);
+    const role = grp.getAttribute?.('role');
+    const roleItems = role === 'tablist'
+      ? rawItems.filter((el) => el.getAttribute?.('role') === 'tab')
+      : role === 'radiogroup'
+        ? rawItems.filter((el) => el.getAttribute?.('role') === 'radio')
+        : [];
+    const candidates = roleItems.length >= 2 ? roleItems : rawItems;
+    const items = candidates.filter((el) => !candidates.some((other) => other !== el && other.contains?.(el)));
+    if (items.length >= 2) groupMap.set(grp, items);
+  }
+  for (const btn of document.querySelectorAll('button[aria-pressed], button[data-state="active"], button[data-state="inactive"], button[data-state="on"], button[data-state="off"]')) {
+    if (!isVisibleBox(btn) || !btn.parentElement) continue;
+    const parent = btn.parentElement;
+    if (groupMap.has(parent)) continue;
+    const siblings = [...(parent.children || [])].filter(
+      (c) => c.tagName === 'BUTTON' && isVisibleBox(c) && (isActiveOption(c) || isInactiveOption(c))
+    );
+    if (siblings.length >= 2) groupMap.set(parent, siblings);
+  }
+
+  const weakActive = [];
+  for (const [container, items] of groupMap.entries()) {
+    const actives = items.filter(isActiveOption);
+    const inactives = items.filter(isInactiveOption);
+    if (actives.length !== 1 || inactives.length < 1) continue;
+    const active = actives[0];
+    const inactive = inactives[0];
+    const acs = getComputedStyle(active);
+    const ics = getComputedStyle(inactive);
+    const rootBg = rootDefaultBg();
+    const aBgInfo = effectiveBgInfo(active, false, rootBg);
+    const iBgInfo = effectiveBgInfo(inactive, false, rootBg);
+    if (aBgInfo.hasBgImage || iBgInfo.hasBgImage) continue;
+    const aBg = aBgInfo.color || rootBg;
+    const iBg = iBgInfo.color || rootBg;
+    const rawAFg = parseRgba(acs.color);
+    const rawIFg = parseRgba(ics.color);
+    const aFg = rawAFg ? compositeOver(rawAFg, aBg, effectiveOpacity(active)) : null;
+    const iFg = rawIFg ? compositeOver(rawIFg, iBg, effectiveOpacity(inactive)) : null;
+    const bgDistinct = isBgDistinct(aBg, iBg);
+    const aSides = visibleBorderSides(acs);
+    const iSides = visibleBorderSides(ics);
+    const borderDistinct = aSides.some((as) => {
+      const effA = compositeOver(as.col, iBg);
+      if (!isBgDistinct(effA, iBg)) return false;
+      const match = iSides.find((is) => is.side === as.side);
+      if (!match) return true;
+      const effI = compositeOver(match.col, iBg);
+      return as.w - match.w >= 1 || isBgDistinct(effA, effI);
+    });
+    const aShadows = visibleShadowSigs(acs, iBg);
+    const iShadows = new Set(visibleShadowSigs(ics, iBg));
+    const shadowDistinct = aShadows.some((s) => !iShadows.has(s));
+    const aOutline = visibleOutlineSig(acs, iBg);
+    const outlineDistinct = Boolean(aOutline && aOutline !== visibleOutlineSig(ics, iBg));
+    const underlineDistinct = Boolean(
+      (acs.textDecorationLine || '').includes('underline') && !(ics.textDecorationLine || '').includes('underline')
+    );
+    const aWeight = parseInt(acs.fontWeight, 10) || 400;
+    const iWeight = parseInt(ics.fontWeight, 10) || 400;
+    const fgDistinct = Boolean(
+      aFg && iFg && (
+        (chroma(aFg) - chroma(iFg) >= 45 && colorDelta(aFg, iFg) >= 45) ||
+        (aWeight - iWeight >= 200 && contrastRatio(aFg, iFg) >= 2.0)
+      )
+    );
+    const pseudoDistinct = ['::before', '::after'].some((p) => {
+      const aP = pseudoSig(active, acs, p, iBg);
+      return Boolean(aP && aP !== pseudoSig(inactive, ics, p, iBg));
+    });
+    const indicatorDistinct = hasSiblingIndicator(container, active, inactives, iBg);
+    const innerDistinct = hasDistinctInnerIndicator(active, inactive, aBg, iBg);
+    if (!bgDistinct && !borderDistinct && !shadowDistinct && !outlineDistinct && !underlineDistinct && !fgDistinct && !pseudoDistinct && !indicatorDistinct && !innerDistinct) {
+      const aLbl = (active.innerText || active.getAttribute('aria-label') || 'active').trim().replace(/\s+/g, ' ').slice(0, 20);
+      const iLbl = (inactive.innerText || inactive.getAttribute('aria-label') || 'inactive').trim().replace(/\s+/g, ' ').slice(0, 20);
+      weakActive.push('"' + aLbl + '" vs "' + iLbl + '"');
+    }
+  }
+  if (weakActive.length > 0) {
+    issues.push({ id: 'indistinguishable-active-control', detail: weakActive.length + ' active toggle/tab(s) lack clear visual separation from inactive siblings: ' + weakActive.slice(0, 4).join(', ') });
+  }
+
+  // OS preference can differ from the app. Leave midtones and image-backed surfaces for review.
+  const main = [...document.querySelectorAll('main, [role="main"]')].find(el =>
+    el.getBoundingClientRect().width && getComputedStyle(el).visibility === 'visible' && effectiveOpacity(el));
+  const background = effectiveBgInfo(main || document.body, true).color;
+  const luminance = background ? relLuminance(background) : NaN;
+  const surface = luminance >= 0.5 ? 'light' : luminance <= 0.18 ? 'dark' : 'unknown';
+  return { path: location.pathname, vw, surface, pass: issues.length === 0, issues, reviews };
 }
 
 export const DOM_AUDIT_IIFE = `(${runDomAuditInBrowser.toString()})()`;
@@ -598,13 +1010,14 @@ async function runSelfTest() {
     tag = 'BUTTON', text = '', rect = { left: 0, top: 100, right: 80, bottom: 132, width: 80, height: 32 },
     style = { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(15, 23, 42)', opacity: '1', overflow: 'visible', fontSize: '14px', fontWeight: '400', fontFamily: 'Manrope, sans-serif' },
     afterStyle = { width: '0px', height: '0px' }, attrs = {}, parent = null,
-    scrollWidth = 80, clientWidth = 80, children = {},
+    scrollWidth = 80, clientWidth = 80, children = {}, domChildren = [],
   } = {}) {
     return {
       nodeType: 1,
       tagName: tag,
       innerText: text,
       parentElement: parent,
+      children: domChildren,
       scrollWidth,
       clientWidth,
       _style: style,
@@ -628,6 +1041,16 @@ async function runSelfTest() {
     tag: 'P', text: 'Executed trades and PnL', parent: darkHero,
     style: { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(96, 108, 128)', opacity: '1', overflow: 'visible', fontSize: '13px', fontWeight: '400', fontFamily: 'Urbanist, sans-serif' },
   });
+  const fixedWrap = makeEl({ tag: 'DIV', style: { backgroundColor: 'rgba(0, 0, 0, 0)', opacity: '1' } });
+  const fixedBackdrop = makeEl({
+    tag: 'DIV', parent: fixedWrap, rect: { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 },
+    style: { position: 'fixed', zIndex: '-1', backgroundColor: 'rgb(15, 23, 42)', opacity: '1', visibility: 'visible', display: 'block' },
+  });
+  const fixedCaption = makeEl({
+    tag: 'P', text: 'Over fixed dark backdrop', parent: fixedWrap, rect: { left: 20, top: 2000, right: 220, bottom: 2024, width: 200, height: 24 },
+    style: { position: 'static', backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(248, 250, 252)', opacity: '1', overflow: 'visible', fontSize: '16px', fontWeight: '400', fontFamily: 'Manrope, sans-serif' },
+  });
+  fixedWrap.children = [fixedBackdrop, fixedCaption];
   const tinyLink = makeEl({
     tag: 'A', text: 'Logs', rect: { left: 1200, top: 10, right: 1237, bottom: 26, width: 37, height: 16 },
     style: { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(15, 23, 42)', opacity: '1', overflow: 'visible', fontSize: '14px', fontWeight: '400', fontFamily: 'Manrope, sans-serif' },
@@ -664,6 +1087,15 @@ async function runSelfTest() {
   const miniRow1 = makeEl({ tag: 'TR' });
   const miniRow2 = makeEl({ tag: 'TR' });
   const miniTable = makeEl({ tag: 'TABLE', children: { 'tbody tr': [miniRow1, miniRow2] } });
+  const weakActiveTab = makeEl({
+    tag: 'BUTTON', text: 'Board', attrs: { role: 'tab', 'aria-selected': 'true' },
+    style: { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(24, 24, 27)', opacity: '1', fontSize: '13px', fontWeight: '500' },
+  });
+  const weakInactiveTab = makeEl({
+    tag: 'BUTTON', text: 'List', attrs: { role: 'tab', 'aria-selected': 'false' },
+    style: { backgroundColor: 'rgb(244, 244, 245)', color: 'rgb(82, 82, 91)', opacity: '1', fontSize: '13px', fontWeight: '500' },
+  });
+  const weakTablist = makeEl({ tag: 'DIV', attrs: { role: 'tablist' }, children: { '[role="tab"], [role="radio"], button': [weakActiveTab, weakInactiveTab] } });
 
   const prevWindow = globalThis.window;
   const prevDoc = globalThis.document;
@@ -682,11 +1114,12 @@ async function runSelfTest() {
         if (sel === 'table') return [miniTable];
         if (sel.includes('[role="switch"]')) return [tinyLink, tinySwitch, badContrastBtn];
         if (sel.includes('button:not(:disabled)')) return [tinyLink, badContrastBtn];
-        if (sel.startsWith('p, li,')) return [lowContrastSubtitle];
+        if (sel.startsWith('p, li,')) return [lowContrastSubtitle, fixedCaption];
         if (sel.startsWith('section, article')) return [stuckReveal];
         if (sel === 'svg') return [svgHero];
         if (sel === 'header button, header a, nav button, nav a') return [topBtn];
         if (sel === 'h1, h2, h3, p, button, code') return [lowContrastSubtitle];
+        if (sel === '[role="tablist"], [role="radiogroup"]') return [weakTablist];
         return [];
       },
     };
@@ -701,6 +1134,7 @@ async function runSelfTest() {
       'unloaded-webfonts',
       'stuck-hidden-reveal',
       'svg-system-font-hero',
+      'indistinguishable-active-control',
     ]) {
       if (!ids.has(expected)) throw new Error(`Self-test failed: missed ${expected} (got ${[...ids].join(', ')})`);
     }

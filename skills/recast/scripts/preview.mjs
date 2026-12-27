@@ -1,14 +1,22 @@
 // Run from the project root. Only open the local revision selected by the agent.
 import { spawnSync } from 'node:child_process';
-import { existsSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, resolve, sep } from 'node:path';
+import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function previewUrl(file) {
-  const root = resolve('.recast', 'mockups');
+  const cwd = realpathSync('.');
+  const root = resolve(cwd, '.recast', 'mockups');
+  const single = resolve(cwd, '.recast', 'index.html');
   const path = realpathSync(file);
-  if (realpathSync(root) !== root || !path.startsWith(root + sep) || !/\.html$/i.test(path)) {
-    throw new Error('Choose a local HTML file inside .recast/mockups/');
+  const inProject = relative(cwd, path);
+  // Outside .recast, open only a real HTML file of this project, for when the user asked for a plain folder.
+  const plain = !isAbsolute(inProject) && !/^(?:\.\.|\.recast|node_modules)(?:[\\/]|$)/.test(inProject) && !lstatSync(file).isSymbolicLink();
+  const allowed = path === single
+    ? !lstatSync(file).isSymbolicLink()
+    : /\.html$/i.test(path) && (plain || (path.startsWith(root + sep) && realpathSync(root) === root));
+  if (!allowed) {
+    throw new Error('Choose .recast/index.html, an HTML file inside .recast/mockups/, or an HTML file of this project');
   }
   const stat = statSync(path);
   if (!stat.isFile() || !stat.size) throw new Error('Expected a nonempty HTML file');
@@ -26,7 +34,7 @@ export function browserCommand(url, platform, env) {
 function main(args) {
   const [file, mode, ...extra] = args;
   if (!file || extra.length || ![undefined, '--describe', '--orca'].includes(mode)) {
-    throw new Error('Usage: node preview.mjs .recast/mockups/<revision>/index.html [--describe|--orca]');
+    throw new Error('Usage: node preview.mjs <.recast/index.html | .recast/mockups/<revision>/index.html | site/index.html> [--describe|--orca]');
   }
   const url = previewUrl(file);
   const orca = process.env.ORCA_CLI_COMMAND;

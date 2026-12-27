@@ -83,8 +83,10 @@ export function splitShellSegments(command) {
   const segments = [];
   let buf = '';
   let inSingle = false;
+  let inAnsiSingle = false;
   let inDouble = false;
   let escaped = false;
+  let atLineStart = true;
 
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
@@ -92,27 +94,60 @@ export function splitShellSegments(command) {
     if (escaped) {
       buf += ch;
       escaped = false;
+      atLineStart = false;
+      continue;
+    }
+    if (inAnsiSingle) {
+      if (ch === '\\') {
+        buf += ch;
+        escaped = true;
+      } else {
+        if (ch === "'") inAnsiSingle = false;
+        buf += ch;
+      }
+      atLineStart = false;
       continue;
     }
     if (ch === '\\' && !inSingle) {
       buf += ch;
       escaped = true;
+      atLineStart = false;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === '$' && next === "'") {
+      inAnsiSingle = true;
+      buf += "$'";
+      i++;
+      atLineStart = false;
       continue;
     }
     if (ch === "'" && !inDouble) {
       inSingle = !inSingle;
       buf += ch;
+      atLineStart = false;
       continue;
     }
     if (ch === '"' && !inSingle) {
       inDouble = !inDouble;
       buf += ch;
+      atLineStart = false;
       continue;
     }
     if (!inSingle && !inDouble) {
+      // Only skip full-line leading comments with no command/substitution closers or double quotes on the line (fail-closed).
+      if (ch === '#' && atLineStart) {
+        const nl = command.indexOf('\n', i);
+        const rest = nl < 0 ? command.slice(i + 1) : command.slice(i + 1, nl);
+        if (!/[;|&`)}"]/.test(rest)) {
+          if (nl < 0) break;
+          i = nl - 1;
+          continue;
+        }
+      }
       if (ch === ';' || ch === '\n') {
         if (buf.trim()) segments.push(buf.trim());
         buf = '';
+        atLineStart = ch === '\n';
         continue;
       }
       // Pipes, background jobs, and subshells each start a new command; `2>&1`, `&>` and `>|` are redirects.
@@ -121,15 +156,18 @@ export function splitShellSegments(command) {
         if (buf.trim()) segments.push(buf.trim());
         buf = '';
         if (next === ch) i++;
+        atLineStart = false;
         continue;
       }
       if (ch === '(' || ch === ')' || ch === '`') {
         if (buf.trim()) segments.push(buf.trim());
         buf = '';
+        atLineStart = false;
         continue;
       }
     }
     buf += ch;
+    if (ch !== ' ' && ch !== '\t') atLineStart = false;
   }
   if (buf.trim()) segments.push(buf.trim());
   return segments;
@@ -139,7 +177,7 @@ const TRANSPARENT_WRAPPERS = new Set([
   'rtk', 'sudo', 'env', 'command', 'exec', 'time', 'timeout', 'nice', 'nohup', 'xargs',
 ]);
 const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!']);
-const WRAPPER_OPTION_WITH_VALUE = /^-[uUgCsI]$/;
+const WRAPPER_OPTION_WITH_VALUE = /^-[A-Za-z]*[uUgCsIa]$/;
 
 // An absolute path, quotes, or a leading backslash still run the same program.
 function commandName(token) {
@@ -150,7 +188,7 @@ function dropRedirects(tokens) {
   const out = [];
   for (let i = 0; i < tokens.length; i++) {
     if (/^(\d*|&)[<>]/.test(tokens[i])) {
-      if (/^(\d*|&)[<>]+[|&]?$/.test(tokens[i])) i++;
+      if (/^(\d*|&)[<>]+(?:&!?|[|!])?$/.test(tokens[i])) i++;
       continue;
     }
     out.push(tokens[i]);
