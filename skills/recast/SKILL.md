@@ -17,7 +17,7 @@ Work in the user's language. Honor explicit scope and format first. Audit-only a
 
 ## Phase 1 — Audit the existing experience
 
-Read [audit and direction](./references/audit-and-direction.md). Recover the task, prior decisions and supplied references from the conversation. Inspect product docs, `DESIGN.md`, routes, live callers and shared controls. Open real project assets, fonts and rendered references. Keep sibling repos opt-in. Test responsive layout, keyboard, loading, empty, failure, success and interruption. Capture the starting screen privately at comparable sizes. Leave app files untouched and label source-only observations.
+Read [audit and direction](./references/audit-and-direction.md). If `.recast/brief.md` exists, continue from it. If `~/.agents/recast/taste.md` exists, read it before proposing visuals. It holds the user's standing preferences, so don't ask for references it already covers. The current request and the project's `DESIGN.md` take priority over it. Recover the task, prior decisions and supplied references from the conversation. Inspect product docs, `DESIGN.md`, routes, live callers and shared controls. Open real project assets, fonts and rendered references. Keep sibling repos opt-in. Test responsive layout, keyboard, loading, empty, failure, success and interruption. Capture the starting screen privately at comparable sizes. Leave app files untouched and label source-only observations.
 
 For a new surface, establish the task, content, states and constraints. Skip checks for nonexistent source or routes. For existing UI, record wiring before edits.
 
@@ -51,6 +51,19 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 2. For data-dependent screens verify a **populated state** and the **empty state**. Trace the visible content to the actual response. If local data is missing, use an existing local sample or a reversible, clearly labeled fixture matching the contract. Verify the user can see it at the shared URL after reload. Never import production data just to fill a preview. If unavailable, identify what remains unverified.
 3. Share the **live preview** URL and one task to try. Keep revisions on that route. Get **explicit approval** of the rendered direction before extending shared styles or implementing remaining routes. Honor prior rollout approval or explicit delegation. Liking a preview alone does not authorize app edits.
 
+### Revision loop
+
+Long sessions lose earlier instructions. Reread this loop, the brief and the taste file after a context summary or resume. For each round of feedback:
+
+1. **Fix what was named and keep what was liked.** "Too plain" asks for stronger content, scale or color. "Too busy" asks for clearer priority. Deleting elements alone answers neither.
+2. **Give every metric, label and icon a job.** Name the decision it helps with or replace it. Use one icon library. Skip tinted icon boxes and the same icon on every row.
+3. **Try real volume.** Check 1, 10 and 80 items plus the longest real name in every view the user can switch to.
+4. **After a color or theme change**, open the menus, dialogs and drawers in each theme and visit every changed route. Look for leftovers of the old palette.
+5. **Read all of `kept_check.summary`** from `slop-scan.mjs --kept`. Resolve its findings or say why one stays.
+6. **Treat a new endpoint or access rule as backend work.** Build it with a test for a user who must not see the data (use `forge` when installed). Get an independent review (`verdict` when installed) before commit.
+
+**One screen per session.** Update `.recast/brief.md` after each approval. When a screen is approved and checked, recommend a new session for the next one and give its opening line, such as `/recast continue from .recast/brief.md`.
+
 Keep the chosen anchor as the anti-drift reference. Carry only approved layouts, tokens, assets and motion into real state and components. Preserve unrelated design decisions. Never port placeholder metrics or prototype handlers.
 
 - Use the fix ladder. 1. Delete clutter/duplication -> 2. Reuse accessible house controls -> 3. Native platform when it fits closed and open -> 4. Adjust the exact value -> 5. Add only what the task needs.
@@ -70,7 +83,7 @@ node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route
 
 Review the rendered UI, resolve DOM and open-state reviews, and run 4-Pillar Validation against the full plan.
 
-Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --json`. Fix in-scope failures and rerun affected checks and regressions. Report the target, latest verdict (PASS, FAIL, BLOCKED or UNVERIFIED), evidence and deferred scope. Work is never automatically uploaded or used to retrain models.
+Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --snapshot <snapshot> --json` before each commit. Omit `--snapshot` when there is none. Later edits make the result stale, and `--kept` reports that. Fix in-scope failures and rerun affected checks and regressions. Report the target, latest verdict (PASS, FAIL, BLOCKED or UNVERIFIED), evidence and deferred scope. Work is never automatically uploaded or used to retrain models.
 
 End with `Next:` naming remaining blockers to fix before re-running `recast` QA when FAIL/BLOCKED/UNVERIFIED; once QA reports PASS, `Next: verdict` (independent code-review skill) or `Next: /launch` when those skills are installed, or a plain next-step summary when running `recast` standalone; or `Next: Done` for audit/prototype-only requests.
 

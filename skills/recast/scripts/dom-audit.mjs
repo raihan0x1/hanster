@@ -588,6 +588,45 @@ export async function runDomAuditInBrowser() {
   const slowCssImages = imageStates.filter((state) => state && !state.failed).map((state) => state.where);
   if (slowCssImages.length > 0) reviews.push('CSS image still loading after 5s: ' + slowCssImages.slice(0, 5).join(', '));
 
+  // 15. Theme colors set on the app shell do not reach menus mounted on <body>.
+  const shellMain = [...document.querySelectorAll('main, [role="main"]')].find((el) => el.getClientRects().length);
+  let shell = shellMain;
+  while (shell && shell.parentElement && shell.parentElement !== document.body) shell = shell.parentElement;
+  const colorVars = new Set();
+  const collect = (rules) => {
+    for (const rule of rules) {
+      for (const name of rule.style || []) if (name.startsWith('--')) colorVars.add(name);
+      if (rule.cssRules) collect(rule.cssRules);
+    }
+  };
+  if (shell) {
+    for (const sheet of document.styleSheets || []) {
+      // Cross-origin sheets refuse access.
+      try { collect(sheet.cssRules); } catch { /* unreadable */ }
+    }
+  }
+  const isColor = (v) => CSS.supports('color', v) || CSS.supports('color', 'hsl(' + v + ')');
+  const themeGap = (outside) => {
+    const a = getComputedStyle(shellMain);
+    const b = getComputedStyle(outside);
+    return [...colorVars].filter((name) => {
+      const inShell = a.getPropertyValue(name).trim();
+      const other = b.getPropertyValue(name).trim();
+      return inShell && other && inShell !== other && isColor(inShell) && isColor(other);
+    });
+  };
+  if (colorVars.size) {
+    const popups = [...document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]')]
+      .filter((el) => el.getClientRects().length && !shell.contains(el));
+    const leaked = new Set(popups.flatMap(themeGap));
+    if (leaked.size) {
+      issues.push({ id: 'portal-theme-mismatch', detail: 'open popup outside the app shell uses other theme values: ' + [...leaked].slice(0, 5).join(', ') + '. Set the theme class on <html>.' });
+    } else if (!popups.length) {
+      const gap = themeGap(document.body);
+      if (gap.length) reviews.push('Theme colors differ between the app shell and <body> (' + gap.slice(0, 4).join(', ') + '). Open each portalled menu and dialog and rerun.');
+    }
+  }
+
   // OS preference can differ from the app. Leave midtones and image-backed surfaces for review.
   const main = [...document.querySelectorAll('main, [role="main"]')].find(el =>
     el.getBoundingClientRect().width && getComputedStyle(el).visibility === 'visible' && effectiveOpacity(el));

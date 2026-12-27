@@ -58,6 +58,28 @@ const probe = run(dir + '/dom-audit.mjs', '--print');
 const browser = await chromium.launch();
 try {
   await runWorkflowTests(browser, probe);
+  // A theme class on the app shell never reaches menus portalled to <body>.
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 844 } });
+    const theme = async ({ on = 'shell', open = true, inside = false }) => {
+      const menu = open ? '<div role="menu" style="background:var(--popover);color:var(--ink);padding:16px"><div role="menuitem" tabindex="0">Appearance</div></div>' : '';
+      await page.setContent(`<style>
+        :root{--popover:#0f1b33;--ink:#e6ecff;--gap:8px} .brand{--popover:#191815;--ink:#f4f2ec;--gap:12px}
+        body{margin:0;background:#0c0c0a} button{height:44px;width:120px}
+      </style><div id="shell" class="${on === 'shell' ? 'brand' : ''}" style="color:var(--ink)"><main><h1>Projects</h1><button>Profile</button>${inside ? menu : ''}</main></div>${inside ? '' : menu}`);
+      if (on === 'root') await page.evaluate(() => document.documentElement.classList.add('brand'));
+      const { issues, reviews } = await page.evaluate(probe);
+      return [issues.find(i => i.id === 'portal-theme-mismatch')?.detail ?? '', reviews.filter(r => /portal/i.test(r)).length];
+    };
+    const [leak] = await theme({});
+    assert.match(leak, /--popover/);
+    assert.doesNotMatch(leak, /--gap/, 'compare colors only');
+    assert.deepEqual(await theme({ open: false }), ['', 1], 'a closed menu needs a look, not a failure');
+    assert.deepEqual(await theme({ on: 'root' }), ['', 0]);
+    assert.deepEqual(await theme({ inside: true }), ['', 1], 'a menu inside the shell inherits the theme');
+    await page.close();
+    console.log('portal theme scope passed');
+  }
   for (const theme of ['light', 'dark']) {
     for (const width of [390, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 844 } });

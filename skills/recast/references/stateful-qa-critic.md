@@ -31,7 +31,8 @@ The probe checks these failure classes:
 12. **`svg-system-font-hero`** (large rendered `<svg>` hero/banner cards using generic OS system fonts for headline typography)
 13. `page-size-spacing` checks the visible value-to-icon gap (`8px` minimum) or estimates native clearance using the widest option and a `16px` arrow allowance. `page-size-popup-theme` flags a large luminance reversal between trigger and open `aria-controls` popup. `page-size-option-contrast` flags enabled option text below `4.5:1` on measurable surfaces. Inspect deliberate inversions and native estimates on the target platform.
 14. **`unloaded-css-image`** (a mask, background, or border image URL that fails to load; a failed mask hides the whole element, text included)
-15. Marked art (`reviews` only): put `data-must-see="<name>"` on art that has to stay visible. The probe reports it when it is hidden or when less than half of it is visible because of a shift, clipping, or opaque content on top. Unmarked art is never checked.
+15. **`portal-theme-mismatch`** (an open menu, listbox or dialog mounted outside the app shell resolves theme colors differently). With no popup open it adds a review instead, so open them and rerun.
+16. Marked art (`reviews` only): put `data-must-see="<name>"` on art that has to stay visible. The probe reports it when it is hidden or when less than half of it is visible because of a shift, clipping, or opaque content on top. Unmarked art is never checked.
 
 **Open-state gate:** `pass` covers detected issues only. Resolve `reviews` before sign-off. Check every distinct footer and other changed menu in the same theme/viewport matrix on each affected route. Tab to a visible focus ring, open by pointer and keyboard, inspect hover, active, selected, and disabled states, contrast, portal theme, clipping, and stacking. Rerun the probe while open. Arrow to another option, Escape without changing the value, reopen, and commit with Enter. Check focus return, Tab onward, outside dismissal, actual row count, page reset, and URL. Restore state after testing. Record route, theme, viewport, and outcome. Native OS menus can be absent from DOM and page captures. Test light and dark app themes against both OS appearances, especially a light app on a dark OS. Check option text against its actual background in each state. Inspect locally or report that check as pending.
 
@@ -64,6 +65,8 @@ Before edits (or before QA for a review), save a private plan outside the repo. 
   ]
 }
 ```
+
+When examples guided the design, add up to three to the plan as `"references": [{"id": "R1", "source": "Example name", "job": "Filter motion"}]`. Report each in the evidence as `{"id": "R1", "observed": "...", "motion": "...", "applied": "..."}`. Write `none` for `motion` only after trying the interaction.
 
 Use `app` for the running HTTP(S) routes on the working branch. Use `prototype` only for an offline HTML revision with its `file:` URL. Keep prototype results separate. Start an app plan before implementation. Change scope only by agreement and never rebuild the plan from the report.
 
@@ -98,7 +101,7 @@ Write a separate private evidence file outside the repo. Record each planned ID 
 }
 ```
 
-Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --json`. It checks coverage, URLs and measured outcomes locally. It cannot verify who collected the evidence or detect tasks omitted from the plan. Repeat missing checks in the browser.
+Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --snapshot <snapshot> --json`. It checks coverage, URLs and measured outcomes locally. It cannot verify who collected the evidence or detect tasks omitted from the plan. Repeat missing checks in the browser.
 
 - **FAIL** means a check exposed a defect. Fix within scope, repeat affected flows and regression checks, and evaluate updated evidence.
 - **BLOCKED** means a concrete obstacle prevented verification. Name it and the checks it affects.

@@ -7,7 +7,8 @@
 //   3. Senior Frontend & UX engineering lints (unbounded pagination, conditional table
 //      row action slots, native title= tooltips, confirm-modal spam, accent-colored dashes,
 //      motion/a11y traps, missing square icon button / toast / Cmd+K / sorting / optimistic UI)
-//   4. Per-repo isolated wiring preservation snapshot (--before [path|auto] / --kept [path|auto])
+//   4. Per-repo isolated wiring preservation snapshot (--before [path|auto] / --kept [path|auto]).
+//      --kept ends with a short summary: findings in changed files, new API calls and QA status.
 //
 // Usage:
 //   node slop-scan.mjs <ui-dir> [--before [snap.json]] [--kept [snap.json]] [--allow-dir-mismatch] [--json]
@@ -24,6 +25,8 @@ const IGNORE_DIRS = new Set([
   '.turbo', '.nuxt', '.svelte-kit', 'target', '.venv', 'venv', '__pycache__',
 ]);
 const TEST_RE = /(\.(test|spec)\.[jt]sx?$)|(__tests__|__mocks__|fixtures|stories)/i;
+// client.get<T>("/path"), api.post(`/items/${id}`), fetch('/api/items')
+const API_CALL_RE = /(?:\.(get|post|put|patch|delete)|\bfetch)\s*(?:<[^()]*>)?\(\s*(["'`])(\/[^"'`]*)\2/g;
 const NON_UI_PATH_RE = /(?:^|\/)(?:api|lib|utils?|services?|types?|hooks?|store|constants?)\//i;
 
 // Wave-1 absolute slop and layout traps
@@ -34,7 +37,6 @@ const CLICHE_ICON_IDENT_RE = new RegExp(`\\b(?:${CLICHE_ICON_NAMES})(?:Icon)?\\b
 
 const WAVE1_RULES = [
   { id: 'purple-gradient', re: /\b(?:from|via|to)-(?:purple|violet|indigo|fuchsia)-\d{2,3}\b/g, msg: 'Default purple/indigo gradient token' },
-  { id: 'icon-tile-box', re: /className\s*=\s*["'][^"']*\b(?:bg-(?:indigo|purple|violet|blue|sky|cyan|emerald|amber|zinc|slate|gray)-(?:50|100|500\/10|500\/15|500\/20))[^"']*\brounded-(?:xl|2xl|full)\b[^"']*\bp-[234]\b[^"']*["'][^>]*>\s*<[A-Z][A-Za-z0-9]*(?:Icon)?\b/g, msg: 'Decorative tinted rounded icon tile box' },
   { id: 'raw-hex-color', re: /(?<!var\()#[0-9a-fA-F]{3,8}\b/g, msg: 'Hardcoded hex color outside token file' },
   { id: 'inert-control', re: /href\s*=\s*["']#["']|onClick\s*=\s*\{\s*\(\s*\)\s*=>\s*\{\s*\}\s*\}|coming soon/gi, msg: 'Inert/placebo control' },
   { id: 'emoji-chrome', re: /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, msg: 'Emoji in UI code' },
@@ -233,6 +235,19 @@ function countClicheIcons(content) {
   return count;
 }
 
+const TILE_RE = /<(span|div)\b[^>]*?\bclass(?:Name)?\s*=\s*(?:\{\s*(?:cn|clsx)\(\s*)?["'`]([^"'`]*)["'`][^>]*>\s*<([A-Z][A-Za-z0-9]*)\b[^<>]*\/>\s*<\/\1>/g;
+const TINT_RE = /(?:^|\s)bg-(?:[a-z]+(?:-[a-z]+)*(?:-\d{2,3})?\/(?:5|8|10|12|15|20|25)|(?:indigo|purple|violet|blue|sky|cyan|teal|emerald|green|amber|orange|rose|zinc|slate|gray)-(?:50|100))(?=\s|$)/;
+
+/** A tinted, rounded box whose only content is one icon. Class order and brand tokens do not matter. */
+function countIconTiles(content) {
+  let count = 0;
+  for (const [, , cls, name] of content.matchAll(TILE_RE)) {
+    if (/Avatar|Logo|Image|Spinner|Loader/.test(name) || !TINT_RE.test(cls)) continue;
+    if (/(?:^|\s)rounded(?:-(?:md|lg|xl|2xl|3xl|full))?(?=\s|$)/.test(cls) && /(?:^|\s)(?:p-\d|size-\d|h-\d)/.test(cls)) count++;
+  }
+  return count;
+}
+
 function scanSource(content, rel) {
   const isTokenFile = /(?:globals?|tokens?|theme|variables|index)\.s?css$/i.test(rel);
   const isNonUiLogic = NON_UI_PATH_RE.test(rel) || /\.d\.ts$/i.test(rel);
@@ -244,6 +259,8 @@ function scanSource(content, rel) {
   if (!isNonUiLogic) {
     const clicheCount = countClicheIcons(content);
     if (clicheCount > 0) hits['ai-cliche-icons'] = clicheCount;
+    const tileCount = countIconTiles(content);
+    if (tileCount > 0) hits['icon-tile-box'] = tileCount;
 
     for (const r of WAVE1_RULES) {
       if (r.id === 'raw-hex-color' && isTokenFile) continue;
@@ -380,6 +397,11 @@ function scanSource(content, rel) {
   for (const m of content.matchAll(/<(?:input|select|textarea)\b[^>]*\bname\s*=\s*["']([^"']+)["']/gi)) wiring.names.push(m[1]);
   for (const m of content.matchAll(/<(?:form|input|select|textarea|button)\b[^>]*\bid\s*=\s*["']([^"']+)["']/gi)) wiring.ids.push(m[1]);
 
+  const endpoints = [];
+  for (const m of content.matchAll(API_CALL_RE)) {
+    endpoints.push(`${(m[1] || 'fetch').toUpperCase()} ${m[3].replace(/\$\{[^{}]*\}/g, ':param').split('?')[0]}`);
+  }
+
   const declaredVars = new Set();
   for (const m of content.matchAll(CSS_VAR_DECL_RE)) declaredVars.add(m[1]);
   for (const m of content.matchAll(JS_SET_CSS_VAR_RE)) declaredVars.add(m[1]);
@@ -411,6 +433,7 @@ function scanSource(content, rel) {
     flags,
     imports,
     wiring,
+    endpoints,
     isTokenFile,
     declaredVars,
     dynamicVarPrefixes,
@@ -467,6 +490,7 @@ export function scanDir(targetDir) {
   const dynamicVarPrefixes = new Set();
   const objectKeys = new Set();
   const fileVarUses = [];
+  const fileStates = {};
 
   for (const { full, rel } of files) {
     let content;
@@ -497,6 +521,13 @@ export function scanDir(targetDir) {
       feUxCounts[k] = (feUxCounts[k] || 0) + v;
       if (k !== 'confirm-dialog') score += v;
     }
+    fileStates[rel] = {
+      hash: createHash('sha256').update(content).digest('hex').slice(0, 16),
+      mtime: statSync(full).mtimeMs,
+      endpoints: [...new Set(res.endpoints)],
+      icon_libraries: [...res.iconLibs],
+      findings: { ...res.hits, ...res.craftHits, ...res.feUxHits },
+    };
     if (score > 0) {
       perFile.push({
         file: rel,
@@ -653,7 +684,65 @@ export function scanDir(targetDir) {
       names: [...wiring.names].sort(),
       ids: [...wiring.ids].sort(),
     },
+    files: fileStates,
   };
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Short lines printed last, because agents often read only the tail of a report. */
+export function summarizeKept(before, current, qa = null) {
+  if (!before.files) return ['Snapshot has no per-file data. Take a new --before to see findings in changed files.', qaLine(qa, [])];
+  const changed = Object.entries(current.files).filter(([rel, f]) => before.files[rel]?.hash !== f.hash);
+  if (!changed.length) return ['No files changed since the snapshot.', qaLine(qa, [])];
+  const totals = new Map();
+  const perFile = [];
+  for (const [rel, f] of changed) {
+    let sum = 0;
+    for (const [id, n] of Object.entries(f.findings)) {
+      if (!n || id === 'confirm-dialog') continue;
+      const row = totals.get(id) ?? { now: 0, was: 0 };
+      row.now += n;
+      row.was += before.files[rel]?.findings[id] ?? 0;
+      totals.set(id, row);
+      sum += n;
+    }
+    if (sum) perFile.push([rel, sum]);
+  }
+  const lines = [`${plural(changed.length, 'file')} changed since the snapshot.`];
+  const icons = [...totals].filter(([id]) => /icon/.test(id)).map(([id, { now, was }]) => `${id} ${now} (was ${was})`);
+  const libraries = [...new Set(changed.flatMap(([, f]) => f.icon_libraries))].sort();
+  if (libraries.length > 1) icons.push(`${libraries.length} libraries in use: ${libraries.join(', ')}`);
+  const ranked = [...totals].filter(([id]) => !/icon/.test(id)).sort(([, a], [, b]) => (b.now - b.was) - (a.now - a.was) || b.now - a.now);
+  if (ranked.length) {
+    lines.push('Findings in them: ' + ranked.slice(0, 6).map(([id, { now, was }]) => `${id} ${now} (was ${was})`).join(', '));
+  }
+  if (icons.length) lines.push(`Icons: ${icons.join(', ')}`);
+  if (perFile.length) {
+    lines.push('Start with: ' + perFile.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([rel, n]) => `${rel} (${n})`).join(', '));
+  }
+  const known = new Set(Object.values(before.files).flatMap((f) => f.endpoints));
+  const added = [...new Set(changed.flatMap(([, f]) => f.endpoints))].filter((call) => !known.has(call)).sort();
+  if (added.length) {
+    lines.push(`New API calls: ${added.slice(0, 6).join(', ')}${added.length > 6 ? ` +${added.length - 6} more` : ''}. Test access rules and review them before commit.`);
+  }
+  lines.push(qaLine(qa, changed.map(([, f]) => f)));
+  return lines;
+}
+
+function qaLine(qa, changed) {
+  if (!qa) return changed.length ? 'QA: not run for these changes.' : 'QA: not run.';
+  const later = changed.filter((f) => f.mtime > qa.at).length;
+  return later ? `QA: ${qa.verdict} is stale. ${plural(later, 'file')} changed after it. Run it again.` : `QA: ${qa.verdict}, current.`;
+}
+
+function readReceipt(snapshotPath) {
+  try {
+    const { verdict, at } = JSON.parse(readFileSync(`${snapshotPath}.qa.json`, 'utf8'));
+    return typeof verdict === 'string' && Number.isFinite(at) ? { verdict, at } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function defaultSnapshotPath(targetDir) {
@@ -757,6 +846,12 @@ function selfTest() {
   if (r.iconLibs.size !== 2) throw new Error(`Self-test failed: expected 2 icon libs, got ${r.iconLibs.size}`);
   if (!r.wiring.hrefs.includes('/settings') || !r.wiring.testids.includes('nav-settings') || !r.wiring.names.includes('email')) {
     throw new Error('Self-test failed: wiring snapshot incomplete');
+  }
+  const tiles = (cls, icon = '<Activity className="h-4 w-4" aria-hidden />') =>
+    scanSource(`export const T = () => <span className="${cls}">${icon}</span>;`, 'src/app/T.tsx').hits['icon-tile-box'] ?? 0;
+  if (tiles('flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 text-primary') !== 1) throw new Error('Self-test failed: missed a brand-token icon tile');
+  if (tiles('flex h-8 w-8 rounded-xl text-primary') || tiles('h-8 w-8 rounded-full bg-primary/10', '<UserAvatar />') || tiles('h-6 rounded-full bg-primary/10', '<Check /> Built')) {
+    throw new Error('Self-test failed: false-positive icon-tile-box on a plain icon, avatar or labelled badge');
   }
   // Regression test: domain word "Bot" & non-UI api/schema files must NOT trigger ai-cliche-icons
   const domainBot = scanSource('export function BotLabPage() { const bot = "Bot Detection"; return <h1>{bot}</h1>; }', 'src/pages/BotLabPage.tsx');
@@ -862,6 +957,7 @@ function main() {
     writeFileSync(beforePath, JSON.stringify(report, null, 2), { flag: 'wx', mode: 0o600 });
     report.snapshot_path = beforePath;
   }
+  const { files: _files, ...printed } = report;
 
   let kept = null;
   if (keptPath) {
@@ -876,12 +972,13 @@ function main() {
       console.error(err.message);
       process.exit(2);
     }
-    report.kept_check = kept;
+    kept.summary = summarizeKept(prev, report, readReceipt(keptPath));
+    printed.kept_check = kept;
     if (kept.dropped_count > 0) process.exitCode = 1;
   }
 
   if (asJson) {
-    console.log(JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(printed, null, 2));
   } else {
     console.log(`Recast Pareto Repo Scan: ${report.root}`);
     if (report.snapshot_path) console.log(`  Snapshot saved: ${report.snapshot_path}`);
@@ -921,6 +1018,7 @@ function main() {
       if (kept.dropped_count > 0) {
         console.log('  DROPPED WIRING:', JSON.stringify(kept.dropped));
       }
+      for (const line of kept.summary) console.log(`  ${line}`);
     }
   }
 }

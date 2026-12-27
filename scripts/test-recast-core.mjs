@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -252,6 +252,38 @@ export async function runRecastCoreTests() {
     }
     assert.deepEqual(scanJs('st.setProperty(`--typo`, "red")')[0], ['--color', '--ink', '--on-user']);
 
+    // --kept must end with what changed: agents read only the tail of a long report
+    const keptUi = join(work, 'kept-ui');
+    mkdirSync(keptUi, { recursive: true });
+    const writeUi = (name, body) => writeFileSync(join(keptUi, name), body);
+    writeUi('Old.tsx', 'import { Sparkles } from "lucide-react";\nexport const Old = () => <Sparkles />;\n');
+    writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\n');
+    const keptSnap = join(work, 'kept.json');
+    const scanKept = async (...args) => {
+      const { code, stdout } = await spawnNode([join(SCRIPTS_DIR, 'slop-scan.mjs'), keptUi, ...args]);
+      return { code, tail: stdout.trimEnd().split('\n').slice(-10).join('\n') };
+    };
+    const before = await spawnNode([join(SCRIPTS_DIR, 'slop-scan.mjs'), keptUi, '--before', keptSnap, '--json']);
+    assert.equal(JSON.parse(before.stdout).files, undefined, 'per-file state belongs in the snapshot, not the printed report');
+    const idle = await scanKept('--kept', keptSnap, '--json');
+    assert.match(idle.tail, /no files changed/i);
+    assert.doesNotMatch(idle.tail, /ai-cliche-icons/, 'leave findings in untouched files out of the summary');
+    writeUi('Card.tsx', 'import { Bot, Rocket } from "lucide-react";\nimport { House } from "@phosphor-icons/react";\nexport const Card = () => <p className="uppercase tracking-widest"><Bot /><Rocket /></p>;\n');
+    writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\nexport const inbox = () => studio.get<Inbox>("/notifications", { params: {} });\nexport const drop = (id) => studio.delete(`/items/${id}`);\n');
+    for (const args of [['--json'], []]) {
+      const { code, tail } = await scanKept('--kept', keptSnap, ...args);
+      assert.equal(code, 0);
+      assert.match(tail, /2 files changed/);
+      assert.match(tail, /Icons: ai-cliche-icons/);
+      assert.match(tail, /2 libraries in use: @phosphor-icons\/react, lucide-react/);
+      assert.match(tail, /changed since/, 'the whole summary must fit in ten lines');
+      assert.match(tail, /Card\.tsx/);
+      assert.match(tail, /GET \/notifications/);
+      assert.match(tail, /DELETE \/items\/:param/);
+      assert.doesNotMatch(tail, /GET \/items\b/, 'an existing call is not new');
+      assert.match(tail, /QA: not run/);
+    }
+
     const planPath = join(work, 'plan.json');
     const goodEvidencePath = join(work, 'good-evidence.json');
     const badEvidencePath = join(work, 'bad-evidence.json');
@@ -321,6 +353,14 @@ export async function runRecastCoreTests() {
     assert.equal(JSON.parse(passProc.stdout).verdict, 'PASS');
     assert.equal(JSON.parse(passProc.stdout).target, 'app');
 
+    const receipt = [...quality, '--plan', planPath, '--evidence', goodEvidencePath, '--snapshot', keptSnap];
+    assert.equal((await spawnNode(receipt)).code, 0);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS, current/);
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(keptUi, 'Card.tsx'), later, later);
+    assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'an edit after QA needs another run');
+    assert.equal((await spawnNode([...receipt.slice(0, -1), join(work, 'missing.json')])).code, 2, 'reject a receipt for an unknown snapshot');
+
     const failProc = await spawnNode([...quality, '--plan', planPath, '--evidence', badEvidencePath]);
     assert.equal(failProc.code, 1);
     assert.equal(JSON.parse(failProc.stdout).verdict, 'FAIL');
@@ -345,6 +385,15 @@ export async function runRecastCoreTests() {
       assert.equal(q.eligible, false, `quality gate should reject ${field}=${badVal}`);
     }
     const verdict = change => evaluateQualityGate({ ...goodEvidence, ...change }, plan).verdict;
+    const refPlan = { ...plan, references: [{ id: 'R1', source: 'dashboard example', job: 'filter motion' }] };
+    const note = { id: 'R1', observed: 'Focal card carries the total', motion: 'Bars grow 220ms ease-out', applied: 'Projects header' };
+    const withRefs = references => evaluateQualityGate({ ...goodEvidence, references }, refPlan).verdict;
+    assert.equal(withRefs([note]), 'PASS');
+    for (const bad of [undefined, [], [{ ...note, id: 'R2' }], [{ ...note, motion: ' ' }], [{ ...note, applied: undefined }]]) {
+      assert.equal(withRefs(bad), 'UNVERIFIED', 'a reference counts only once it was observed and used');
+    }
+    assert.equal(evaluateQualityGate(goodEvidence, { ...plan, references: [] }).verdict, 'PASS', 'references stay optional');
+    assert.equal(evaluateQualityGate({ ...goodEvidence, references: Array(4).fill(note) }, { ...plan, references: ['R1', 'R2', 'R3', 'R4'].map(id => ({ ...refPlan.references[0], id })) }).verdict, 'UNVERIFIED', 'at most three examples per screen');
     const select = { before: 'Recent', expected: 'Name', observed: 'Name' };
     const dialog = { tab_contained: true, escape_closed: true, focus_returned: true };
     const keyboard = { selects: [select], dialogs: [dialog] };

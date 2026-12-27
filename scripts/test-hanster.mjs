@@ -15,6 +15,8 @@ import { buildCodebaseMap } from './codebase-map.mjs';
 import { runInstall } from './install.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
+// Hooks read the client from the environment, so a run started inside Codex would test every case as Codex.
+for (const key of Object.keys(process.env)) if (/^(?:CODEX_|HANSTER_HOOK_CLIENT$)/.test(key)) delete process.env[key];
 const results = [];
 
 async function test(name, fn) {

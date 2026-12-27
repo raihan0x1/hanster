@@ -4,7 +4,8 @@
 // zero env reads, zero automatic uploads.
 //
 // Usage:
-//   node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--json]
+//   node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--snapshot <wiring.json>] [--json]
+//     --snapshot saves the verdict beside the slop-scan snapshot, so --kept can report missing or stale QA.
 //   node privacy-gate.mjs check-privacy <file-or-dir> [--strict-public] [--json]
 //   node privacy-gate.mjs --self-test
 //
@@ -14,7 +15,7 @@
 //   - Quality checks evaluate caller-supplied evidence JSON; human reviewers must
 //     independently verify builds, DOM/a11y/responsive/performance checks, and flows.
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -188,6 +189,15 @@ export function evaluateQualityGate(evidence = {}, plan = {}) {
   check('target', !wrongRoute && covered.size > 0 && flows.every(flow => text(flow?.url)), wrongRoute);
   check('flows', !wrongResult && flows.length > 0 && flows.every(flow => text(flow?.observed) && flow.pass === true), wrongResult);
 
+  const planned = plan?.references ?? [];
+  if (!Array.isArray(planned) || planned.length) {
+    const notes = Array.isArray(data.references) ? data.references : [];
+    const ids = new Set(Array.isArray(planned) ? planned.map((row) => row?.id) : []);
+    check('references', ids.size === planned.length && planned.length <= 3
+      && planned.every((row) => text(row?.id) && text(row.source) && text(row.job)
+        && notes.some((note) => note?.id === row.id && text(note.observed) && text(note.motion) && text(note.applied))));
+  }
+
   const surfaces = Object.entries(data.theme_surfaces ?? {});
   check('theme_surfaces', surfaces.length > 0 && surfaces.every(([mode, surface]) =>
     (mode === 'light' || mode === 'dark') && surface === mode));
@@ -286,8 +296,9 @@ if (isCli) {
     } else if (cmd === 'check-quality') {
       const planPath = getFlag(args, '--plan');
       const evPath = getFlag(args, '--evidence');
-      if (!existsSync(planPath) || !existsSync(evPath)) {
-        console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--json]');
+      const snapshot = getFlag(args, '--snapshot');
+      if (!existsSync(planPath) || !existsSync(evPath) || (args.includes('--snapshot') && !existsSync(snapshot))) {
+        console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--snapshot <wiring.json>] [--json]');
         process.exit(2);
       }
       let plan, evidence;
@@ -299,6 +310,7 @@ if (isCli) {
         process.exit(2);
       }
       const res = evaluateQualityGate(evidence, plan);
+      if (snapshot) writeFileSync(`${snapshot}.qa.json`, JSON.stringify({ verdict: res.verdict, at: Date.now() }), { mode: 0o600 });
       if (asJson) console.log(JSON.stringify(res, null, 2));
       else {
         console.log('Quality threshold check (' + (res.target ?? 'unknown target') + ', self-reported): ' + res.verdict);
