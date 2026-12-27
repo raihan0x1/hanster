@@ -45,4 +45,6 @@ Present findings ordered **most severe first**, showing for each item:
 - **Target level** (`Architecture` / `Lint-Hook` / `Test` / `CODING_STANDARDS` / `Skill-Prose` / `Delete bloat`),
 - **Exact proposed change** and **how to verify it catches the old mistake**.
 
+After a skill edit, call the problem fixed only once the original case passes. Prefer the user's next real task as the test. An extra agent run needs its cost approved first.
+
 **Wait for explicit user approval** before editing any rule, lint config, hook, or skill file (keep rule/skill changes in their own clean commit separate from feature code). Once approved changes are applied and verified, end with `Next: /launch` to ship the commit (or `Next: Done` once shipped / if no changes were needed).

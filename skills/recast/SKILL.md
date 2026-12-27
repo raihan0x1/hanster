@@ -20,6 +20,7 @@ Work in the user's language. Honor explicit scope and format first. Audit-only a
 
 **2. Choose the build path from the repo** (for existing UI, `Operate`, and `Read` surfaces; state the default and why):
 
+- **Redesign** (the user asks for a redesign, or says the UI looks dated, ugly, generic or like AI) replaces the composition. Follow the [redesign flow](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns). The current look, including visual rules in `DESIGN.md`, is the *before*, not a limit. Keep behavior, content, brand name and the meaning of status colors, plus anything the user said they like. Leave the `DESIGN.md` file unchanged until the user approves the result.
 - **Polish only** keeps the layout and identity. Fix the affected frontend controls or states directly (skip surface/style questions).
 - **Existing UI** or **approved design** (even for a new app) → **Direct Code**. Try unsettled details in real components. An approved HTML preview is a visual reference for implementation.
 - **No UI and no settled design** → **Design First (Design Before Code)** with interactive offline HTML. Also use it on explicit request. For a radical alternative that cannot be tried cheaply in place, explain the translation cost and get agreement before switching paths. A reference file alone is not a request for another mockup.
@@ -42,11 +43,11 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 ## Phase 2 — Recommend a direction and agree on scope
 
-1. Reuse the user's choices. For an open design, use [creative synthesis](./references/creative-synthesis.md) to recommend one original composition grounded in the product. Name what stays, what changes and the task it improves. For polish or a settled design, preserve the agreed composition.
+1. Reuse the user's choices. For a new app or a redesign, open [`pilot-desk.html`](./examples/pilot-desk.html) in a browser and use it, then follow [find the working surface](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns). **Show directions as rendered screens, never as text options.** Recommend one. When the user is away or says to just build it, pick it yourself and continue. For polish or a settled design, preserve the agreed composition.
 2. Ask only about a material unresolved trade-off, one decision at a time. Explain the alternatives on the user's screen and recommend one. Skip answered or delegated questions. Get approval of nontrivial scope before edits. Never infer approval from silence.
 3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. When redesigning an existing landing page also apply [landing pages](./references/persuade-pages.md). For app screens use the control and behaviour tables in [motion and feel](./references/motion-and-feel.md) (sections 4 and 5).
 
-**Every preview** (including inline visuals and revisions) must pass the [render and visual review](./references/creative-synthesis.md#5-choreography--mandatory-render-and-look-gate). Run `slop-scan.mjs` and `page-check.mjs` on the relevant source and page. Inspect desktop and mobile captures. Try the primary task by pointer and keyboard, including changed selects and dialogs. Resolve defects before presenting.
+**Every preview** (including inline visuals and revisions) must pass the [render and visual review](./references/creative-synthesis.md#6-choreography--mandatory-render-and-look-gate). Run `slop-scan.mjs` and `page-check.mjs` on the relevant source and page. Inspect desktop and mobile captures. Try the primary task by pointer and keyboard, including changed selects and dialogs. Resolve defects before presenting.
 
 ## Phase 3 — Build and revise in place
 
@@ -58,7 +59,8 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 1. Build a **One-Screen Pilot** on the highest-impact real route with its shell and interactions. Reuse shared primitives and keep visual changes local to the pilot.
 2. For data-dependent screens verify a **populated state** and the **empty state**. Trace the visible content to the actual response. If local data is missing, use an existing local sample or a reversible, clearly labeled fixture matching the contract. Verify the user can see it at the shared URL after reload. Never import production data just to fill a preview. If unavailable, identify what remains unverified.
-3. Share the **live preview** URL and one task to try. Keep revisions on that route. Get **explicit approval** of the rendered direction before extending shared styles or implementing remaining routes. Honor prior rollout approval or explicit delegation. Liking a preview alone does not authorize app edits.
+3. **For a redesign, put the before and after captures side by side** at the same size. If the regions, their proportions and the main visual are the same, it is polish. Rework the composition before showing it. Fixed defects, new icons, radii and colors don't count.
+4. Share the **live preview** URL and one task to try. Keep revisions on that route. Get **explicit approval** of the rendered direction before extending shared styles or implementing remaining routes. Honor prior rollout approval or explicit delegation. If the user finds the pilot too small a change or asks for every screen, build all of them in the next round. Liking a preview alone does not authorize app edits.
 
 ### Revision loop
 

@@ -15,6 +15,10 @@ import { buildCodebaseMap } from './codebase-map.mjs';
 import { runInstall } from './install.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
+// Push cases need a repo without `hanster.allowMainPush`; the maintainer may have opted this checkout in.
+const GUARDED_REPO = mkdtempSync(join(tmpdir(), 'hanster-guarded-'));
+execFileSync('git', ['init', '-q', '-b', 'feat/x'], { cwd: GUARDED_REPO });
+process.on('exit', () => rmSync(GUARDED_REPO, { recursive: true, force: true }));
 // Hooks read the client from the environment, so a run started inside Codex would test every case as Codex.
 for (const key of Object.keys(process.env)) if (/^(?:CODEX_|HANSTER_HOOK_CLIENT$)/.test(key)) delete process.env[key];
 const results = [];
@@ -559,13 +563,13 @@ await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex,
   for (const cmd of guarded) {
     const agy = runHook('hooks/guard-protected-push.mjs', {
       conversationId: 'c1',
-      cwd: REPO_ROOT,
+      cwd: GUARDED_REPO,
       toolCall: { name: 'run_command', args: { CommandLine: cmd } },
     });
     assert.equal(agy.decision, 'deny', `Expected Antigravity deny (force_ask is auto-approved there) for: ${cmd}`);
 
     const cc = runHook('hooks/guard-protected-push.mjs', {
-      cwd: REPO_ROOT,
+      cwd: GUARDED_REPO,
       tool_name: 'Bash',
       tool_input: { command: cmd },
     });
@@ -573,7 +577,7 @@ await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex,
 
     const codex = runHook(
       'hooks/guard-protected-push.mjs',
-      { cwd: REPO_ROOT, tool_name: 'Bash', tool_input: { command: cmd } },
+      { cwd: GUARDED_REPO, tool_name: 'Bash', tool_input: { command: cmd } },
       { HANSTER_HOOK_CLIENT: 'codex' }
     );
     assert.equal(codex.hookSpecificOutput?.permissionDecision, 'deny', `Expected Codex deny for: ${cmd}`);
@@ -582,7 +586,7 @@ await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex,
   // Cross-OS Codex auto-detection via transcript_path (macOS/Linux + Windows paths) & --client codex CLI flag
   for (const tp of ['/home/user/.codex/sessions/t.jsonl', 'C:\\Users\\dev\\.codex\\sessions\\t.jsonl']) {
     const autoCodex = runHook('hooks/guard-protected-push.mjs', {
-      cwd: REPO_ROOT,
+      cwd: GUARDED_REPO,
       transcript_path: tp,
       tool_name: 'Bash',
       tool_input: { command: 'git push origin main' },
@@ -591,7 +595,7 @@ await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex,
   }
   const flagCodex = JSON.parse(
     execFileSync(process.execPath, [join(REPO_ROOT, 'hooks/guard-protected-push.mjs'), '--client', 'codex'], {
-      input: JSON.stringify({ cwd: REPO_ROOT, tool_name: 'Bash', tool_input: { command: 'git push origin main' } }),
+      input: JSON.stringify({ cwd: GUARDED_REPO, tool_name: 'Bash', tool_input: { command: 'git push origin main' } }),
       encoding: 'utf8',
     }).trim()
   );
@@ -599,7 +603,7 @@ await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex,
 
   // Feature branch push allowed
   const feat = runHook('hooks/guard-protected-push.mjs', {
-    cwd: REPO_ROOT,
+    cwd: GUARDED_REPO,
     tool_name: 'Bash',
     tool_input: { command: 'git push -u origin feat/hanster-wave1' },
   });
@@ -639,10 +643,27 @@ await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex,
   // Explicit hook process env opt-in allows main push
   const mainOptIn = runHook(
     'hooks/guard-protected-push.mjs',
-    { cwd: REPO_ROOT, tool_name: 'Bash', tool_input: { command: 'git push origin main' } },
+    { cwd: GUARDED_REPO, tool_name: 'Bash', tool_input: { command: 'git push origin main' } },
     { HANSTER_ALLOW_MAIN_PUSH: '1' }
   );
   assert.deepEqual(mainOptIn, {});
+});
+
+await test('guard-protected-push obeys a repo opt-in for main but never for force pushes', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'hanster-optin-'));
+  try {
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
+    const check = (command) => checkProtectedPushEvent({ toolName: 'Bash', command, cwd: repo }, {});
+    assert.ok(check('git push origin main'), 'guarded by default');
+    execFileSync('git', ['config', 'hanster.allowMainPush', 'true'], { cwd: repo });
+    assert.equal(check('git push origin main'), null);
+    assert.equal(check('git push'), null);
+    assert.ok(check('git push --force origin main'), 'force push keeps its own confirmation');
+    execFileSync('git', ['config', 'hanster.allowMainPush', 'false'], { cwd: repo });
+    assert.ok(check('git push origin main'), 'switching it off restores the guard');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 await test('guard-protected-push catches indirect spellings of a push to main without flagging feature work', () => {
@@ -916,7 +937,7 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
 
   // Dry-run push to main must remain allowed; --mirror and sh -c force push must ask on Claude / deny on Codex
   const dryPush = runHook('hooks/guard-protected-push.mjs', {
-    cwd: REPO_ROOT,
+    cwd: GUARDED_REPO,
     tool_name: 'Bash',
     tool_input: { command: 'git push --dry-run origin main' },
   });
@@ -927,7 +948,7 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     'sh -c "git push --force origin feat"',
   ]) {
     const res = runHook('hooks/guard-protected-push.mjs', {
-      cwd: REPO_ROOT,
+      cwd: GUARDED_REPO,
       tool_name: 'Bash',
       tool_input: { command: cmd },
     });

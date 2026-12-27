@@ -61,6 +61,7 @@ End with:
 - `Verdict:` `Ship.` or `Fix <numbers> first.`
 - `Lean: -<N> lines possible.` *(only if lean findings exist)*
 - `Not checked:` one honest line if something important could not be verified.
+- When fixes are needed, offer one choice: *"Say go and I will fix <numbers>, re-check, and review again until clean."* After a yes, run that loop in this session with `forge` and `prove`. Stop after three rounds, or before any push, deploy or extra agent run.
 - `Next:` `/launch` when `Ship.` (or `forge` / `repro` on the numbered findings when `Fix <numbers> first.`).
 
 If nothing is wrong, state `What this change does:`, then `Looks good. Ship.`, one line on what you checked, and `Next: /launch` (or `Next: Done` when reviewing an already-merged ref). Zero findings is a valid result.

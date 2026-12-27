@@ -49,5 +49,6 @@ When implementing a multi-ticket `/slice` graph:
 
 1. **Starter-prune checklist (when building from a starter template):** dead-code scanners (`vulture`, `knip`) only check source code — when pruning dead starter domains, also prune or update stale starter `README.md` files, unused `.env.example` keys, and `docker-compose.yml` / infra manifests so docs and config match the real app.
 2. Run the project's full lint, typecheck, test, and build checks (where defined) and read the actual output.
-3. Hand off to `prove` (real-artifact verification) and `verdict` (independent review) before shipping; keep UI craft and browser visual QA under `recast`.
-4. End with 1–2 concise lines stating what was verified (`proven`), what was skipped or `unverified`, and any known risk or `shortcut:` introduced, followed by `Next: prove and verdict` (or `Next: /launch` if both already passed).
+3. **Self-check before review** for the paths you changed: a user without access (including lists, notifications and counts), switching to another record or project while state is open, and empty, missing or very long input. Fix what breaks.
+4. Hand off to `prove` (real-artifact verification) and `verdict` (independent review) before shipping; keep UI craft and browser visual QA under `recast`.
+5. End with 1–2 concise lines stating what was verified (`proven`), what was skipped or `unverified`, and any known risk or `shortcut:` introduced, followed by `Next: prove and verdict` (or `Next: /launch` if both already passed).

@@ -460,6 +460,16 @@ export async function runRecastCoreTests() {
       assert.equal(withRefs(bad), 'UNVERIFIED', 'a reference counts only once it was observed and used');
     }
     assert.equal(evaluateQualityGate(goodEvidence, { ...plan, references: [] }).verdict, 'PASS', 'references stay optional');
+    const [beforeShot, afterShot] = ['before.png', 'after.png'].map((name) => join(work, name));
+    writeFileSync(beforeShot, 'old layout');
+    writeFileSync(afterShot, 'new layout');
+    const redesign = { idea: 'Tide curve sets the crossing time', before: beforeShot, after: afterShot, layout_changed: true };
+    const redesignVerdict = (change) => evaluateQualityGate({ ...goodEvidence, redesign: change }, { ...plan, depth: 'redesign' }).verdict;
+    assert.equal(redesignVerdict(redesign), 'PASS');
+    assert.equal(redesignVerdict(undefined), 'UNVERIFIED', 'a redesign needs before and after captures');
+    assert.equal(redesignVerdict({ ...redesign, after: join(work, 'missing.png') }), 'UNVERIFIED');
+    assert.equal(redesignVerdict({ ...redesign, layout_changed: false }), 'FAIL', 'the old layout with new paint is not a redesign');
+    assert.equal(redesignVerdict({ ...redesign, after: beforeShot }), 'FAIL', 'the same capture twice proves nothing');
     for (const badRefType of ['', 'R1', 123, { id: 'R1' }, true]) {
       const q = evaluateQualityGate(goodEvidence, { ...plan, references: badRefType });
       assert.equal(q.verdict, 'UNVERIFIED', `non-array plan.references (${JSON.stringify(badRefType)}) must return UNVERIFIED without throwing`);

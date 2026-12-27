@@ -67,6 +67,8 @@ Before edits (or before QA for a review), save a private plan outside the repo. 
 }
 ```
 
+For a redesign add `"depth": "redesign"` to the plan. Then the evidence needs `"redesign": {"idea": "...", "before": "<capture>", "after": "<capture>", "layout_changed": true}` with two saved captures of the same route and size. Judge `layout_changed` from the images side by side, never from the diff.
+
 When examples guided the design, add up to three to the plan as `"references": [{"id": "R1", "source": "Example name", "job": "Filter motion"}]`. Report each in the evidence as `{"id": "R1", "observed": "...", "motion": "...", "applied": "..."}`. Write `none` for `motion` only after trying the interaction.
 
 Use `app` for the running HTTP(S) routes on the working branch. Use `prototype` only for an offline HTML revision with its `file:` URL. Keep prototype results separate. Start an app plan before implementation. Change scope only by agreement and never rebuild the plan from the report.

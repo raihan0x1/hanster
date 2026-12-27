@@ -264,7 +264,7 @@ Short standing principles and mechanical safety checks stay outside the skill me
 
 - [`rules/AGENTS.md`](./rules/AGENTS.md) — compact global standing rules (smallest-complete-change ladder, `shortcut:` debt convention, evidence-first debugging, Stop Points + Unattended / AFK Runs).
 - [`scripts/codebase-map.mjs`](./scripts/codebase-map.mjs) — zero-dependency `<2KB` symbol map so agents reuse existing helpers before writing new code.
-- [`hooks/`](./hooks/) — fail-open guard hooks for all four agents (OpenCode through the `opencode-guards.mjs` plugin): hard `deny` on secret/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for out-of-workspace deletes (`guard-delete-outside.mjs`) and main/force pushes (`guard-protected-push.mjs`), with transparent wrapper unwrapping (`rtk`, `sudo`, `env`).
+- [`hooks/`](./hooks/) — fail-open guard hooks for all four agents (OpenCode through the `opencode-guards.mjs` plugin): hard `deny` on secret/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for out-of-workspace deletes (`guard-delete-outside.mjs`) and main/force pushes (`guard-protected-push.mjs`; `git config hanster.allowMainPush true` lets one repo push to main, force pushes stay guarded), with transparent wrapper unwrapping (`rtk`, `sudo`, `env`).
 - [`guides/`](./guides/) — on-demand Stack Guides (`typescript-react.md`, `python.md`, `postgres-supabase.md`, `rust.md`) loaded only when touching that stack, adding zero entries to the global skill menu.
 
 ## Agent setup

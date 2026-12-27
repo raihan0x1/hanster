@@ -46,11 +46,13 @@ For any release affecting live users, databases, or production config, present a
 - **Rollback steps:** exact command, commit, feature flag, or migration revert that restores the prior working state.
 - **Post-release verification:** exact live health check, error log/metric, or smoke test to watch right after deploy.
 
-## Stop Point (Non-Negotiable)
+## Stop Point
 
-Always pause and obtain explicit user approval before:
+A direct instruction such as "commit and push to main" **is** the approval. Run the checks, commit, push or merge, delete fully merged branches (`git branch -d` locally, then their remote copies), and report. Don't ask a second time. If main deploys to production, say so once and wait for that yes.
+
+Without such an instruction, pause and obtain explicit user approval before:
 - Pushing to a remote or protected branch,
 - Merging a PR, publishing a package, or deploying to production,
 - Running any irreversible migration or customer-facing cutover.
 
-When pausing, state in one plain sentence what will run once approved. On non-Claude hosts (Antigravity, Codex, OpenCode), `guard-protected-push` hard-denies direct `main`/`master` and force pushes even after chat approval — never promise the agent will run them; offer a feature-branch push + PR instead, or hand the user the exact `git push` command to run in their terminal. After the release completes, end with `Next: Done` (close or `/clear` for a fresh session) — or `Next: forge` if another slice remains, `/evolve` only if recurring friction surfaced, or `/checkup` if requested.
+When pausing, state in one plain sentence what will run once approved. On non-Claude hosts (Antigravity, Codex, OpenCode), `guard-protected-push` hard-denies direct `main`/`master` pushes unless the repo has `git config hanster.allowMainPush true`, and always denies force pushes. When the user wants direct main pushes in this repo, offer to set that once. Otherwise offer a feature-branch push + PR instead, or hand the user the exact `git push` command to run in their terminal. Always close with a plain status list, one line each: committed, pushed, PR, merged to main, live in production. Mark each `yes`, `no` or `not applicable`, and name any branch or PR still open. After the release completes, end with `Next: Done` (close or `/clear` for a fresh session) — or `Next: forge` if another slice remains, `/evolve` only if recurring friction surfaced, or `/checkup` if requested.

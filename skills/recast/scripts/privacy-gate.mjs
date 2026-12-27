@@ -200,6 +200,13 @@ export function evaluateQualityGate(evidence = {}, plan = {}) {
         && notes.some((note) => note?.id === row.id && text(note.observed) && text(note.motion) && text(note.applied))));
   }
 
+  if (plan?.depth === 'redesign') {
+    const { idea, before, after, layout_changed: changed } = data.redesign ?? {};
+    const files = [before, after].map((path) => (text(path) && existsSync(path) && statSync(path).isFile() ? readFileSync(path) : null));
+    const same = Boolean(files[0] && files[1] && files[0].equals(files[1]));
+    check('redesign', text(idea) && files.every((file) => file?.length) && !same && changed === true, same || changed === false);
+  }
+
   const surfaces = Object.entries(data.theme_surfaces ?? {});
   check('theme_surfaces', surfaces.length > 0 && surfaces.every(([mode, surface]) =>
     (mode === 'light' || mode === 'dark') && surface === mode));

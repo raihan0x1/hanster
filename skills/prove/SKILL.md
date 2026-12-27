@@ -30,8 +30,9 @@ Choose the lightest proof that genuinely exercises the changed surface:
 - **Web / UI:** open and drive the running screen in a real browser (`ardia` or Playwright), verifying real interaction, console/network errors, and layout; hand full visual/a11y/theme QA to **`recast` Phase 4**.
 - **Subagent work:** always inspect the subagent's actual diff and rerun the verification command yourself instead of trusting a subagent summary.
 
-Enforce four live-verification rules whenever driving a running server or browser:
+Enforce five live-verification rules whenever driving a running server or browser:
 - **Edge-case interactive mutations:** exercise every mutating or destructive UI control on boundary inputs (e.g., single-line vs multi-line text, empty/min/max values), not just built-in happy-path presets.
+- **Reload, undo, leave:** for each changed feature, reload and check the result stayed, reverse the action (deselect, cancel, move back out), then leave and return. A state the user can enter but not exit is a failure.
 - **Fail on browser HTTP >= 400:** live browser checks must fail on any unexpected network response with `status >= 400` (such as `404 /favicon.ico` or silent failed API requests), not only uncaught `pageerror` or console exceptions.
 - **Single-script server harness:** prefer running live server boot, readiness poll, verification probes, and teardown in one shell invocation using `trap cleanup EXIT` so background servers never leak or die prematurely across separate subshells.
 - **Auth entry & upgrade boundaries:** when touching auth/SSO/onboarding or upgrading runtime dependencies, exercise the **unauthenticated entry flow** and upgraded runtime boundary (not only pre-authenticated tabs or mocks).

@@ -22,6 +22,21 @@ function currentBranch(cwd) {
   }
 }
 
+// The owner opts a repo in with `git config hanster.allowMainPush true`. Local only, so repos where main deploys stay guarded.
+function allowsMainPush(cwd, env) {
+  if (env.HANSTER_ALLOW_MAIN_PUSH === '1') return true;
+  try {
+    return execFileSync('git', ['config', '--local', '--type=bool', '--get', 'hanster.allowMainPush'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 1000,
+    }).trim() === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
   if (!ev || !isShellTool(ev.toolName) || !ev.command || depth > 2) return null;
   let currentDir = ev.cwd || process.cwd();
@@ -76,7 +91,7 @@ export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
       return 'Blocked by Hanster guard-protected-push: force-push requires explicit user confirmation (Stop Point).';
     }
 
-    if (rest.some((t) => t === '--all' || t === '--branches') && env.HANSTER_ALLOW_MAIN_PUSH !== '1') {
+    if (rest.some((t) => t === '--all' || t === '--branches') && !allowsMainPush(gitCwd, env)) {
       return 'Blocked by Hanster guard-protected-push: pushing every branch includes main/master and requires explicit user confirmation (Stop Point).';
     }
 
@@ -84,7 +99,7 @@ export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
     const refspecs = positionals.slice(1);
     if (!refspecs.length) {
       const branch = pushedBranch();
-      if (PROTECTED_BRANCHES.has(branch) && env.HANSTER_ALLOW_MAIN_PUSH !== '1') {
+      if (PROTECTED_BRANCHES.has(branch) && !allowsMainPush(gitCwd, env)) {
         return `Blocked by Hanster guard-protected-push: bare "git push" on "${branch}" requires explicit user confirmation (Stop Point).`;
       }
     }
@@ -92,7 +107,7 @@ export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
       const target = ref.includes(':') ? ref.split(':').pop() : ref;
       const named = target.replace(/^\+/, '').replace(/^refs\/heads\//, '');
       const clean = named === 'HEAD' || named === '@' ? pushedBranch() : named;
-      if (PROTECTED_BRANCHES.has(clean) && env.HANSTER_ALLOW_MAIN_PUSH !== '1') {
+      if (PROTECTED_BRANCHES.has(clean) && !allowsMainPush(gitCwd, env)) {
         return `Blocked by Hanster guard-protected-push: direct push to "${clean}" requires explicit user confirmation (Stop Point).`;
       }
     }

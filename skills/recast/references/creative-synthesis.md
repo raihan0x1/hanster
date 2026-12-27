@@ -37,7 +37,23 @@ A hand-coded `<svg>` scene is allowed when the host accepts nothing else, such a
 
 ---
 
-## 1. Three Legitimate Visual Paths (Standalone, Zero Borrowing)
+## 1. Find the working surface (new apps and redesigns)
+
+A dashboard looks generic when every fact gets a card. Build the screen around one thing from the user's work instead. [`pilot-desk.html`](../examples/pilot-desk.html) shows the level to reach. A harbour pilot must choose when a ship can cross, so the ship floats on the real water depth, the tide curve is the time control, and every ship's row shares that time axis. Dragging one line updates everything. Learn how it thinks. Don't reuse its ships, waves, colors or layout.
+
+1. **Name the decision.** Write one sentence: who decides what, how often, and what they compare.
+2. **List what exists in that work.** Physical objects, places, documents, limits and units, such as bays, tanks, tickets, price levels or shifts. Pick the one that holds the decision.
+3. **Make it the main surface.** It shows live state, it is where the user acts, and position or size on it means something true. A chart in a card next to KPI cards isn't a working surface. Put each remaining fact on that surface, in the row it belongs to, or in the detail of the selected item. Drop facts that help no decision.
+4. **Sketch two or three first screens** with real content, each built on a different object or axis (time, place, quantity, sequence). Different colors on one layout count as one sketch. Capture each at 1440x900 and compare them next to the current screen. Choose the one a stranger could match to the product with the name hidden.
+5. **Let the work choose the look.** Take color and type from the chosen object. Keep large areas neutral and spend the strong color on the live or selected item. A saturated color across most of the screen tires people who look at it all day. The styles in section 3 are starting points for when nothing stronger exists. If the current UI already looks like one of them, choose something else.
+6. **Keep the basics easy to find.** Put search where it covers everything it searches, usually the top bar or directly above its list. Show the newest items without scrolling. Labels on the main surface stay at least 13px and are never cut off.
+7. **Carry the idea to every screen in scope.** Each gets its own working surface with the same type, color and controls.
+
+Navigation follows the number of places. Up to five destinations fit in a top bar and leave the full width for work. Use a side rail for six or more, nested sections, or a user who prefers it.
+
+---
+
+## 2. Three Legitimate Visual Paths (Standalone, Zero Borrowing)
 
 Break the LLM default slop attractor by committing cleanly to one of three authentic visual paths:
 
@@ -49,7 +65,7 @@ Break the LLM default slop attractor by committing cleanly to one of three authe
 
 ---
 
-## 2. Domain Material & Atmospheric Color Synthesis
+## 3. Domain Material & Atmospheric Color Synthesis
 
 Derive color systems from the physical world of the product rather than default neutral-slate + blue:
 
@@ -57,10 +73,10 @@ Derive color systems from the physical world of the product rather than default 
 |---|---|---|---|---|
 | Hospitality, culture, editorial, portfolio | Warm rag paper & botanical ink | Soft warm paper (`L 94-97%`, warm hue) + cream raised cards | Deep forest or midnight indigo (`L 14-22%`) with warm off-white `--on-panel` | 1 warm signature accent (ochre, vermilion, amber) + optional muted tint |
 | Developer tools, infra, knowledge engines | Mineral steel or architectural hairline | Crisp light stone or slate-steel ground with 1px structural hairlines | Deep graphite/obsidian rim (`L 12-16%`) with crisp light ink | 1 surgical instrument hue (emerald, cobalt, lime) for active state & focal signals |
-| Trading, telemetry, real-time ops (`telemetry`) | Obsidian matte telemetry | Matte obsidian (`L 12-15%`) with +3-4% L surface ladder (no dark drop shadows) | 1 solid high-chroma focal card (dark ink on emerald/lime/amber) or inverted light parity | 1 focal accent + restrained semantic gain/loss colors |
+| Real-time ops in dark rooms (`telemetry`) | The instrument the operator actually reads | Dark ground tinted by that instrument (`L 12-20%`) with +3-4% L surface ladder (no dark drop shadows) | The working surface itself carries the strongest contrast | 1 accent for the live or selected item + semantic gain/loss colors. Near-black with one neon card is the default everyone ships, so avoid it |
 | Consumer SaaS, commerce, studio (`daylight-cards`) | Daylight editorial canvas | Soft off-white canvas + pure white framed elevation cards | Deep ink band (`L 14-18%`) for proof/footer anchor | 1 brand hue on primary action & active markers |
 
-*(Operate style presets: `daylight-cards` = Daylight editorial canvas + calm framed cards/focal split; `workbench` = Mineral steel/hairline + Master-Detail Split Workbench; `telemetry` = Obsidian matte telemetry + 12-Column Asymmetric Telemetry Bento.)*
+*(Operate style presets: `daylight-cards` = Daylight editorial canvas + calm framed cards/focal split; `workbench` = Mineral steel/hairline + Master-Detail Split Workbench; `telemetry` = Tinted dark ground + one full-width live surface.)*
 
 **Mathematical Token Harmony (`color-mix`):**
 Derive muted inks, hairlines, and soft wells directly from `--ink` and `--bg` (and `--on-panel` / `--panel` inside inverted chapters) so every neutral shares the canvas temperature:
@@ -83,7 +99,7 @@ Derive muted inks, hairlines, and soft wells directly from `--ink` and `--bg` (a
 
 ---
 
-## 3. Six Asymmetric Structural Archetypes & Surface Cadence
+## 4. Six Asymmetric Structural Archetypes & Surface Cadence
 
 Use only when the surface supports multi-column or multi-band layout (keep single-column `Read`/README docs linear and unboxed):
 
@@ -96,7 +112,7 @@ Use only when the surface supports multi-column or multi-band layout (keep singl
 
 ---
 
-## 4. Data-Bound Interactive Artifacts (When Real Data Exists)
+## 5. Data-Bound Interactive Artifacts (When Real Data Exists)
 
 Apply **only** when the product owns live datasets, real state, or interactive workflows (never invent decorative widgets on static editorial/README surfaces):
 
@@ -116,7 +132,7 @@ Apply **only** when the product owns live datasets, real state, or interactive w
 
 ---
 
-## 5. Choreography & Mandatory Render-and-Look Gate
+## 6. Choreography & Mandatory Render-and-Look Gate
 
 - **Page Choreography:** Use `document.startViewTransition` (feature-detected) for filter morphs and theme switches; keep `100+/day` `Operate` hotkeys and lateral tab switches at `0ms`. Use fail-open CSS scroll-driven animations (`animation-timeline: view()`) or `IntersectionObserver` reveals so in-viewport content never stalls at `opacity: 0`. Drop transforms, parallax, particle loops, and staggers under `prefers-reduced-motion: reduce`.
 - **Mandatory Render -> Vision Self-Critique Gate (ALL Visual Outputs):** Never present an HTML preview, inline visual, static banner, or `r01` mockup based on source code or file size alone. Always:

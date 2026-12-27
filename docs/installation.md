@@ -40,6 +40,8 @@ Filter to specific agents with `--agents claude-code,codex`. If a global rule fi
 | `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`) | `ask` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
+To let agents push to `main` in one repository, run `git config hanster.allowMainPush true` there. Force pushes stay guarded.
+
 - **Why only Claude Code asks:** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` when started with `--dangerously-skip-permissions`. On those agents, run the blocked command yourself.
 - **Zero interruptions** for feature-branch pushes and routine deletes inside the workspace.
 - **Limits:** the guards read command text to catch mistakes. They are not a sandbox: a script file that pushes or deletes is not inspected, nor is code run through an agent's own code tool (such as `node_repl` in Codex), and a hook that crashes lets the command through.
