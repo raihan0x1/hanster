@@ -18,9 +18,9 @@ Flag only when concrete readability, testability, or change-cost harm is visible
 - **Long Function / Mixed Jobs** — one function doing unrelated jobs (split by job, never by line count alone).
 - **Large Module / Divergent Change** — one module edited for multiple unrelated reasons.
 - **Shotgun Surgery** — one conceptual change forcing edits across many scattered files.
-- **Feature Envy** — a function manipulating another module's data far more than its own.
+- **Feature Envy** — a caller pulling another type or module's raw fields to recompute a domain decision instead of telling the data owner (*Tell, Don't Ask*), especially once 2+ callers repeat the rule.
 - **Data Clumps / Primitive Obsession** — repeated raw parameter groups or unbranded primitives/booleans where one typed domain value belongs.
-- **Repeated Switches** — the same variant switch duplicated across files instead of a typed registry/polymorphic boundary.
+- **Repeated Switches / Provider Pileup** — the same variant switch duplicated across files, or 2+ real providers/implementations piled into one growing `if/else` file instead of a shared contract with one module per implementation.
 - **Speculative Generality** — unused options, single-implementation abstractions, or pass-through wrappers failing the deletion test.
 - **Swallowed / Silent Errors** — empty catch blocks or fallback defaults hiding real failures.
 

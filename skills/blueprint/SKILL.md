@@ -16,8 +16,8 @@ Inspect `GLOSSARY.md`, `docs/adr/`, existing callers, and the module's current e
 ## 2. Shape Before Logic (Data & Deep Modules)
 
 1. **Name the core data shape first:** model exclusive states as one tagged union/enum instead of overlapping booleans; make illegal states unrepresentable; parse external data once at the system boundary and trust internal types inside pure business logic.
-2. **Design deep modules:** pack meaningful behavior behind a small, stable interface. Apply the **Deletion Test** — if deleting a proposed module or wrapper makes callers no harder to read, collapse it.
-3. **Earn every seam:** create an adapter seam only when **2+ real implementations** exist (for example, production adapter + test fake or two storage backends). A single-implementation interface is speculative indirection.
+2. **Design deep modules & Tell, Don't Ask:** pack meaningful behavior behind a small, stable interface and keep domain decisions with the type or module that owns the data (e.g., `order.total()` or `orderTotal(order)` in `domain/order`) rather than letting callers pull raw fields and recompute the same rule. Balance this with the **Deletion Test** — if deleting a proposed module or wrapper makes callers no harder to read, collapse it.
+3. **Earn every seam (and isolate third-party SDKs):** wrap external third-party SDKs (payments, auth, LLMs) in one concrete boundary module so vendor imports do not scatter across features; split into a shared interface with one module per implementation once **2+ real implementations or providers** exist (for example, production adapter + test fake or multiple LLM/storage backends) instead of piling `if/else` branches into one file. A single-implementation interface is speculative indirection.
 4. **Minimize reader load:** count hops between question and answer; collapse one-caller pass-through wrappers and shrink mutable shared state (separate writers by key/file before reaching for locks).
 
 ## 3. Design-It-Twice (When Lock-In Is High)

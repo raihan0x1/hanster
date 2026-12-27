@@ -13,4 +13,5 @@ Read on demand when designing, building, or reviewing TypeScript / React / Next.
 - **Keep bundles lean:** lazy-load heavy below-the-fold libraries (charts, rich editors, PDF/canvas viewers, maps) via dynamic `import()`.
 - **Composition over boolean prop explosion:** when a component grows past ~6–8 mutually interacting boolean flags (`isCompact`, `hasFooter`, `showHeaderIcon`, ...), switch to explicit compound slots/children rather than stacking conditional branches.
 - **Derive state instead of syncing it:** compute derived values during render instead of mirroring props into `useState` + `useEffect`.
+- **Colocate state before memoizing:** keep fast-changing input/UI state (such as search, filter, or voucher text) inside the component that owns it and lift only the committed result, instead of holding it in a parent and patching re-renders with `React.memo`, `useMemo`, or `useCallback`.
 - **Interactive UI & accessibility:** check both closed and open states (keyboard `Escape`/`Enter`/arrows, focus return, dark-mode contrast, reduced motion); hand visual audits, redesigns, and live browser QA to **`recast`**.

@@ -15,7 +15,7 @@ Never cut: trust-boundary validation, data-loss prevention, security, accessibil
 
 ## Engineering Discipline
 - **Read before editing:** trace callers, schemas, types, and existing tests before changing code.
-- **Shape before logic:** settle core data types and state variants first; parse external input once at the boundary.
+- **Shape before logic:** settle core data types and state variants first, parse external input once at the boundary, and keep domain decisions with the data's owning type or module (Tell, Don't Ask) instead of recomputing them across callers.
 - **Evidence-first debugging & iteration:** reproduce a bug with a concrete failing command or live observation before proposing a fix. After two failed fixes or flat iterations sharing one assumption or inherited constraint, stop, name that binding constraint, and test or challenge it before trying a third.
 - **Prove before claiming done:** run the changed behavior (or test/check) and read its actual output. For bug fixes, verify the regression test fails without the fix. Label checks honestly as `proven`, `unverified`, or `blocked`.
 - **Gates beat prose:** prevent repeat mistakes with architecture, types, lint, hooks, or tests before adding more text rules.

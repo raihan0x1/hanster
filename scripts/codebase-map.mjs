@@ -19,7 +19,7 @@ const SKIP_DIR = /(^|\/)(node_modules|\.git|dist|build|out|vendor|venv|\.venv|__
 const SKIP_FILE = /(^|\/)(test_[^/]*|[^/]*(_test|\.test|\.spec|\.gen|\.min|\.d)\.[a-z]+)$/;
 const NAME_RE = /^(?:type\s+)?(?:[\w$]+\s+as\s+)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)$/;
 const SAFE_PATH = /^[\w.@+$()[\]\/-]+$/;
-const SHARED_DIR = /(util|helper|lib|common|shared|service|component|hook|core|model|schema|api)/i;
+const SHARED_DIR = /(util|helper|lib|common|shared|service|component|hook|core|model|schema|api)|(?:^|[\/_-])(?:domains?|entit(?:y|ies))(?=$|[\/_-])/i;
 
 const PATTERNS = {
   py: [/^(?:async\s+)?def\s+([A-Za-z]\w*)/gm, /^class\s+([A-Za-z]\w*)/gm],
@@ -103,7 +103,7 @@ export function buildCodebaseMap(root = process.cwd(), { budget = DEFAULT_BUDGET
   const files = listFiles(absRoot)
     .filter((f) => SAFE_PATH.test(f) && SRC_EXT.test(f) && !SKIP_DIR.test(f) && !SKIP_FILE.test(f))
     .slice(0, MAX_FILES)
-    .sort((a, b) => (Number(SHARED_DIR.test(b)) - Number(SHARED_DIR.test(a))) || a.localeCompare(b));
+    .sort((a, b) => (Number(SHARED_DIR.test(dirname(b))) - Number(SHARED_DIR.test(dirname(a)))) || a.localeCompare(b));
 
   const dirs = new Map();
   for (const file of files) {

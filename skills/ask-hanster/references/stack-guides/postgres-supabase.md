@@ -12,6 +12,7 @@ Read on demand before writing migrations, schemas, queries, RLS policies, or dia
 - Index foreign keys and frequent `WHERE` / `ORDER BY` / composite filter predicates; verify plans with `EXPLAIN (ANALYZE, BUFFERS)` on realistic row counts before claiming a query optimization.
 - Bound every list/history query (`LIMIT` + stable cursor/keyset pagination for deep lists), avoid `SELECT *` on wide tables, and eliminate N+1 per-row queries inside application loops.
 - Keep transactions short (never hold a DB transaction open across external HTTP/LLM calls); respect connection pool limits (`PgBouncer`/transaction pooling) and use parameterized queries exclusively.
+- **Make check-then-write invariants atomic in the DB:** never check stock, balances, or quotas with a `SELECT` in app code followed by a separate `UPDATE`; enforce them in one atomic statement (`UPDATE ... WHERE <guard> RETURNING ...`), row locking (`SELECT ... FOR UPDATE` inside a single transaction or RPC), or `CHECK`/`UNIQUE` constraints.
 
 ## Row-Level Security (Supabase / Multi-Tenant Postgres)
 - Enable RLS on every user-accessible table exposed via PostgREST/Supabase client keys; default-deny when no policy matches.

@@ -64,12 +64,23 @@ await test('check-suite invariants pass on repository', () => {
 await test('codebase-map extracts multi-language symbols, prioritizes shared dirs, and skips tests/node_modules', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hanster-map-'));
   try {
+    mkdirSync(join(dir, 'src/app'), { recursive: true });
+    mkdirSync(join(dir, 'src/identity'), { recursive: true });
+    mkdirSync(join(dir, 'src/entitlements'), { recursive: true });
     mkdirSync(join(dir, 'src/utils'), { recursive: true });
+    mkdirSync(join(dir, 'src/domain'), { recursive: true });
+    mkdirSync(join(dir, 'src/entities'), { recursive: true });
     mkdirSync(join(dir, 'src/features'), { recursive: true });
     mkdirSync(join(dir, 'node_modules/pkg'), { recursive: true });
     mkdirSync(join(dir, 'tests'), { recursive: true });
 
+    writeFileSync(join(dir, 'src/app/page.ts'), 'export function AppPage() {}\n');
+    writeFileSync(join(dir, 'src/app/paymentItem.ts'), 'export function renderPaymentItem() {}\n');
+    writeFileSync(join(dir, 'src/identity/session.ts'), 'export function loadIdentity() {}\n');
+    writeFileSync(join(dir, 'src/entitlements/plan.ts'), 'export function checkEntitlement() {}\n');
     writeFileSync(join(dir, 'src/utils/format.ts'), 'export function formatMoney(n: number) { return String(n); }\nexport const CURRENCY = "IDR";\n');
+    writeFileSync(join(dir, 'src/domain/order.ts'), 'export class Order {}\nexport function orderTotal() { return 0; }\n');
+    writeFileSync(join(dir, 'src/entities/user.ts'), 'export class UserEntity {}\n');
     writeFileSync(join(dir, 'src/features/orders.py'), 'def create_order(items):\n    pass\nclass OrderRepo:\n    pass\n');
     writeFileSync(join(dir, 'src/features/engine.rs'), 'pub fn compute_total() {}\npub struct Cart {}\npub(crate) fn internal_helper() {}\n');
     mkdirSync(join(dir, '.recast/mockups'), { recursive: true });
@@ -79,6 +90,8 @@ await test('codebase-map extracts multi-language symbols, prioritizes shared dir
 
     const map = buildCodebaseMap(dir);
     assert.match(map, /src\/utils\/: formatMoney, CURRENCY/);
+    assert.match(map, /src\/domain\/: Order, orderTotal/);
+    assert.match(map, /src\/entities\/: UserEntity/);
     const featLine = map.split('\n').find((l) => l.startsWith('src/features/:')) || '';
     for (const sym of ['create_order', 'OrderRepo', 'compute_total', 'Cart', 'internal_helper']) {
       assert.match(featLine, new RegExp(`\\b${sym}\\b`), `Expected ${sym} in "${featLine}"`);
@@ -86,7 +99,14 @@ await test('codebase-map extracts multi-language symbols, prioritizes shared dir
     assert.doesNotMatch(map, /shouldSkipVendor/);
     assert.doesNotMatch(map, /shouldSkipTest/);
     assert.doesNotMatch(map, /shouldSkipRecastMockup/);
-    assert.ok(map.indexOf('src/utils/') < map.indexOf('src/features/'), 'shared dir should appear before feature dir');
+    for (const shared of ['src/domain/', 'src/entities/', 'src/utils/']) {
+      for (const nonShared of ['src/app/', 'src/entitlements/', 'src/identity/', 'src/features/']) {
+        assert.ok(
+          map.indexOf(shared) < map.indexOf(nonShared),
+          `Expected ${shared} to appear before non-shared ${nonShared}`
+        );
+      }
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

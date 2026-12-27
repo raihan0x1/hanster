@@ -31,7 +31,7 @@ Run `git grep --no-index --exclude-standard -nE '(#|//|/[*]) ?shortcut:'` (ignor
 
 ### C. Churn-Scoped Architecture Deepening Survey
 Inspect `git log --oneline -n 40` to locate active churn hotspots (avoid auditing untouched cold code unless asked).
-- Surface shallow pass-through wrappers or scattered concepts that pass the **Deletion Test** and could be deepened into cleaner modules (tag each **`Strong`**, **`Worth exploring`**, or **`Speculative`**; skip patterns already justified in `docs/adr/`).
+- Surface shallow pass-through wrappers removable by the **Deletion Test** and **anemic data with scattered domain decisions** (multiple callers reading the same raw fields to recompute one business rule instead of telling the data owner) that can be collapsed or deepened into cleaner modules (tag each **`Strong`**, **`Worth exploring`**, or **`Speculative`**; skip patterns already justified in `docs/adr/`).
 
 ### D. Observability & Verified Production Intake
 - Check critical failure paths for blind spots: swallowed errors, missing structured error context, missing health/readiness checks, or unmonitored background failures.
