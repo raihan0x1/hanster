@@ -368,7 +368,7 @@ const flat=cv=>({clear(w,h){this.g=size(cv,w,h);this.g.setTransform(1,0,0,1,0,0)
 const still=matchMedia('(prefers-reduced-motion: reduce)');
 const stage=studio($('drape'))??flat($('drape'));
 const lengths=cloths.map((_,i)=>({push:0,v:0,drop:0,goal:0,seed:i*1.7+.4}));
-let raf=0,last=0,seen=true,born=performance.now();
+let raf=0,last=0,seen=true,born=performance.now(),woke=born,breeze=0;
 function layout(){
   const H=$('top').clientHeight,W=innerWidth,r=$('pitch').getBoundingClientRect(),h=$('top').getBoundingClientRect(),room=r.top-h.top-73-46,w=W/5;
   lengths.forEach((l,i)=>{l.w=w-(W<620?6:16);l.x=i*w+(W<620?3:8);const over=l.x<r.right+20;l.goal=(over?room*[.6,.74,.88,.8,.94][i]:(H-73)*[0,0,.6,.72,.84][i])+(cloths[i]===picked?(over?room*.06:40):0);
@@ -376,16 +376,18 @@ function layout(){
 }
 function drape(now=0){
   raf=0;const dt=Math.min(.05,(now-last)/1000||.016);last=now;const calm=still.matches;
+  breeze+=((now-woke<2400?.32:0)-breeze)*dt*2.2; /* The air settles, then the loop stops until something moves the cloth again. */
   stage.clear(innerWidth,$('top').clientHeight);
   for(let i=4;i>=0;i--){const l=lengths[i],k=calm?1:Math.min(1,Math.max(0,(now-born-i*70)/900)),open=1-(1-k)**4;
     if(calm){l.drop=l.goal;l.push=0}else{l.drop+=(l.goal-l.drop)*(l.drop?Math.min(1,dt*9):1);l.v+=(-l.push*38-l.v*3.4)*dt;l.push+=l.v*dt}
-    stage.put(drafted(cloths[i]),{x:l.x,y:70,w:l.w,h:Math.max(30,l.drop*open),folds:innerWidth<620?1.6:2.6,seed:l.seed,push:l.push,time:calm?0:Math.sin(now/2600+i)*.32,fringe:22,cell:innerWidth<620?4:5,dark:.34})}
-  if(!calm&&seen&&!document.hidden)raf=requestAnimationFrame(drape);
+    stage.put(drafted(cloths[i]),{x:l.x,y:70,w:l.w,h:Math.max(30,l.drop*open),folds:innerWidth<620?1.6:2.6,seed:l.seed,push:l.push,time:calm?0:Math.sin(now/2600+i)*breeze,fringe:22,cell:innerWidth<620?4:5,dark:.34})}
+  const moving=now-woke<2400||breeze>.004||lengths.some(l=>Math.abs(l.push)>.1||Math.abs(l.v)>1);
+  if(moving&&!calm&&seen&&!document.hidden)raf=requestAnimationFrame(drape);
 }
-const wake=()=>{if(!raf)raf=requestAnimationFrame(drape)};
+const wake=()=>{woke=performance.now();if(!raf)raf=requestAnimationFrame(drape)};
 new IntersectionObserver(([e])=>{seen=e.isIntersecting;if(seen)wake()}).observe($('top'));
 document.addEventListener('visibilitychange',()=>document.hidden||wake());
-$('top').addEventListener('pointermove',e=>{const i=Math.floor(e.clientX/innerWidth*5),l=lengths[i];if(l&&e.clientY<73+l.goal)l.v+=Math.max(-60,Math.min(60,e.movementX))*2.4});
+$('top').addEventListener('pointermove',e=>{const i=Math.floor(e.clientX/innerWidth*5),l=lengths[i];if(l&&e.clientY<73+l.goal)l.v+=Math.max(-60,Math.min(60,e.movementX))*2.4;wake()});
 
 /* Selvedge: the mill's name woven into the edge, one thread per pixel of type. */
 function selvedge(){

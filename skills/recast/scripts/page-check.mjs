@@ -3,7 +3,8 @@
 // and touch checks. No dependency of its own: it uses the Playwright it finds.
 //
 // Usage:
-//   node page-check.mjs <file.html | http://localhost:3000/route> [--json]
+//   node page-check.mjs <file.html | http://localhost:3000/route> [--landing] [--json]
+//   --landing also reviews pacing: large empty areas and one ground for most of the page
 // Exit: 0 no detected defects (check reviews), 1 problems found, 2 blocked (no Playwright or no browser)
 
 import { existsSync, readdirSync } from 'node:fs';
@@ -16,10 +17,11 @@ import { runDomAuditInBrowser } from './dom-audit.mjs';
 const WIDTHS = [320, 375, 390, 768, 1024, 1280, 1440, 1920];
 const IDLE_MS = 5200; // WCAG 2.2.2: motion that starts by itself and lasts over 5 s needs a way to stop it
 const TOUCH_PX = 44;
+const landing = process.argv.includes('--landing');
 
 const target = process.argv.slice(2).find((a) => !a.startsWith('--'));
 if (!target) {
-  console.error('Usage: node page-check.mjs <file.html | http://localhost:3000/route> [--json]');
+  console.error('Usage: node page-check.mjs <file.html | http://localhost:3000/route> [--landing] [--json]');
   process.exit(2);
 }
 const isWeb = /^https?:\/\//.test(target);
@@ -188,6 +190,170 @@ async function checkWidths() {
   }
 }
 
+const HIDE_TEXT = '*, ::before, ::after { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; transition: none !important }';
+
+// Words a reader would be reading now: in the middle of the window and not under a header or panel.
+const readableText = (page) =>
+  page.evaluate(() => {
+    const dot = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const rgb = (color) => {
+      dot.clearRect(0, 0, 1, 1);
+      dot.fillStyle = color;
+      dot.fillRect(0, 0, 1, 1);
+      return [...dot.getImageData(0, 0, 1, 1).data];
+    };
+    const found = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.data.trim();
+      const el = walker.currentNode.parentElement;
+      if (text.length < 2 || !el || el.closest('script,style,noscript,svg,[aria-hidden=true],[inert],:disabled,[aria-disabled=true]')) continue;
+      const style = getComputedStyle(el);
+      const [r, g, b, a] = rgb(style.webkitTextFillColor);
+      if (style.visibility === 'hidden' || a < 250 || !el.checkVisibility({ checkOpacity: true, opacityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      const size = parseFloat(style.fontSize);
+      const lines = [...range.getClientRects()].filter((q) => {
+        const x = q.left + q.width / 2;
+        const y = q.top + q.height / 2;
+        if (q.width < 8 || q.left < 0 || q.right > innerWidth || q.top < innerHeight * 0.12 || q.bottom > innerHeight * 0.88) return false;
+        const top = document.elementFromPoint(x, y);
+        return !top || top === el || el.contains(top) || top.contains(el);
+      });
+      if (!lines.length) continue;
+      found.push({
+        // Scenery-sized words, marked *, stay readable with an object across them, so a person decides.
+        words: (size >= 72 ? '*' : '') + text.replace(/\s+/g, ' ').slice(0, 32),
+        color: [r, g, b],
+        min: size >= 24 || (size >= 18.66 && parseInt(style.fontWeight, 10) >= 700) ? 3 : 4.5,
+        lines: lines.map((q) => [q.left, q.top, q.width, q.height]),
+      });
+    }
+    return found;
+  });
+
+// Runs in a blank page, which decodes the screenshots. `texts` are measured against a capture without words.
+const readPixels = async ({ bare, full, texts }) => {
+  const load = async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d', { willReadFrequently: true });
+    c.drawImage(image, 0, 0);
+    return c.getImageData(0, 0, image.width, image.height);
+  };
+  const light = (r, g, b) => {
+    const [x, y, z] = [r, g, b].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+  };
+  const back = await load(bare);
+  const lost = texts.filter(({ color, min, lines }) => {
+    const ink = light(...color);
+    let low = 0;
+    let all = 0;
+    for (const [left, top, width, height] of lines) {
+      for (let y = Math.floor(top); y < top + height; y += 3) {
+        for (let x = Math.floor(left); x < left + width; x += 3) {
+          const i = (y * back.width + x) * 4;
+          const ground = light(back.data[i], back.data[i + 1], back.data[i + 2]);
+          all++;
+          if ((Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05) < min) low++;
+        }
+      }
+    }
+    return low / all > 0.2;
+  }).map(({ words }) => words);
+  if (!full) return { lost };
+
+  // Pacing: flat cells, the largest rectangle of them, and the most common ground.
+  const page = await load(full);
+  const cell = 26;
+  const cols = Math.floor(page.width / cell);
+  const rows = Math.floor(page.height / cell);
+  const grounds = new Map();
+  const run = new Array(cols).fill(0);
+  let largest = 0;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const lo = [255, 255, 255];
+      const hi = [0, 0, 0];
+      for (let y = row * cell; y < (row + 1) * cell; y += 3) {
+        for (let x = col * cell; x < (col + 1) * cell; x += 3) {
+          for (let k = 0; k < 3; k++) {
+            const v = page.data[(y * page.width + x) * 4 + k];
+            if (v < lo[k]) lo[k] = v;
+            if (v > hi[k]) hi[k] = v;
+          }
+        }
+      }
+      const flat = hi.every((v, k) => v - lo[k] < 14);
+      run[col] = flat ? run[col] + 1 : 0;
+      if (flat) {
+        const key = hi.map((v) => Math.round(v / 24)).join();
+        grounds.set(key, (grounds.get(key) ?? 0) + 1);
+      }
+    }
+    for (let from = 0; from < cols; from++) {
+      let tall = Infinity;
+      for (let to = from; to < cols && run[to]; to++) {
+        tall = Math.min(tall, run[to]);
+        largest = Math.max(largest, tall * (to - from + 1));
+      }
+    }
+  }
+  const [ground, cells] = [...grounds].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+  return { lost, empty: largest / (cols * rows), ground: cells > cols * rows * 0.15 ? ground : '' };
+};
+
+async function checkReading() {
+  const blank = await (await browser.newContext()).newPage();
+  await Promise.all([[1440, 900], [390, 844]].map(async ([width, height]) => {
+    const page = await open({ viewport: { width, height } });
+    await walk(page);
+    const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+    const step = Math.max(height * 0.4, end / 24);
+    const seen = new Map();
+    const stops = [];
+    for (let y = 0; ; y = Math.min(end, y + step)) {
+      await page.evaluate((top) => scrollTo(0, top), y);
+      await page.waitForTimeout(160);
+      const full = landing ? (await page.screenshot()).toString('base64') : null;
+      const texts = await readableText(page);
+      const style = await page.addStyleTag({ content: HIDE_TEXT });
+      const bare = (await page.screenshot()).toString('base64');
+      await style.evaluate((node) => node.remove());
+      const { lost, empty, ground } = await blank.evaluate(readPixels, { bare, full, texts });
+      for (const words of new Set(texts.map((t) => t.words))) {
+        const [bad, all] = seen.get(words) ?? [0, 0];
+        seen.set(words, [bad + lost.includes(words), all + 1]);
+      }
+      stops.push({ at: Math.round((100 * y) / Math.max(1, end)), y, empty, ground });
+      if (y >= end) break;
+    }
+    // Art may pass behind a line for a moment while scrolling, as long as the line is clear at another stop.
+    const covered = [...seen].filter(([, [bad, all]]) => bad >= Math.min(2, all)).map(([words]) => words);
+    const small = covered.filter((words) => words[0] !== '*');
+    const large = covered.filter((words) => words[0] === '*').map((words) => words.slice(1));
+    if (small.length) report('text-over-art', `${width}px: too little contrast with what is painted behind it: ${small.slice(0, 4).join(' | ')}`);
+    if (large.length) reviews.push({ id: 'text-over-art', detail: `${width}px: an object crosses these large words. Check they still read: ${large.slice(0, 4).join(' | ')}` });
+    if (landing) {
+      const bare = stops.filter((s) => s.empty > 1 / 3);
+      if (bare.length) reviews.push({ id: 'empty-area', detail: `${width}px: one blank area fills ${Math.round(100 * Math.max(...bare.map((s) => s.empty)))}% of the window at ${bare.map((s) => s.at + '%').slice(0, 6).join(', ')} of the page. Use the space or shorten the section.` });
+      let from = 0;
+      for (let i = 1; i <= stops.length; i++) {
+        if (i < stops.length && stops[i].ground === stops[from].ground) continue;
+        const screens = (stops[i - 1].y - stops[from].y) / height + 1;
+        if (stops[from].ground && screens >= 4 && screens * height > (end + height) * 0.5) {
+          reviews.push({ id: 'one-ground', detail: `${width}px: the same ground for ${screens.toFixed(1)} screens in a row, from ${stops[from].at}% to ${stops[i - 1].at}%. Give a chapter its own ground.` });
+        }
+        from = i;
+      }
+    }
+    await page.context().close();
+  }));
+}
+
 async function checkReducedMotion() {
   const page = await open({ reducedMotion: 'reduce' });
   await walk(page);
@@ -231,7 +397,7 @@ async function checkResize() {
   await page.context().close();
 }
 
-await Promise.all([auditThemes(), checkWidths(), checkReducedMotion(), checkOwnMotion()]);
+await Promise.all([auditThemes(), checkWidths(), checkReading(), checkReducedMotion(), checkOwnMotion()]);
 await checkResize(); // alone, because it compares frame rates
 await browser.close();
 for (const message of loadErrors) report('page-error', message.slice(0, 200));

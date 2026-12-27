@@ -8,6 +8,7 @@ Work from the project root. Choose the review location once.
 
 - By default use a fresh private `.recast/mockups/<run-id>/r01/` and sibling revisions (`r02/`, `r03/`). Preserve old revisions.
 - If the user wants one file, use **`.recast/index.html`**. Open directly on the product with working in-page navigation. Inline the shared styles, classic scripts, assets and local fonts. Revise the same file and reload the same preview. Preserve user edits and check ownership before replacing an unrelated file.
+- If the user asked for a page in a plain folder, that folder is the review location. `preview.mjs` opens any HTML file of the project.
 
 Check for symlink escapes before writing. Use `git check-ignore` and `git rev-parse --git-path info/exclude` in Git. If needed append only the chosen local exclusion (`/.recast/mockups/`, `/.recast/index.html` or `/.recast/brief.md`) once and verify it. Never stage previews, expose actual records, use external hosting or edit tracked ignore rules.
 

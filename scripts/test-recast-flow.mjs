@@ -49,6 +49,17 @@ export async function runWorkflowTests(browser, probe) {
     assert.deepEqual(browserCommand(url, 'linux', { DISPLAY: ':0' }), ['xdg-open', url]);
     assert.equal(browserCommand(url, 'linux', {}), null);
     assert.equal(browserCommand(url, 'darwin', { SSH_CONNECTION: 'remote' }), null);
+    // A plain HTML folder the user asked for opens too, but nothing outside the project or behind a link does.
+    const site = join(root, 'site/index.html');
+    mkdirSync(join(root, 'site'));
+    writeFileSync(site, button);
+    assert.equal(fileURLToPath(JSON.parse(describe(site).stdout).url), realpathSync(site));
+    const foreign = mkdtempSync(join(tmpdir(), 'recast-foreign-'));
+    writeFileSync(join(foreign, 'index.html'), button);
+    assert.equal(describe(join(foreign, 'index.html')).status, 2);
+    symlinkSync(foreign, join(root, 'linked'));
+    assert.equal(describe(join(root, 'linked/index.html')).status, 2);
+    rmSync(foreign, { recursive: true });
     const outside = join(root, 'other.html');
     writeFileSync(outside, button);
     symlinkSync(outside, join(dir, 'escape.html'));

@@ -77,6 +77,33 @@ export async function runDomAuditInBrowser() {
     return op;
   }
 
+  // A ground can be a positioned sibling instead of an ancestor. Returns the topmost one lying fully under el.
+  function siblingGround(el, branch) {
+    const inside = el.getBoundingClientRect();
+    const zOf = (cs) => parseInt(cs.zIndex, 10) || 0;
+    const own = getComputedStyle(branch);
+    const raised = own.position && own.position !== 'static';
+    let best = null;
+    let before = true;
+    for (const layer of branch.parentElement?.children || []) {
+      if (layer === branch) {
+        before = false;
+        continue;
+      }
+      const cs = getComputedStyle(layer);
+      if (!/^(?:absolute|fixed)$/.test(cs.position) || cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const z = zOf(cs);
+      const under = raised ? z < zOf(own) || (z === zOf(own) && before) : z < 0;
+      const fill = parseRgba(cs.backgroundColor);
+      const image = cs.backgroundImage && cs.backgroundImage !== 'none';
+      if (!under || (!image && !(fill && fill.a >= 0.99)) || effectiveOpacity(layer) < 0.99) continue;
+      const r = layer.getBoundingClientRect();
+      if (r.left > inside.left + 1 || r.right < inside.right - 1 || r.top > inside.top + 1 || r.bottom < inside.bottom - 1) continue;
+      if (!best || z >= best.z) best = { z, color: image ? null : fill, hasBgImage: Boolean(image) };
+    }
+    return best;
+  }
+
   function effectiveBgInfo(el, solidOnly = false) {
     const translucent = [];
     let cur = el;
@@ -95,6 +122,11 @@ export async function runDomAuditInBrowser() {
         return { color: null, hasBgImage: true };
       }
       if (parsed && parsed.a > 0) translucent.push(parsed);
+      const ground = solidOnly ? null : siblingGround(el, cur);
+      if (ground) {
+        const color = ground.color && translucent.reduceRight((out, layer) => compositeOver(layer, out), ground.color);
+        return { color, hasBgImage: ground.hasBgImage };
+      }
       cur = cur.parentElement;
     }
     if (!solidOnly && translucent.length) {

@@ -13,11 +13,11 @@ await runRecastCoreTests();
 
 // page-check: one page that breaks every check it adds, and one that moves but does it properly.
 const pageDir = mkdtempSync(join(tmpdir(), 'recast-page-check-'));
-const pageCheck = (name, html) => new Promise((done) => {
+const pageCheck = (name, html, ...flags) => new Promise((done) => {
   const file = join(pageDir, name);
   writeFileSync(file, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fixture</title>${html}</html>`);
   let out = '';
-  const child = spawn(process.execPath, [dir + '/page-check.mjs', file, '--json']);
+  const child = spawn(process.execPath, [dir + '/page-check.mjs', file, '--json', ...flags]);
   child.stdout.on('data', (chunk) => (out += chunk));
   child.on('close', (code) => {
     const result = JSON.parse(out);
@@ -36,6 +36,24 @@ const [broken, sound, fixedLight] = await Promise.all([
   pageCheck('manual.html', `<style>body { background:white; color:black } select {width:100px; height:48px}</style>
     <select aria-label="Rows per page"><option>20</option></select>`),
 ]);
+// Art can sit behind words without any CSS background to measure, so these need real pixels.
+const scene = (over, tail = '') => `<style>* { margin: 0 } body { background: #123; color: #fff; font: 20px sans-serif }
+  section { position: relative; height: 900px; padding: 200px 24px } h2, p { position: relative; max-width: 320px }
+  canvas { position: absolute; left: 0; top: 150px }</style><main><section>${over ? '<canvas width="380" height="300"></canvas>' : ''}<h2>Tip it over</h2><p>The last few slide out on their own.</p></section>${tail}</main>
+  <script>const c = document.querySelector('canvas')?.getContext('2d'); if (c) { c.fillStyle = '#ffe9b0'; c.fillRect(0, 0, 380, 300) }</script>`;
+const chapters = (colors) => colors.map((c) => `<section style="background:${c}"><h2>Chapter</h2></section>`).join('');
+const [covered, clear, flat, paced] = await Promise.all([
+  pageCheck('covered.html', scene(true)),
+  pageCheck('clear.html', scene(false)),
+  pageCheck('flat.html', scene(false, chapters(['#123', '#123', '#123', '#123'])), '--landing'),
+  pageCheck('paced.html', scene(false, chapters(['#a31', '#123', '#264', '#a31']).replaceAll('<h2>', '<h2 style="font-size:150px;max-width:none">')), '--landing'),
+]);
+assert(covered.ids.has('text-over-art'), 'pale words over pale art passed');
+assert(!clear.ids.has('text-over-art'), 'words on their own ground must stay quiet');
+const reviewed = (result, id) => result.reviews.some((r) => r.id === id);
+assert(reviewed(flat, 'one-ground') && reviewed(flat, 'empty-area'), 'five bare chapters on one ground passed');
+assert(!reviewed(paced, 'one-ground'), 'changing grounds must stay quiet');
+assert(!reviewed(clear, 'one-ground') && !reviewed(clear, 'empty-area'), 'pacing is judged on landing pages only');
 rmSync(pageDir, { recursive: true });
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
   assert(broken.ids.has(id), `page-check missed ${id}`);
@@ -52,7 +70,7 @@ assert.equal(fixedLight.pass, false);
 assert.deepEqual(fixedLight.problems, []);
 assert.equal(fixedLight.reviews.filter(r => r.id === 'theme-unverified' && /OS dark.*light/.test(r.detail)).length, 2);
 assert(fixedLight.reviews.some(r => /native.*target OS/i.test(r.detail)));
-console.log('page-check (widths, text, touch, motion, resize, errors) passed');
+console.log('page-check (widths, text, art behind text, pacing, touch, motion, resize, errors) passed');
 
 const probe = run(dir + '/dom-audit.mjs', '--print');
 const browser = await chromium.launch();
@@ -226,6 +244,15 @@ try {
     const thinReview = await audit();
     assert.equal(thinReview.pass, true);
     assert(thinReview.reviews.some((m) => /antialiased/i.test(m)), 'expected dark antialiased advisory review');
+
+    // A ground painted by a sibling layer counts as the background, but only when it sits under the words.
+    const layered = (layer, text = 'z-index:2') => `<style>body { margin: 0; background: #fffdf8; color: #fffaf0; font: 16px sans-serif }
+      section { position: relative; padding: 60px 20px } .ground { position: absolute; inset: 0; background: #241a13; ${layer} } .copy { position: relative; ${text} }</style>
+      <main><section><div class="ground"></div><div class="copy"><p>Cream words on a dark panel</p></div></section></main>`;
+    for (const [layer, text, low] of [['z-index:0', 'z-index:2', false], ['', '', false], ['z-index:0;background:#fff', 'z-index:2', true], ['z-index:0;height:20px', 'z-index:2', true], ['z-index:3', 'z-index:2', true]]) {
+      await page.setContent(layered(layer, text));
+      assert.equal(await has('low-contrast-text'), low, `sibling ground "${layer}" judged wrongly`);
+    }
 
     // 3. Unloaded / broken @font-face webfont detection
     await page.setContent(`<style>

@@ -763,6 +763,7 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     'skills-lock.json',
     '~/.hanster-backups/setup-hanster/',
     'Stop Point',
+    'Empty or new folder:',
   ]) {
     assert.ok(setupSkill.includes(required), `setup-hanster/SKILL.md missing takeover contract phrase: ${required}`);
   }

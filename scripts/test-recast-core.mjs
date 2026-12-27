@@ -188,7 +188,12 @@ export async function runRecastCoreTests() {
   assert.match(qa, /anti-drift fidelity/i);
   // Shipped examples: reachable from the skill, credited, and offline
   assert.match(guide('SKILL.md'), /references\/persuade-pages\.md/);
-  assert.match(guide('references/persuade-pages.md'), /examples\/tuk\.html/);
+  const persuade = guide('references/persuade-pages.md');
+  for (const example of ['tuk', 'lapis']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
+  assert.match(persuade, /three rough openings/);
+  assert.match(persuade, /Show every option without a click/);
+  assert.match(persuade, /page-check\.mjs index\.html --landing/);
+  assert.match(guide('SKILL.md'), /sketch three different openings/);
   for (const file of ['SKILL.md', 'references/persuade-pages.md', 'references/stateful-qa-critic.md']) assert.match(guide(file), /scripts\/page-check\.mjs/);
   const examples = join(ROOT, 'skills/recast/examples');
   const credited = noticeDoc.match(/examples\/\{([^}]+)\}\.html/)[1].split(',').sort();
@@ -196,7 +201,7 @@ export async function runRecastCoreTests() {
   for (const name of credited) {
     const html = guide(`examples/${name}.html`);
     assert.doesNotMatch(html, /(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i, `${name}.html must work offline`);
-    for (const [, font] of html.matchAll(/url\(["']?(fonts\/[^"')]+)/g)) assert.ok(existsSync(join(examples, font)), `${name}.html: missing ${font}`);
+    for (const [, font] of html.matchAll(/(?:url\(|src=)["']?((?:fonts|lapis)\/[^"')]+)/g)) assert.ok(existsSync(join(examples, font)), `${name}.html: missing ${font}`);
   }
   for (const font of readdirSync(join(examples, 'fonts')).filter((f) => f.startsWith('OFL-'))) assert.ok(noticeDoc.includes(font), `NOTICE.md must credit ${font}`);
   console.log('[guidance, licensing & coherence] OK');
