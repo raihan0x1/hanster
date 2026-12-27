@@ -43,6 +43,7 @@ Model all open choices as a **design tree** where settled decisions unlock downs
 ```
 
 3. **Challenge actively as you go:**
+   - Offer only options you could genuinely recommend. If a weak option is worth mentioning, label it "not recommended" and say why. Never add one to fill a list.
    - Call out conflicting or overloaded terms (*"GLOSSARY.md defines X as A, but here it means B — which is right?"*).
    - Invent concrete edge-case scenarios that stress-test boundaries between concepts.
    - Surface contradictions between what the user assumes and what the existing code actually does.
