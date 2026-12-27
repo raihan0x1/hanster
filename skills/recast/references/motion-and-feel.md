@@ -93,6 +93,10 @@ Behaviour people miss only when it is absent. Take the rows that apply and add t
 | Images | Space reserved, a colour or blur first, lazy below the fold |
 | A sticky bar on a phone | `env(safe-area-inset-bottom)`, never over a field or the last button |
 | Tables | Aligned numbers, sort shown, a readable phone layout |
+| A scrollable sidebar or step list with an Add button | Pin the Add button in a sticky footer so it stays reachable without scrolling to the bottom |
+| Click-to-preview or mode-switch controls | Toggle back to the default state in one click with a clear active/reset indicator and high visual separation from inactive options |
+| 2–3 sub-navigation items beside a wide table or canvas | Use a thin horizontal stepper or tab bar instead of a wide vertical rail; keep primary actions above the fold and rare settings in a separate tab |
+| A Kanban board or movable canvas layout | Support drag-and-drop alongside keyboard/button controls, keep completed (`Done`) titles readable without strikethrough, and verify moved positions survive page reload |
 
 App screens also follow the table, form, and state recipes in [craft recipes](./senior-craft-recipes.md).
 

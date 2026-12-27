@@ -57,8 +57,10 @@ Derive color systems from the physical world of the product rather than default 
 |---|---|---|---|---|
 | Hospitality, culture, editorial, portfolio | Warm rag paper & botanical ink | Soft warm paper (`L 94-97%`, warm hue) + cream raised cards | Deep forest or midnight indigo (`L 14-22%`) with warm off-white `--on-panel` | 1 warm signature accent (ochre, vermilion, amber) + optional muted tint |
 | Developer tools, infra, knowledge engines | Mineral steel or architectural hairline | Crisp light stone or slate-steel ground with 1px structural hairlines | Deep graphite/obsidian rim (`L 12-16%`) with crisp light ink | 1 surgical instrument hue (emerald, cobalt, lime) for active state & focal signals |
-| Trading, telemetry, real-time ops | Obsidian matte telemetry | Matte obsidian (`L 12-15%`) with +3-4% L surface ladder (no dark drop shadows) | 1 solid high-chroma focal card (dark ink on emerald/lime/amber) or inverted light parity | 1 focal accent + restrained semantic gain/loss colors |
-| Consumer SaaS, commerce, studio | Daylight editorial canvas | Soft off-white canvas + pure white framed elevation cards | Deep ink band (`L 14-18%`) for proof/footer anchor | 1 brand hue on primary action & active markers |
+| Trading, telemetry, real-time ops (`telemetry`) | Obsidian matte telemetry | Matte obsidian (`L 12-15%`) with +3-4% L surface ladder (no dark drop shadows) | 1 solid high-chroma focal card (dark ink on emerald/lime/amber) or inverted light parity | 1 focal accent + restrained semantic gain/loss colors |
+| Consumer SaaS, commerce, studio (`daylight-cards`) | Daylight editorial canvas | Soft off-white canvas + pure white framed elevation cards | Deep ink band (`L 14-18%`) for proof/footer anchor | 1 brand hue on primary action & active markers |
+
+*(Operate style presets: `daylight-cards` = Daylight editorial canvas + calm framed cards/focal split; `workbench` = Mineral steel/hairline + Master-Detail Split Workbench; `telemetry` = Obsidian matte telemetry + 12-Column Asymmetric Telemetry Bento.)*
 
 **Mathematical Token Harmony (`color-mix`):**
 Derive muted inks, hairlines, and soft wells directly from `--ink` and `--bg` (and `--on-panel` / `--panel` inside inverted chapters) so every neutral shares the canvas temperature:

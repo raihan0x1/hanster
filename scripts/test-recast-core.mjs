@@ -92,6 +92,10 @@ export async function runRecastCoreTests() {
   assert.match(guide('LICENSES/Apache-2\.0.txt'), /Apache License\s+Version 2\.0, January 2004/);
 
   // Coherence check: zero dangling references to removed vault or held-back files across active docs
+  const refFiles = readdirSync(join(ROOT, 'skills/recast/references'))
+    .filter((f) => f.endsWith('.md'))
+    .sort()
+    .map((f) => `skills/recast/references/${f}`);
   const activeDocs = [
     'README.md',
     'skills/ask-hanster/SKILL.md',
@@ -99,14 +103,7 @@ export async function runRecastCoreTests() {
     'skills/setup-hanster/SKILL.md',
     'skills/recast/SKILL.md',
     'skills/recast/NOTICE.md',
-    'skills/recast/references/audit-and-direction.md',
-    'skills/recast/references/creative-synthesis.md',
-    'skills/recast/references/design-before-code.md',
-    'skills/recast/references/persuade-pages.md',
-    'skills/recast/references/motion-and-feel.md',
-    'skills/recast/references/photos.md',
-    'skills/recast/references/senior-craft-recipes.md',
-    'skills/recast/references/stateful-qa-critic.md',
+    ...refFiles,
   ];
   for (const rel of activeDocs) {
     const txt = readFileSync(join(ROOT, rel), 'utf8');
@@ -181,6 +178,8 @@ export async function runRecastCoreTests() {
   assert.match(qa, /svg-system-font-hero/);
   assert.match(qa, /unloaded-css-image/);
   assert.match(qa, /data-must-see/);
+  assert.match(qa, /indistinguishable-active-control/);
+  assert.match(auditDoc, />= 10` items[^]*triage the \*\*entire\*\* collection[^]*explicit user approval before sending local files/i);
   assert.match(qa, /privacy-gate\.mjs check-quality --plan \S+ --evidence/);
   const [examplePlan, example] = qa.split('```json').slice(1).map(block => JSON.parse(block.split('```')[0]));
   assert.deepEqual(evaluateQualityGate(example, examplePlan).failed_criteria, ['flows'], 'the QA example should fail only its reported save');
@@ -189,10 +188,24 @@ export async function runRecastCoreTests() {
   assert.match(qa, /4-Pillar Validation/i);
   assert.match(qa, /anti-drift fidelity/i);
   // Shipped examples: reachable from the skill, credited, and offline
-  assert.match(guide('SKILL.md'), /references\/persuade-pages\.md/);
+  const skillDoc = guide('SKILL.md');
+  assert.match(skillDoc, /Clarify surface and style before building/);
+  assert.match(skillDoc, /interactive multiple-choice/i);
+  assert.match(skillDoc, /numbered options/i);
+  assert.match(skillDoc, /New landing page, launch or showcase/);
+  assert.match(skillDoc, /existing UI, `Operate`, and `Read` surfaces/);
+  for (const surface of ['Persuade', 'Operate', 'Read', 'Asset']) assert.ok(skillDoc.includes(`\`${surface}\``), `SKILL.md must group ${surface}`);
+  for (const appStyle of ['daylight-cards', 'workbench', 'telemetry']) {
+    assert.ok(skillDoc.includes(`\`${appStyle}\``), `SKILL.md must offer app style ${appStyle}`);
+    assert.ok(guide('references/creative-synthesis.md').includes(`\`${appStyle}\``), `creative-synthesis.md must define app style ${appStyle}`);
+  }
+  assert.match(skillDoc, /references\/persuade-pages\.md/);
   const persuade = guide('references/persuade-pages.md');
-  for (const example of ['tuk', 'lapis']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
-  for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i]) assert.match(guide('references/motion-and-feel.md'), need);
+  for (const example of ['tuk', 'lapis', 'four-shaft']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
+  assert.match(persuade, /\*\*`object`\*\*[^\n]*examples\/tuk\.html/, 'tuk.html belongs under object style, not utility');
+  for (const style of ['object', 'poster', 'editorial', 'studio', 'utility', 'product']) assert.match(persuade, new RegExp(`\\*\\*\`${style}\`\\*\\*`), `persuade-pages must define style ${style}`);
+  assert.match(persuade, /ask \*\*one short question\*\* offering the six styles/i);
+  for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i, /sticky footer/i, /Toggle back to the default state in one click/i, /horizontal stepper/i, /without strikethrough/i]) assert.match(guide('references/motion-and-feel.md'), need);
   assert.match(persuade, /page-check\.mjs index\.html --landing/);
   // The landing brief won against a longer rulebook because it stays short and asks for an experience first.
   for (const demand of [/One living object/, /Scrolling works it/, /Hands can play with it/, /main task happens on it/, /choice changes it/, /at least two such rounds/, /without a click/, /has a face/]) assert.match(persuade, demand);
@@ -436,11 +449,7 @@ export async function runRecastCoreTests() {
       'skills/recast/LICENSE',
       'skills/recast/NOTICE.md',
       'skills/recast/SKILL.md',
-      'skills/recast/references/audit-and-direction.md',
-      'skills/recast/references/creative-synthesis.md',
-      'skills/recast/references/design-before-code.md',
-      'skills/recast/references/senior-craft-recipes.md',
-      'skills/recast/references/stateful-qa-critic.md',
+      ...refFiles,
     ];
     for (const rel of publicFilesToAudit) {
       const content = readFileSync(join(ROOT, rel), 'utf8');

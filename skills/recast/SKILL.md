@@ -7,12 +7,20 @@ description: "Audit and improve an existing UI, originate a bespoke visual direc
 
 Audit the actual task, choose the shortest path to a working preview, refine it with the user, then prove the result in a browser.
 
-Work in the user's language. Honor explicit scope and format first. Audit-only and QA-only requests stop at findings. A prototype-only request stops at the tested prototype. Never claim app QA from a prototype. For static logos, banners and repo assets use [brand assets](./references/brand-assets.md) directly.
+Work in the user's language. Honor explicit scope and format first. Audit-only and QA-only requests stop at findings. A prototype-only request stops at the tested prototype. Never claim app QA from a prototype.
 
-**Choose the path from the brief and repo before proposing visuals.** State the default and why. Skip the path interview when the evidence settles it.
+**Clarify surface and style before building when the request is open or vague.** First check `.recast/brief.md`, `DESIGN.md`, and `~/.agents/recast/taste.md` so settled choices are never re-asked. Asking one short multiple-choice round beats guessing and rebuilding. Use the client's interactive multiple-choice tool when available, or short numbered options with a recommended default first. Skip anything the user already answered, settled with a reference or existing UI, or explicitly delegated ("just build it / you pick").
 
-- **New landing page, launch or product story** → read [landing pages](./references/persuade-pages.md) and work from it alone. Skip the phases, mockup folders and other references below unless it points to them. An empty folder or a plain request ("make me a landing page") is approval to build.
-- **Polish only** keeps the layout and identity. Fix the affected frontend controls or states directly.
+**1. Group the request into one of four surfaces** (if vague — e.g. "build something for a coffee shop" — ask which surface first):
+
+- **New landing page, launch or showcase (`Persuade` / `Experience`)** → read [landing pages](./references/persuade-pages.md) and work from it alone. Skip the phases, mockup folders and other references below unless it points to them. Lock one of its six styles first (ask one short multiple-choice question for style and primary visitor action when missing), then build directly. For an **existing** landing page or showcase, use Section 2 + Phases 1–4 and apply [landing pages](./references/persuade-pages.md) in Phase 2.
+- **App, dashboard, console or store tool (`Operate`)** → for a **new** app with no existing UI or settled design, ask one compact multiple-choice batch covering **style/density** (`daylight-cards` daylight editorial panels, `workbench` mineral-steel master-detail, or `telemetry` obsidian ops bento — defined in [creative synthesis](./references/creative-synthesis.md)), **theme** (`light`, `dark`, or `both`), and **primary task** when unclear; then follow Phases 1–4. For an **existing** app redesign, audit first in Phase 1 and resolve open direction choices in Phase 2.
+- **Docs, editorial site or catalog (`Read`)** → when new, clarify reading vs browse/search/filter focus and theme; then follow Phases 1–4.
+- **Static brand asset (`Asset`)** → logos, banners, OG cards and repo headers → use [brand assets](./references/brand-assets.md) directly.
+
+**2. Choose the build path from the repo** (for existing UI, `Operate`, and `Read` surfaces; state the default and why):
+
+- **Polish only** keeps the layout and identity. Fix the affected frontend controls or states directly (skip surface/style questions).
 - **Existing UI** or **approved design** (even for a new app) → **Direct Code**. Try unsettled details in real components. An approved HTML preview is a visual reference for implementation.
 - **No UI and no settled design** → **Design First (Design Before Code)** with interactive offline HTML. Also use it on explicit request. For a radical alternative that cannot be tried cheaply in place, explain the translation cost and get agreement before switching paths. A reference file alone is not a request for another mockup.
 
