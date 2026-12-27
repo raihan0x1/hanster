@@ -1378,6 +1378,56 @@ await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detecti
     const res = scanPrivacy(readFileSync(full, 'utf8'), { strictPublic: true, sourcePath: rel });
     assert.equal(res.ok, true, `Strict public hygiene failed on ${rel}: ${JSON.stringify(res.blocking)}`);
   }
+
+  // 10. RTK rewritten commands (`rtk read`/`smart`/`json`/`log` and `rtk run [-c|--command]`) must stay guarded
+  for (const cmd of [
+    'rtk read .env',
+    '"rtk" read .env',
+    'rtk read --level none .env.local',
+    'rtk smart .env',
+    'rtk json credentials.json',
+    'rtk log server.key',
+    'rtk run -c "rtk read .env"',
+    'rtk run --command="cat .env"',
+  ]) {
+    assert.ok(
+      checkSecretsEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: ws }),
+      `Expected guard-secrets deny for RTK command: ${cmd}`
+    );
+  }
+  for (const cmd of ['rtk read .env.example', 'rtk read README.md', 'rtk json package.json']) {
+    assert.equal(
+      checkSecretsEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: ws }),
+      null,
+      `Expected guard-secrets allow for safe RTK command: ${cmd}`
+    );
+  }
+  for (const cmd of [
+    'rtk run rm -rf /',
+    'rtk run --skip-env rm -rf /',
+    'rtk run -c "rm -rf /"',
+    'rtk run -c"rm -rf /"',
+    'rtk run --shell bash -c "rm -rf /"',
+    'rtk run --command="rm -rf /"',
+  ]) {
+    assert.equal(
+      checkDeleteOutsideEvent({ toolName: 'Bash', command: cmd, cwd: ws }, {})?.action,
+      'deny',
+      `Expected guard-delete-outside deny for RTK command: ${cmd}`
+    );
+  }
+  for (const cmd of [
+    'rtk run git push --force origin feat/x',
+    'rtk run -c "git push origin main"',
+    'rtk run --command="git push --force origin feat/x"',
+    'rtk err git push origin main',
+    'rtk summary git push --force origin feat/x',
+  ]) {
+    assert.ok(
+      checkProtectedPushEvent({ toolName: 'Bash', command: cmd, cwd: GUARDED_REPO }, {}),
+      `Expected guard-protected-push block for RTK command: ${cmd}`
+    );
+  }
 });
 
 const failed = results.filter((r) => !r.ok);

@@ -184,8 +184,9 @@ export function splitShellSegments(command) {
 }
 
 const TRANSPARENT_WRAPPERS = new Set([
-  'rtk', 'sudo', 'env', 'command', 'exec', 'time', 'timeout', 'nice', 'nohup', 'xargs',
+  'sudo', 'env', 'command', 'exec', 'time', 'timeout', 'nice', 'nohup', 'xargs',
 ]);
+const RTK_PASSTHROUGH_SUBCOMMANDS = new Set(['bypass', 'proxy', 'err', 'summary']);
 const SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!']);
 const WRAPPER_OPTION_WITH_VALUE = /^-[A-Za-z]*[uUgCsIa]$/;
 
@@ -215,8 +216,46 @@ export function unwrapCommandTokens(quotedTokens) {
       i++;
       continue;
     }
-    if (tok === 'rtk' && (rawTokens[i + 1] === 'bypass' || rawTokens[i + 1] === 'proxy')) {
-      i += 2;
+    if (tok === 'rtk') {
+      i++;
+      while (i < rawTokens.length && unquoteShellWord(rawTokens[i]).startsWith('-')) i++;
+      const sub = i < rawTokens.length ? commandName(rawTokens[i]) : '';
+      if (RTK_PASSTHROUGH_SUBCOMMANDS.has(sub)) {
+        i++;
+        continue;
+      }
+      if (sub === 'run') {
+        i++;
+        while (i < rawTokens.length) {
+          const rawArg = rawTokens[i];
+          const outer = stripOuterQuotes(rawArg);
+          const splitSource = outer ?? rawArg;
+          const arg = unquoteShellWord(rawArg);
+          if (arg === '--') {
+            i++;
+            break;
+          }
+          if ((arg === '-c' || arg === '--command') && rawTokens[i + 1]) {
+            return ['sh', '-c', rawTokens[i + 1]];
+          }
+          if (splitSource.startsWith('--command=')) {
+            return ['sh', '-c', splitSource.slice('--command='.length)];
+          }
+          if (splitSource.startsWith('-c') && splitSource.length > 2) {
+            return ['sh', '-c', splitSource[2] === '=' ? splitSource.slice(3) : splitSource.slice(2)];
+          }
+          if (arg === '--shell') {
+            i += 2;
+            continue;
+          }
+          if (arg.startsWith('-')) {
+            i++;
+            continue;
+          }
+          break;
+        }
+        continue;
+      }
       continue;
     }
     if (TRANSPARENT_WRAPPERS.has(tok)) {

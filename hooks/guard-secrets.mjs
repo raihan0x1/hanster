@@ -54,6 +54,7 @@ export function isSensitiveFilePath(rawPath) {
 
 const READ_COMMAND_RE =
   /\b(cat|head|tail|less|more|bat|sed|awk|grep|rg|strings|xxd|base64|jq|yq|nl|tac|od|hexdump|dd|cut|sort|diff|cp|scp|curl|tar|zip|rsync|pbcopy|xclip|source|\.)\b/;
+const RTK_READ_RE = /(?:^|[\s;|&(/'"`\\])rtk['"]?\s+(?:-[A-Za-z0-9_=-]+\s+)*(?:read|smart|json|log)\b/;
 const KEYCHAIN_DUMP_RE = /\bsecurity\s+find-(?:generic|internet)-password\b[\s\S]*?(?:\s-w\b|-w\s)/;
 const TOKEN_RE = /(?:'[^']*'|"[^"]*"|[^\s|;&()<>`]+)/g;
 const SAFE_METADATA_ONLY_RE = /^\s*(ls|stat|test|\[)\b/;
@@ -675,7 +676,13 @@ export function checkSecretsEvent(ev, depth = 0) {
       return 'Blocked by Hanster guard-secrets: dumping raw macOS Keychain passwords via "security ... -w" is denied.';
     }
     if (SAFE_METADATA_ONLY_RE.test(cmd) && !/[|;&`\n]|\$\(|[<>=]\(/.test(cmd)) return null;
-    if (depth === 0 && !READ_COMMAND_RE.test(cmd) && !/<[\s]*[^\s]/.test(cmd) && !/\b(python|python3|node|bun|deno|ruby|perl)\b/.test(cmd)) {
+    if (
+      depth === 0 &&
+      !READ_COMMAND_RE.test(cmd) &&
+      !RTK_READ_RE.test(cmd) &&
+      !/<[\s]*[^\s]/.test(cmd) &&
+      !/\b(python|python3|node|bun|deno|ruby|perl)\b/.test(cmd)
+    ) {
       return null;
     }
     let prepared = sanitizeCodeHeredocs(dropNoteBody(cmd));

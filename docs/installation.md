@@ -9,7 +9,7 @@ Requires **Node.js 20+** for lifecycle hooks and utility scripts.
 | Agent | Install command | Update behavior |
 |---|---|---|
 | **Claude Code** | `/plugin marketplace add raihan0x1/hanster`<br>`/plugin install hanster-skills@hanster-skills` | Auto-updates when enabled on the marketplace (bump `version` in `.claude-plugin/plugin.json`). Bundles skills and hooks. |
-| **Codex** | `codex plugin marketplace add raihan0x1/hanster`<br>`codex plugin add hanster-skills@hanster-skills` | Auto-updates at startup (bump `version` in `.codex-plugin/plugin.json`). Run `/hooks` once inside Codex to trust newly added hook scripts. |
+| **Codex** | `codex plugin marketplace add raihan0x1/hanster`<br>`codex plugin add hanster-skills@hanster-skills` | Auto-updates at startup (bump `version` in `.codex-plugin/plugin.json`). Run `/hooks` inside Codex after installing or updating to trust the plugin's hook scripts (Codex keeps new or updated plugin hooks `untrusted` until approved). |
 | **Antigravity** | `agy plugin install https://github.com/raihan0x1/hanster` | Native plugin bundling `skills/`, `rules/AGENTS.md`, and `hooks.json`. Re-run install to pull updates from GitHub. |
 | **OpenCode** | `npx skills add raihan0x1/hanster -g -a opencode --symlink -y` | Update with `npx skills update -g --source raihan0x1/hanster`. Installs skills only; for guard hooks on OpenCode, use `scripts/install.mjs --agents opencode --with-hooks` below. |
 
