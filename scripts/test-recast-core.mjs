@@ -191,6 +191,7 @@ export async function runRecastCoreTests() {
   const persuade = guide('references/persuade-pages.md');
   for (const example of ['tuk', 'lapis']) assert.ok(persuade.includes(`examples/${example}.html`), `persuade-pages must show ${example}`);
   assert.match(persuade, /three rough openings/);
+  assert.match(persuade, /name test/);
   assert.match(persuade, /Show every option without a click/);
   assert.match(persuade, /page-check\.mjs index\.html --landing/);
   assert.match(guide('SKILL.md'), /sketch three different openings/);

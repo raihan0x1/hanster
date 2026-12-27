@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node page-check.mjs <file.html | http://localhost:3000/route> [--landing] [--json]
-//   --landing also reviews pacing: large empty areas and one ground for most of the page
+//   --landing also reviews pacing: large empty areas, one ground for most of the page, no picture at all
 // Exit: 0 no detected defects (check reviews), 1 problems found, 2 blocked (no Playwright or no browser)
 
 import { existsSync, readdirSync } from 'node:fs';
@@ -233,6 +233,14 @@ const readableText = (page) =>
     return found;
   });
 
+// A picture is a photo, a drawing or a scene big enough to look at. Icons and gradients are not.
+const showsPicture = (page) =>
+  page.evaluate(() => [...document.querySelectorAll('body, body *')].some((el) => {
+    if (!/^(?:img|video|canvas|svg)$/i.test(el.tagName) && !getComputedStyle(el).backgroundImage.includes('url(')) return false;
+    const r = el.getBoundingClientRect();
+    return Math.min(r.width, r.height) >= 100 && r.bottom > 0 && r.top < innerHeight && el.checkVisibility({ checkOpacity: true });
+  }));
+
 // Runs in a blank page, which decodes the screenshots. `texts` are measured against a capture without words.
 const readPixels = async ({ bare, full, texts }) => {
   const load = async (data) => {
@@ -315,11 +323,13 @@ async function checkReading() {
     const step = Math.max(height * 0.4, end / 24);
     const seen = new Map();
     const stops = [];
+    let pictured = !landing;
     for (let y = 0; ; y = Math.min(end, y + step)) {
       await page.evaluate((top) => scrollTo(0, top), y);
       await page.waitForTimeout(160);
       const full = landing ? (await page.screenshot()).toString('base64') : null;
       const texts = await readableText(page);
+      pictured ||= await showsPicture(page);
       const style = await page.addStyleTag({ content: HIDE_TEXT });
       const bare = (await page.screenshot()).toString('base64');
       await style.evaluate((node) => node.remove());
@@ -337,6 +347,7 @@ async function checkReading() {
     const large = covered.filter((words) => words[0] === '*').map((words) => words.slice(1));
     if (small.length) report('text-over-art', `${width}px: too little contrast with what is painted behind it: ${small.slice(0, 4).join(' | ')}`);
     if (large.length) reviews.push({ id: 'text-over-art', detail: `${width}px: an object crosses these large words. Check they still read: ${large.slice(0, 4).join(' | ')}` });
+    if (!pictured) reviews.push({ id: 'no-picture', detail: `${width}px: type and boxes only. Show the product, the place or the people.` });
     if (landing) {
       const bare = stops.filter((s) => s.empty > 1 / 3);
       if (bare.length) reviews.push({ id: 'empty-area', detail: `${width}px: one blank area fills ${Math.round(100 * Math.max(...bare.map((s) => s.empty)))}% of the window at ${bare.map((s) => s.at + '%').slice(0, 6).join(', ')} of the page. Use the space or shorten the section.` });

@@ -46,13 +46,15 @@ const [covered, clear, flat, paced] = await Promise.all([
   pageCheck('covered.html', scene(true)),
   pageCheck('clear.html', scene(false)),
   pageCheck('flat.html', scene(false, chapters(['#123', '#123', '#123', '#123'])), '--landing'),
-  pageCheck('paced.html', scene(false, chapters(['#a31', '#123', '#264', '#a31']).replaceAll('<h2>', '<h2 style="font-size:150px;max-width:none">')), '--landing'),
+  pageCheck('paced.html', scene(false, '<svg width="300" height="300"><circle cx="150" cy="150" r="140" fill="#fc0"/></svg>' + chapters(['#a31', '#123', '#264', '#a31']).replaceAll('<h2>', '<h2 style="font-size:150px;max-width:none">')), '--landing'),
 ]);
 assert(covered.ids.has('text-over-art'), 'pale words over pale art passed');
 assert(!clear.ids.has('text-over-art'), 'words on their own ground must stay quiet');
 const reviewed = (result, id) => result.reviews.some((r) => r.id === id);
 assert(reviewed(flat, 'one-ground') && reviewed(flat, 'empty-area'), 'five bare chapters on one ground passed');
 assert(!reviewed(paced, 'one-ground'), 'changing grounds must stay quiet');
+assert(reviewed(flat, 'no-picture'), 'a landing page of type and boxes passed');
+assert(!reviewed(paced, 'no-picture'), 'a drawn picture must count as one');
 assert(!reviewed(clear, 'one-ground') && !reviewed(clear, 'empty-area'), 'pacing is judged on landing pages only');
 rmSync(pageDir, { recursive: true });
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {

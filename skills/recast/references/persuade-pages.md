@@ -38,7 +38,18 @@ Render all three at 1440 and 390 and look at them side by side. Choose the one t
 
 ### Pictures
 
-People, places, and food need real pictures. Use the project's own first, then an image generator if there is one, then openly licensed photos saved locally. Look at each at full size before using it. Record its source, author, and licence in a credits file. Give a set one crop and one colour treatment. Without any of these, draw the opening from type and the trade's motif. Never leave a grey box or fake a photo with gradients.
+A page of type and boxes is a form. Show the thing being sold, whole and as people buy it, on the first screen: the tube as well as the crisp, the chair as well as the price list.
+
+- **Places, food, and work being done need photos.** Use the project's own first, then an image generator if there is one, then openly licensed photos. Openverse needs no account. Search plain subject words, never the user's brand or details:
+
+  ```sh
+  curl -s "https://api.openverse.org/v1/images/?q=barber+haircut&license=cc0,pdm,by&page_size=20"
+  ```
+
+  Download several, look at each at full size, and keep the few that belong together. Save them locally with title, author, source, and licence in a credits file, and credit `by` photos on the page. Give the set one crop and one colour treatment. Say in the hand-off that they are stand-ins.
+- **Named staff and customers** get the project's photos or [drawn portraits](./senior-craft-recipes.md). A stranger's photo never carries an invented name.
+- **A drawn or 3D product must pass the name test.** Capture it alone, without words. Would someone who hasn't read the page name it? If a crisp could be toast, fix its outline, thickness, and light, or use a photo.
+- Offline or blocked, build the opening from type and the trade's motif, and say what is missing. Never leave a grey box or fake a photo with gradients.
 
 ## 2. UX before scenery
 
@@ -78,7 +89,9 @@ Use a scene only when the product gains from being seen that way. Words, prices,
 node <skill-dir>/scripts/page-check.mjs index.html --landing
 ```
 
-Fix what it reports and run it again until it passes. It audits both themes, eight widths, words covered by art, touch sizes, reduced motion, pause controls, and resizing. `--landing` adds two reviews: `empty-area` and `one-ground`. Resolve them too, or say why one stays. It cannot use the page for you, so also try these by hand or in a script:
+Fix what it reports and run it again until it passes. It audits both themes, eight widths, words covered by art, touch sizes, reduced motion, pause controls, and resizing. `--landing` adds three reviews: `empty-area`, `one-ground`, and `no-picture`. Resolve them too, or say why one stays. A pass means nothing is broken. It does not mean the page is good. Put your desktop captures beside the example's and write down where yours is emptier, flatter, or less specific to its subject. Fix the three largest gaps before showing it.
+
+The check cannot use the page for you, so also try these by hand or in a script:
 
 - Type a full postcode or code, then delete one digit at once. No answer may appear for the old value.
 - Fail the request, retry, reload with a half-filled form, then place, reopen, and cancel an order.
