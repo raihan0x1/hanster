@@ -394,7 +394,7 @@ function arrange(lanes, columns, across, s) {
   const names = (ids) => Math.max(...ids.map((id) => {
     const screen = byId.get(id), room = (nearName(id) ? big.w * 0.68 : big.w + 40) / s;
     const tag = screen.fresh ? 70 : 0;
-    return linesOf(screen.name, '600 17px', room, 2) * NAME + linesOf(statusOf(screen), '600 13px', room - 16 - tag, 3) * 18 + (screen.entries.length ? 0 : NAME);
+    return linesOf(screen.name, '600 17px', room, 3) * NAME + linesOf(statusOf(screen), '600 13px', room - 16 - tag, 3) * 18 + (screen.entries.length ? 0 : NAME);
   })) * s + 16;
   const label = (id) => {
     const lines = Math.max(...statesOf(byId.get(id)).map((state) => linesOf(state.name, '600 13px', (step - 14) / s, 3) + (causeOf(state) ? linesOf(causeOf(state), '13px', (step - 14) / s, 2) : 1) + (state.status === 'built' && !state.fresh ? 0 : 1) + exitsOf(state).length));
@@ -723,7 +723,7 @@ const traceOf = (action) => {
 function areaButton(screen, { label, box }, controls) {
   const action = controls.find((item) => item.control === label);
   const reachedFrom = (id) => screens.find((item) => item.entries.some((entry) => entry.label === label && entry.from === id))?.id;
-  const target = action ? (bare(action.request) && action.to.length === 1 ? action.to[0] : null) : reachedFrom(screen.id) ?? reachedFrom(screen.base);
+  const target = action ? (bare(action.request) && action.to.length === 1 && action.to[0] !== screen.id ? action.to[0] : null) : reachedFrom(screen.id) ?? reachedFrom(screen.base);
   const name = target ? `${label}, ${T.goTo} ${target} ${byId.get(target).name}` : `${label}, ${T.trace}`;
   return el('button', {
     className: `area${target ? '' : ' api'}`, title: name, 'aria-label': name, style: `left:${box[0]}%;top:${box[1]}%;width:${box[2]}%;height:${box[3]}%`,

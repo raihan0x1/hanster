@@ -279,7 +279,7 @@ function readAreas(file, screen, map, warn) {
     ...map.screens.flatMap((target) => target.entries.filter((entry) => own.has(entry.from)).map((entry) => entry.label)),
   ]);
   return boxes.filter(([label, box]) => {
-    const fits = Array.isArray(box) && box.length === 4 && box.every((n) => Number.isFinite(n) && n >= 0 && n <= 100) && box[2] > 0 && box[3] > 0 && box[0] + box[2] <= 100.5 && box[1] + box[3] <= 100.5;
+    const fits = Array.isArray(box) && box.length === 4 && box.every((n) => Number.isFinite(n) && n >= 0 && n <= 100) && box[0] < 100 && box[1] < 100 && box[2] > 0 && box[3] > 0 && box[0] + box[2] <= 100.5 && box[1] + box[3] <= 100.5;
     if (!fits) warn(`${screen.id}.json: "${label}" needs four numbers from 0 to 100 that stay inside the image`);
     else if (!labels.has(label)) warn(`${screen.id}.json: "${label}" is not a control or trigger of ${screen.id} in the map`);
     return fits && labels.has(label);

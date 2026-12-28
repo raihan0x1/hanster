@@ -41,7 +41,7 @@ Follow the code from the control to its effect. Search for the handler instead o
 
 Give the same control its own row in each state where it does something different. Give polling and timers a row too.
 
-Give the file and line for each hop. Write `unknown` when the code does not settle it.
+Give the file and line for each hop—get exact line numbers from `grep -n` or a numbered read instead of counting lines by hand. Write `unknown` when the code does not settle it.
 
 ## 4. Prove it by clicking
 

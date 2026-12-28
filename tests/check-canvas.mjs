@@ -102,11 +102,11 @@ async function withImages(browser, change) {
   writeFileSync(join(shots, 'S01.a.png'), 'not an image');
   writeFileSync(join(shots, 'S02.png'), '');
   writeFileSync(join(shots, 'S50.png'), 'x');
-  writeFileSync(join(shots, 'S01.json'), JSON.stringify({ Open: [10, 20, 20, 10], '(every 3 seconds)': [50, 20, 20, 10], Ghost: [1, 1, 1, 1], 'server error': [10, 90, 5, 50], Refund: [1, 1, 1, 1], 'no data': [90, 90, 50, 5] }));
+  writeFileSync(join(shots, 'S01.json'), JSON.stringify({ Open: [10, 20, 20, 10], '(every 3 seconds)': [50, 20, 20, 10], 'Copy link': [75, 20, 15, 10], Ghost: [1, 1, 1, 1], 'server error': [10, 90, 5, 50], Refund: [1, 1, 1, 1], 'no data': [90, 90, 50, 5], 'Off edge': [10, 100, 20, 0.1] }));
   writeFileSync(join(shots, 'S02.json'), '{');
   const result = build(dir);
   assert.equal(result.status, 0, result.stderr);
-  for (const note of [/S50\.png/, /"Ghost"/, /"server error" needs four numbers/, /"no data" needs four numbers/, /S02\.json is not valid/]) assert.match(result.stderr, note);
+  for (const note of [/S50\.png/, /"Ghost"/, /"server error" needs four numbers/, /"no data" needs four numbers/, /"Off edge" needs four numbers/, /S02\.json is not valid/]) assert.match(result.stderr, note);
   return dir;
 }
 
@@ -114,7 +114,7 @@ const hostile = '<img src=x onerror=window.pwned=1></script><script>window.pwned
 const risky = {
   title: `Toko $& ${hostile}`,
   screens: [...base.screens, `| S04 | ${hostile} | S02 > ${hostile} | ${hostile} | ${hostile} | built |`],
-  actions: [...base.actions, `| S04 | ${hostile} | ${hostile} | ${hostile} | ${hostile} | ${hostile} | ${hostile} | read |`],
+  actions: [...base.actions, '| S01 | Copy link | copyLink (orders.js:44) | - | - | writes clipboard | S01, link copied | clicked |', `| S04 | ${hostile} | ${hostile} | ${hostile} | ${hostile} | ${hostile} | ${hostile} | read |`],
   findings: [...base.findings, `| F2 | S04 | ${hostile} | ${hostile} |`],
 };
 
@@ -152,6 +152,8 @@ async function checkBoard(browser) {
   assert.ok(await page.locator('.frame img').evaluate((image) => { const box = image.getBoundingClientRect(), room = document.querySelector('.shot').getBoundingClientRect(); return box.width > 400 && box.left >= room.left && box.right <= room.right && box.top >= room.top && box.bottom <= room.bottom; }), 'the opened screen is tiny or cut off');
   await page.getByRole('button', { name: /^\(every 3 seconds\), show/ }).click();
   assert.match(await page.locator('dialog details[open]').innerText(), /Not checked[^]*GET \/orders[^]*listOrders[^]*orders\.go:20[^]*reads orders/);
+  await page.getByRole('button', { name: /^Copy link, show/ }).click();
+  assert.match(await page.locator('dialog details[open]', { hasText: 'Copy link' }).innerText(), /copyLink[^]*writes clipboard[^]*S01, link copied/);
   await page.getByRole('button', { name: /^Open, go to S02/ }).click();
   assert.equal(await heading(page), 'Order detail');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Order detail', 'focus follows the new screen');
@@ -572,6 +574,7 @@ async function checkLayout(browser, tall = false) {
     // Every line ends at its target and never runs across a picture.
     const scale = Number(document.querySelector('#world').style.transform.match(/scale\(([\d.]+)/)[1]);
     const pics = new Map([...document.querySelectorAll('.card')].map((node) => [node.dataset.id, node.getBoundingClientRect()]));
+    const titles = [...document.querySelectorAll('.title')].filter((node) => node.checkVisibility()).map((node) => [node.closest('[data-id]')?.dataset.id, node.getBoundingClientRect()]);
     const count = { tree: 0, link: 0 };
     for (const path of document.querySelectorAll('path[data-from]')) {
       const { from, to, a, b } = path.dataset, kind = a ? 'link' : 'tree';
@@ -584,6 +587,8 @@ async function checkLayout(browser, tall = false) {
         const point = at(n);
         const hit = [...pics].find(([, box]) => point.x > box.left + 0.5 && point.x < box.right - 0.5 && point.y > box.top + 0.5 && point.y < box.bottom - 0.5);
         if (hit) { wrong.push(`${from}>${to} crosses ${hit[0]}`); break; }
+        const hitTitle = a && titles.find(([, box]) => point.x > box.left + 0.5 && point.x < box.right - 0.5 && point.y > box.top + 0.5 && point.y < box.bottom - 0.5);
+        if (hitTitle) { wrong.push(`${from}>${to} crosses title ${hitTitle[0]}`); break; }
       }
     }
     return { wrong, count };
