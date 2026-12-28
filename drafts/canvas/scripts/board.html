@@ -23,14 +23,17 @@ h1{flex:1;min-width:0;margin:0;font-size:18px;font-weight:650;letter-spacing:-.0
 .b.primary:hover{background:#343847}
 .b:disabled{color:var(--mut);cursor:default;background:var(--soft)}
 #tools{position:absolute;left:20px;bottom:20px;display:flex;align-items:center;gap:2px;padding:4px;background:var(--card);border-radius:24px;box-shadow:0 0 0 1px var(--line),0 12px 28px -12px #14161f59;z-index:2}
+#modules{position:absolute;right:20px;bottom:24px;max-width:45%;overflow:hidden;text-overflow:ellipsis;z-index:2}
+#parts{top:auto;bottom:76px;max-height:calc(100% - 160px)}
+#parts [aria-pressed=true]{background:var(--soft)}
 #tools .b{min-width:40px;background:none}
 #tools .b:hover{background:var(--soft)}
 #zoom{min-width:44px;text-align:center;color:var(--mut);font-variant-numeric:tabular-nums}
 .panel{position:absolute;right:20px;top:80px;width:320px;max-height:calc(100% - 100px);overflow:auto;padding:8px;background:var(--card);border-radius:18px;box-shadow:0 0 0 1px var(--line),0 24px 50px -20px #14161f66;z-index:2}
-#list button{display:block;width:100%;min-height:44px;padding:12px;border:0;border-radius:12px;background:none;text-align:left;overflow-wrap:anywhere}
-#list button:hover{background:var(--soft)}
-#list b{font-weight:600}
-#list small{display:block;color:var(--mut);font-size:13px}
+#list button,#parts button{display:block;width:100%;min-height:44px;padding:12px;border:0;border-radius:12px;background:none;text-align:left;overflow-wrap:anywhere}
+#list button:hover,#parts button:hover{background:var(--soft)}
+#list b,#parts b{font-weight:600}
+#list small,#parts small{display:block;color:var(--mut);font-size:13px}
 .plan{padding:12px;overflow-wrap:anywhere}
 .plan+.plan{border-top:1px solid var(--line)}
 .plan p{margin:4px 0;color:var(--mut)}
@@ -74,6 +77,8 @@ svg.w path.hot{stroke:var(--go);stroke-width:6}
 .st.planned,.st.ready{color:var(--go);font-weight:600}
 .st.planned:before{box-shadow:inset 0 0 0 2px var(--go)}
 .st.ready:before{background:linear-gradient(90deg,var(--go) 50%,#fff 50%);box-shadow:inset 0 0 0 2px var(--go)}
+.differs{margin-left:8px;padding:1px 8px;border-radius:9px;background:#ffd84d;color:var(--ink);font-weight:600}
+.way .differs{width:max-content;margin:0;color:var(--ink)}
 .st.built:before{background:var(--ok);box-shadow:none}
 .pin,.memo{position:absolute;top:-10px;min-width:26px;padding:0 8px;border-radius:13px;font-size:13px;line-height:26px;font-weight:650;text-align:center;transform:scale(var(--s))}
 .pin{right:-10px;background:var(--bad);color:#fff;transform-origin:100% 0}
@@ -144,6 +149,8 @@ aside>*{flex:none}
 .switch button{flex:1;min-height:40px;border:0;border-radius:18px;background:none;font-weight:600}
 .switch [aria-pressed=true]{background:#fff;color:var(--ink)}
 aside h3{margin:0 0 6px;font-size:15px;font-weight:650}
+.ask{padding:14px;border-radius:14px;box-shadow:inset 0 0 0 2px #ffd84d}
+.ask .b[aria-pressed=true]{background:var(--ink);color:#fff}
 .find{padding:14px;border-radius:14px;background:var(--badbg);color:#5f0f26}
 .find b{display:block;color:var(--bad)}
 .find p{margin:4px 0 0}
@@ -175,8 +182,10 @@ textarea{width:100%;min-height:96px;padding:12px;border:1px solid #858997;border
   h1{font-size:16px}
   .b{padding:0 12px}
   #tools{left:10px;bottom:10px}
+  #modules{right:10px;bottom:14px;max-width:120px}
   .long{display:none}
   .panel{left:10px;right:10px;top:74px;width:auto;max-height:50%}
+  #parts{top:auto;bottom:70px}
   .v{display:block;overflow:auto}
   .bar{position:sticky;top:0;height:60px;padding:0 10px;z-index:2}
   .legend{display:none}
@@ -199,6 +208,8 @@ textarea{width:100%;min-height:96px;padding:12px;border:1px solid #858997;border
 <div id="stage"><div id="world"></div></div>
 <div id="list" class="panel" hidden></div>
 <div id="plans" class="panel" hidden></div>
+<div id="parts" class="panel" hidden></div>
+<button class="b primary" id="modules" aria-expanded="false" aria-controls="parts"></button>
 <div id="tools"><button class="b" id="out">−</button><span id="zoom"></span><button class="b" id="in">+</button><button class="b" id="fit"></button></div>
 <dialog><div class="v"><div class="bar"></div><nav></nav><div class="mid"><div class="hop"><div class="sides in"></div><div class="shot"><p class="name" aria-hidden="true"></p><div class="frame"></div></div><div class="sides out"></div></div><div class="states"><h3></h3><div class="strip"></div></div></div><aside></aside></div></dialog>
 <div id="toast" role="status" hidden></div>
@@ -217,6 +228,7 @@ const T = {
     back: 'Back to the board', hide: 'Hide areas', show: 'Show areas', moves: 'Goes to another screen', traces: 'Shows what happens', goTo: 'go to', trace: 'show what happens',
     states: 'States of this screen', exits: 'From here to', entries: 'How you get here', behind: 'Behind the buttons', inherited: (id) => `Also on ${id}`, proposal: 'Proposal',
     press: 'You use', auto: 'Runs by itself', handler: 'The screen runs', request: 'It asks the server', backend: 'The server runs', data: 'Data', after: 'After that',
+    differs: 'Different', beforeLook: 'Before', afterLook: 'After', asks: 'The app no longer matches the look you agreed to. Which one is right?', code: 'The code is right', design: 'Go back to the design', modules: 'Modules', all: 'All screens', pictured: (n, all) => `${n} of ${all} with a picture`,
     noteFor: 'Note for', hint: 'Example: move this button to the top', notes: 'Canvas notes for', gone: 'no longer in the map', board: 'Flow board', reads: 'reads', writes: 'writes',
   },
   id: {
@@ -230,6 +242,7 @@ const T = {
     back: 'Kembali ke papan', hide: 'Sembunyikan area', show: 'Tampilkan area', moves: 'Pindah layar', traces: 'Lihat yang terjadi', goTo: 'buka', trace: 'lihat yang terjadi',
     states: 'Keadaan layar ini', exits: 'Dari sini ke', entries: 'Cara sampai ke sini', behind: 'Di balik tombol', inherited: (id) => `Ada juga di ${id}`, proposal: 'Usulan',
     press: 'Kamu memakai', auto: 'Jalan sendiri', handler: 'Layar menjalankan', request: 'Meminta ke server', backend: 'Server menjalankan', data: 'Data', after: 'Setelah itu',
+    differs: 'Berbeda', beforeLook: 'Sebelum', afterLook: 'Sesudah', asks: 'Tampilan di aplikasi tidak lagi sama dengan yang kamu setujui. Mana yang benar?', code: 'Kode benar', design: 'Kembali ke desain', modules: 'Modul', all: 'Semua layar', pictured: (n, all) => `${n} dari ${all} punya gambar`,
     noteFor: 'Catatan untuk', hint: 'Contoh: pindahkan tombol ini ke atas', notes: 'Catatan papan untuk', gone: 'sudah tidak ada di peta', board: 'Papan alur', reads: 'membaca', writes: 'mengubah',
   },
 }[DATA.lang];
@@ -245,7 +258,7 @@ const el = (tag, props = {}, ...kids) => {
   node.append(...kids.filter((kid) => kid !== null));
   return node;
 };
-const { screens, actions, findings, flows } = DATA;
+const { screens, actions, findings, flows, modules } = DATA;
 const byId = new Map(screens.map((screen) => [screen.id, screen]));
 const isMain = (screen) => screen.id === screen.base;
 const bare = (cell) => cell === '' || cell === '-';
@@ -255,7 +268,7 @@ const world = $('#world'), stage = $('#stage'), dialog = $('dialog'), frame = $(
 /* ---------- Pictures ---------- */
 const blank = (screen) => el('span', { className: 'blank' }, el('span', {}, screen.id), el('b', {}, screen.name), el('span', {}, T.noImage));
 // Load every image first. One that cannot be read becomes a named box, never a broken picture.
-const loadImages = () => Promise.all(screens.flatMap((screen) => ['now', 'plan'].filter((kind) => screen[kind]).map(async (kind) => {
+const loadImages = () => Promise.all(screens.flatMap((screen) => ['now', 'plan', 'fresh'].filter((kind) => screen[kind]).map(async (kind) => {
   const image = new Image();
   image.src = screen[kind].src;
   try {
@@ -265,7 +278,7 @@ const loadImages = () => Promise.all(screens.flatMap((screen) => ['now', 'plan']
     screen[kind] = null;
   }
 })));
-const lookOf = (screen) => screen.plan ?? screen.now;
+const lookOf = (screen) => screen.plan ?? screen.fresh ?? screen.now;
 const picture = (screen, look, alt) => (look ? el('img', { src: look.src, alt, draggable: false, className: look.ratio > 2.6 ? 'tall' : '' }) : blank(screen));
 
 /* ---------- Layout: screens follow the flow, their states lie in a deck behind them ---------- */
@@ -274,7 +287,8 @@ const position = new Map();
 const opened = new Set();
 let bounds = { left: 0, top: 0, right: 0, bottom: 0 };
 let most = 1, sizes = null, plan = null;
-const mains = screens.filter(isMain);
+const allMains = screens.filter(isMain);
+let mains = allMains, links = [], module = null;
 const statesOf = (main) => screens.filter((screen) => screen.base === main.id && screen !== main);
 const exitsOf = (screen) => screens.filter((item) => item.base === screen.base && item !== screen && item.entries.some((entry) => entry.from === screen.id));
 const SVG = 'http://www.w3.org/2000/svg';
@@ -290,15 +304,26 @@ const line = (svg, d, className, marker, data = {}) => {
 const place = (box) => `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px`;
 
 // One link per pair of screens, with every reason to go there.
-const links = [];
+const allLinks = [];
 for (const target of screens) {
   for (const { from, label } of target.entries) {
     if (!from || byId.get(from).base === target.base) continue;
     const a = byId.get(from).base, b = target.base;
-    let link = links.find((item) => item.a === a && item.b === b);
-    if (!link) links.push(link = { a, b, from, to: target.id, labels: [] });
+    let link = allLinks.find((item) => item.a === a && item.b === b);
+    if (!link) allLinks.push(link = { a, b, from, to: target.id, labels: [] });
     if (label && !link.labels.includes(label)) link.labels.push(label);
   }
+}
+
+// Show one module, or everything. Arrows to other modules stay visible in the opened screen.
+function pickModule(next) {
+  module = next;
+  mains = module ? allMains.filter((main) => module.screens.includes(main.id)) : allMains;
+  const inside = new Set(mains.map((main) => main.id));
+  links = allLinks.filter((link) => inside.has(link.a) && inside.has(link.b));
+  $('#modules').textContent = module ? module.name : T.all;
+  $('#modules').setAttribute('aria-label', `${T.modules}: ${module ? module.name : T.all}`);
+  for (const button of document.querySelectorAll('#parts button')) button.setAttribute('aria-pressed', String(button.dataset.module === (module?.id ?? '')));
 }
 
 // Screens that are connected share a lane, in the order a user meets them.
@@ -363,7 +388,7 @@ function arrange(lanes, columns, across, s) {
     return lines * NAME + 20 + (byId.get(id).entries.length ? 0 : NAME);
   })) * s + 16;
   const label = (id) => {
-    const lines = Math.max(...statesOf(byId.get(id)).map((state) => linesOf(state.name, '600 13px', (step - 14) / s, 3) + (causeOf(state) ? linesOf(causeOf(state), '13px', (step - 14) / s, 2) : 1) + (state.status === 'built' ? 0 : 1) + exitsOf(state).length));
+    const lines = Math.max(...statesOf(byId.get(id)).map((state) => linesOf(state.name, '600 13px', (step - 14) / s, 3) + (causeOf(state) ? linesOf(causeOf(state), '13px', (step - 14) / s, 2) : 1) + (state.status === 'built' && !state.fresh ? 0 : 1) + exitsOf(state).length));
     return lines * LINE * s + 34;
   };
   let y = 0;
@@ -402,7 +427,7 @@ const growth = (scale) => Math.min(2.6, Math.max(1, 1 / scale));
 
 function layout() {
   const lanes = lanesInOrder();
-  const longest = Math.max(...lanes.map((lane) => lane.length)), most = Math.max(1, ...[...opened].map((id) => statesOf(byId.get(id)).length));
+  const longest = Math.max(...lanes.map((lane) => lane.length)), most = Math.max(1, ...[...opened].filter((id) => mains.includes(byId.get(id))).map((id) => statesOf(byId.get(id)).length));
   let best = null;
   for (let columns = 1; columns <= Math.min(12, longest); columns++) {
     for (let across = Math.min(2, most); across <= Math.min(8, most); across++) {
@@ -465,6 +490,8 @@ function drawCard(screen, box, small, fresh = false) {
   const status = el('span', { className: small && screen.status === 'built' ? 'sr' : `st ${screen.status}` }, T[screen.status]);
   const left = small ? 0 : actions.filter((action) => byId.get(action.screen).base === screen.id && action.proof === 'read').length;
   if (left) status.append(` · ${T.unchecked(left)}`);
+  const differs = screen.fresh ? el('span', { className: 'differs' }, T.differs) : null;
+  if (differs && !small) status.append(differs);
   const missing = screen.entries.length ? null : el('span', { className: 'miss' }, T.noWay);
   const id = el('span', { className: 'sr' }, `${screen.id} `);
   const text = small
@@ -473,7 +500,7 @@ function drawCard(screen, box, small, fresh = false) {
       ...exitsOf(screen).map((target) => {
         const label = target.entries.filter((entry) => entry.from === screen.id).map((entry) => entry.label).join('; ');
         return el('span', { className: 'exit', 'data-from': screen.id, 'data-to': target.id, title: `${label} → ${target.name}` }, `${isMain(target) ? '↩' : '→'} ${label}`);
-      }), status)
+      }), status, differs)
     : el('span', { className: `title${plan.nearName(screen.id) ? ' beside' : ''}`, title: screen.name }, id, el('b', {}, screen.name), missing, status);
   const button = el('button', {
     className: `card ${screen.status}${fresh ? ' fresh' : ''}`, 'data-id': screen.id, style: place(box),
@@ -543,8 +570,15 @@ function startBoard() {
   $('.v').style.setProperty('--tw', `${sizes.thumb[0]}px`);
   $('.v').style.setProperty('--th', `${sizes.thumb[1]}px`);
   // Decks that hold a finding or a plan start open, so a problem is never hidden.
-  for (const main of mains) if (statesOf(main).some((state) => state.status !== 'built' || findingsOf(state.id).length || !state.entries.length)) opened.add(main.id);
+  for (const main of mains) if (statesOf(main).some((state) => state.status !== 'built' || state.fresh || findingsOf(state.id).length || !state.entries.length)) opened.add(main.id);
   drawBoard();
+}
+
+function showModule(next) {
+  pickModule(next);
+  drawBoard();
+  showNotes();
+  goHome();
 }
 
 /* ---------- Camera ---------- */
@@ -707,14 +741,15 @@ function openScreen(id) {
   frame.style.animation = 'none';
   void frame.offsetWidth;
   frame.style.animation = '';
-  const hasAreas = [screen.now, screen.plan].some((look) => look?.areas.length);
-  const looks = screen.now && screen.plan ? [['plan', T.planLook], ['now', T.nowLook]].map(([kind, label]) => el('button', {
-    'aria-pressed': String(kind === 'plan'),
+  const hasAreas = [screen.now, screen.plan, screen.fresh].some((look) => look?.areas.length);
+  const pair = screen.now && screen.plan ? [['plan', T.planLook], ['now', T.nowLook]] : screen.fresh ? [['now', T.beforeLook], ['fresh', T.afterLook]] : null;
+  const looks = pair?.map(([kind, label]) => el('button', {
+    'aria-pressed': String(screen[kind] === lookOf(screen)),
     onclick: (event) => {
       show(screen[kind]);
       for (const button of looks) button.setAttribute('aria-pressed', String(button === event.currentTarget));
     },
-  }, label)) : null;
+  }, label)) ?? null;
   const toggle = hasAreas ? el('button', { className: 'b', onclick: () => {
     quiet = !quiet;
     frame.classList.toggle('quiet', quiet);
@@ -730,7 +765,7 @@ function openScreen(id) {
     return button;
   };
   const rail = $('nav'), scrolled = rail.scrollTop;
-  rail.replaceChildren(...mains.map((item) => mark(el('button', { onclick: () => openScreen(item.id) }, el('span', { className: 'pic' }, lookOf(item) ? picture(item, lookOf(item), '') : null), item.name), item === main)));
+  rail.replaceChildren(...allMains.map((item) => mark(el('button', { onclick: () => openScreen(item.id) }, el('span', { className: 'pic' }, lookOf(item) ? picture(item, lookOf(item), '') : null), item.name), item === main)));
   rail.scrollTop = scrolled;
 
   const exits = screens.flatMap((item) => (item === screen || (isMain(screen) && item.base === id) ? [] : item.entries.filter((entry) => entry.from === id).map((entry) => thumb(item.id, entry.label))));
@@ -749,10 +784,17 @@ function openScreen(id) {
     else delete notes[id];
     saveNotes();
   } });
+  const answers = ['code', 'design'].map((answer) => el('button', { className: 'b', 'data-answer': answer, 'aria-pressed': String(pickOf(screen) === answer), onclick: () => {
+    if (pickOf(screen) === answer) delete picks[id];
+    else picks[id] = { answer, stamp: screen.fresh.stamp };
+    for (const button of answers) button.setAttribute('aria-pressed', String(button.dataset.answer === pickOf(screen)));
+    saveNotes();
+  } }, T[answer]));
   const title = el('h2', { tabIndex: -1 }, screen.name);
   const about = [id, isMain(screen) ? '' : main.name, bare(screen.route) ? '' : screen.route, bare(screen.source) ? '' : screen.source];
   side.replaceChildren(...[
     el('div', { className: 'head' }, title, el('p', {}, about.filter(Boolean).join(' · ')), el('div', { className: `st ${screen.status}` }, T[screen.status]), looks ? el('div', { className: 'switch' }, ...looks) : null),
+    screen.fresh ? el('div', { className: 'ask' }, el('b', {}, T.asks), el('div', { className: 'row' }, ...answers)) : null,
     ...findingsOf(id).map((finding) => el('div', { className: 'find' }, el('b', {}, `${finding.id}: ${finding.problem}`), bare(finding.proposal) ? null : el('p', {}, `${T.proposal}: ${finding.proposal}`))),
     block(T.behind, own.map(traceOf)),
     block(T.inherited(main.name), inherited.map(traceOf)),
@@ -769,8 +811,10 @@ function openScreen(id) {
   title.focus({ preventScroll: true });
 }
 dialog.addEventListener('close', () => {
-  // The screen may be a state in a closed deck.
-  if (!position.has(current)) toggleDeck(byId.get(current).base, true);
+  // The screen may be in another module, or a state in a closed deck.
+  const { base } = byId.get(current);
+  if (!mains.includes(byId.get(base))) showModule(modules.find((item) => item.screens.includes(base)) ?? null);
+  if (!position.has(current)) toggleDeck(base, true);
   const card = $(`[data-id="${current}"]`);
   card.focus({ preventScroll: true });
   const box = card.getBoundingClientRect(), area = stage.getBoundingClientRect();
@@ -788,26 +832,35 @@ try {
   const saved = JSON.parse(localStorage.getItem(STORE));
   if (saved && !Array.isArray(saved)) for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) notes[id] = text;
 } catch { /* damaged or blocked storage: start without notes */ }
+// Answers to "which one is right?". An answer to an older difference no longer counts.
+const picks = {};
+const pickOf = (screen) => (screen?.fresh && picks[screen.id]?.stamp === screen.fresh.stamp ? picks[screen.id].answer : null);
+try {
+  const saved = JSON.parse(localStorage.getItem(`${STORE}:picks`));
+  for (const [id, pick] of Object.entries(saved ?? {})) if (['code', 'design'].includes(pick?.answer)) picks[id] = pick;
+} catch { /* damaged or blocked storage: ask again */ }
+const said = () => [...new Set([...Object.keys(notes), ...Object.keys(picks).filter((id) => pickOf(byId.get(id)))])].sort();
 function saveNotes() {
+  try { localStorage.setItem(`${STORE}:picks`, JSON.stringify(picks)); } catch { /* same as below */ }
   try { localStorage.setItem(STORE, JSON.stringify(notes)); } catch { /* blocked storage: notes last until the tab closes */ }
   showNotes();
 }
 function showNotes() {
-  const ids = Object.keys(notes);
+  const ids = said();
   $('#copy').disabled = !ids.length;
   const [verb, ...rest] = T.copy.split(' '), total = ids.length ? ` (${ids.length})` : '';
   $('#copy').replaceChildren(verb, el('span', { className: 'long' }, ` ${rest.join(' ')}`), total);
   $('#copy').setAttribute('aria-label', `${T.copy}${total}`);
   document.querySelectorAll('.memo').forEach((memo) => memo.remove());
   // A note on a state in a closed deck shows on its main screen.
-  const marked = new Set(ids.filter((id) => byId.has(id)).map((id) => (position.has(id) ? id : byId.get(id).base)));
+  const marked = new Set(ids.filter((id) => byId.has(id)).map((id) => (position.has(id) ? id : byId.get(id).base)).filter((id) => position.has(id)));
   for (const id of marked) $(`[data-id="${id}"]`).append(el('span', { className: 'memo' }, T.note));
 }
 $('#copy').onclick = () => {
-  const lines = Object.keys(notes).sort().map((id) => {
+  const lines = said().map((id) => {
     const screen = byId.get(id);
     const where = screen ? `${screen.name}${bare(screen.source) ? '' : ` (${screen.source})`}` : `(${T.gone})`;
-    return `- ${id} ${where}: ${notes[id].replaceAll('\n', '\n  ')}`;
+    return `- ${id} ${where}: ${[pickOf(screen) && `${T[pickOf(screen)]}.`, notes[id]?.replaceAll('\n', '\n  ')].filter(Boolean).join(' ')}`;
   });
   copyText(`${T.notes} ${DATA.title}:\n${lines.join('\n')}`, T.copied, $('#copy'));
 };
@@ -852,12 +905,23 @@ $('#fit').textContent = T.fit;
 $('#fit').onclick = fitAll;
 $('#in').onclick = () => zoomMiddle(1.3);
 $('#out').onclick = () => zoomMiddle(1 / 1.3);
-$('#finds').textContent = `${T.findings} (${findings.length})`;
-$('#finds').hidden = !findings.length;
+const different = screens.filter((screen) => screen.fresh);
+$('#finds').textContent = `${findings.length ? T.findings : T.differs} (${findings.length + different.length})`;
+$('#finds').hidden = !findings.length && !different.length;
+for (const screen of different) $('#list').append(el('button', { onclick: () => openScreen(screen.id) }, el('b', {}, `${T.differs}: ${screen.name}`), el('small', {}, screen.id)));
+$('#modules').hidden = !modules.length;
+for (const item of modules.length ? [null, ...modules] : []) {
+  const inside = item ? allMains.filter((main) => item.screens.includes(main.id)) : allMains;
+  $('#parts').append(el('button', { 'data-module': item?.id ?? '', onclick: () => {
+    $('#modules').click();
+    showModule(item);
+    $('#modules').focus();
+  } }, el('b', {}, item?.name ?? T.all), el('small', {}, T.pictured(inside.filter(lookOf).length, inside.length))));
+}
 $('#flows').textContent = `${T.flows} (${flows.length})`;
 $('#flows').hidden = !flows.length;
 // One panel at a time.
-const panels = [[$('#finds'), $('#list')], [$('#flows'), $('#plans')]];
+const panels = [[$('#finds'), $('#list')], [$('#flows'), $('#plans')], [$('#modules'), $('#parts')]];
 for (const [opener, panel] of panels) {
   opener.onclick = () => {
     const opening = panel.hidden;
@@ -877,6 +941,7 @@ for (const flow of flows) {
 }
 for (const finding of findings) $('#list').append(el('button', { onclick: () => openScreen(finding.screens[0]) }, el('b', {}, `${finding.id}: ${finding.problem}`), el('small', {}, finding.screens.join(', '))));
 loadImages().then(() => {
+  pickModule(null);
   startBoard();
   showNotes();
   goHome();

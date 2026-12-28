@@ -8,20 +8,22 @@ disable-model-invocation: true
 
 Answer in the user's language, in plain words. Show how the app moves from screen to screen and what happens behind each button, so gaps are found before more code is written.
 
-Write the result to `docs/flow.md` using [flow-map.md](./references/flow-map.md), then build the board from it. Leave application code untouched.
+Write the result to `docs/flow.md` using [flow-map.md](./references/flow-map.md), then build the board from it. Leave application code untouched until the user approves a flow and asks for it.
 
-When the user pastes board notes, wants a change or a new flow, or approves one, follow [plan-flow.md](./references/plan-flow.md).
+When the user pastes board notes, wants a change or a new flow, or approves one, follow [plan-flow.md](./references/plan-flow.md). When an approved flow should become code, or the code changed since the last board, follow [build-flow.md](./references/build-flow.md).
 
 ## 1. Find the surface
 
 1. Read the project docs, start command, and entry points. Name the UI and backend stack from the files, not from the folder name.
 2. **No code yet:** when an idea is already agreed, plan it with [plan-flow.md](./references/plan-flow.md). When it is still vague, suggest `/compass` and stop.
 3. **No screens** (library, CLI, API only): say so, suggest `xray` for a code walkthrough, and stop without creating a map.
-4. **`docs/flow.md` exists:** keep every ID and finished row. Continue from the unfinished part.
+4. **`docs/flow.md` exists:** keep every ID and finished row. When screens are `ready`, or code changed since the map was last saved, start with [build-flow.md](./references/build-flow.md). Otherwise continue from the unfinished part.
 
 ## 2. List every screen, then pick one flow
 
 List all screens first: routes, server templates, client-side views, dialogs, and pages served by a separate entry point. One row each is enough.
+
+**More than about 20 screens:** group them in the optional `Modules` table from [flow-map.md](./references/flow-map.md), using the app's own menu. Build the board from the list alone, show it, and ask which module to draw first. Recommend one and say why. Then trace and photograph only that module. A later session adds the next one: append rows, and leave the finished module's rows and IDs as they are.
 
 Trace one complete flow at a time, from entry to a finished task. Use the flow the user named. Otherwise recommend the main one and say why. Ask only when two flows are equally central.
 

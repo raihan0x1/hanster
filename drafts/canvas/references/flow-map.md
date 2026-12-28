@@ -34,4 +34,13 @@ One file per project: `docs/flow.md`. Keep the headings and column names in Engl
 - **Data:** start with `reads` or `writes`. Name the store the project uses.
 - **Proof:** `clicked` when the real request matched, `planned` for a control that does not exist yet, otherwise `read`.
 - **Flows:** an optional table for planned work. See [plan-flow.md](./plan-flow.md).
+- **Modules:** an optional table for a large app. List whole screens, each in one module. States come along with their screen. The board then shows one module at a time.
+
+```md
+## Modules
+| ID | Module | Screens |
+|---|---|---|
+| M1 | Orders | S01, S02 |
+```
+
 - Write `unknown` instead of a guess. Escape `|` inside a cell as `\|`.

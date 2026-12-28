@@ -1,16 +1,19 @@
 // Turn docs/flow.md and .canvas/shots/ into one offline board: .canvas/board.html
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-const USAGE = 'Usage: node board.mjs [project-folder] [--init] [--lang en|id]';
+const USAGE = 'Usage: node board.mjs [project-folder] [--init] [--accept S01,S02.a] [--lang en|id]';
 const MAP = 'docs/flow.md';
 const COLUMNS = {
   Screens: ['ID', 'Screen', 'Reached by', 'Route', 'Source', 'Status'],
   Actions: ['Screen', 'Control', 'Handler', 'Request', 'Backend', 'Data', 'After', 'Proof'],
   Findings: ['ID', 'Screens', 'Problem', 'Proposal'],
   Flows: ['ID', 'Flow', 'Screens', 'Empty', 'Error', 'Approved'],
+  Modules: ['ID', 'Module', 'Screens'],
 };
+const OPTIONAL = ['Flows', 'Modules'];
 const STATUS = ['planned', 'ready', 'built'];
 const PROOF = ['clicked', 'read', 'planned'];
 const GAPS = { in: 'has no way in', out: 'has no way out', empty: 'has no empty state', error: 'has no error state' };
@@ -20,7 +23,7 @@ const idsIn = (text) => [...new Set(text.match(/\bS\d{2,}(?:\.[a-z]{1,2}\b)?/g) 
 const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
 
 function readTables(text, fail) {
-  const rows = { Screens: [], Actions: [], Findings: [], Flows: [] };
+  const rows = { Screens: [], Actions: [], Findings: [], Flows: [], Modules: [] };
   const seen = new Set();
   let section = null;
   let tableRow = 0;
@@ -47,7 +50,7 @@ function readTables(text, fail) {
     }
     rows[section].push({ at, cells });
   });
-  for (const name of Object.keys(COLUMNS)) if (!seen.has(name) && name !== 'Flows') fail(1, `the "## ${name}" section is missing`);
+  for (const name of Object.keys(COLUMNS)) if (!seen.has(name) && !OPTIONAL.includes(name)) fail(1, `the "## ${name}" section is missing`);
   return rows;
 }
 
@@ -109,8 +112,27 @@ function parseMap(text) {
     if (open) fail(at, `${id} is ready, but its flow ${open.id} is not approved by the user`);
     else if (!around.length) fail(at, `${id} is ready, but no approved flow contains it`);
   }
+  // A finished screen cannot hold a button that nobody has built yet.
+  for (const { at, cells } of rows.Actions) {
+    const [id, control] = cells;
+    if (cells.at(-1) === 'planned' && screens.find((screen) => screen.id === id)?.status === 'built') fail(at, `${id} is built, but its control "${control}" is still planned`);
+  }
+  const home = new Map();
+  const modules = rows.Modules.map(({ at, cells: [id, name, where] }) => {
+    unique(id, at);
+    const ids = idsIn(where);
+    if (!ids.length) fail(at, `${id} does not name a screen`);
+    for (const screen of ids) {
+      mustExist(at, id, screen);
+      if (screen.includes('.')) fail(at, `${id} lists ${screen}. List whole screens, their states come along`);
+      if (home.has(screen)) fail(at, `${screen} is in both ${home.get(screen)} and ${id}`);
+      home.set(screen, id);
+    }
+    return { id, name, screens: ids };
+  });
+  const homeless = modules.length ? screens.filter((screen) => screen.id === screen.base && !home.has(screen.id)).map((screen) => screen.id) : [];
   const title = text.match(/^#\s+(?:Flow map:\s*)?(.+?)\s*$/m)?.[1] ?? 'App';
-  return { errors, title, screens: screens.map(({ at, ...screen }) => screen), actions, findings, flows };
+  return { errors, title, screens: screens.map(({ at, ...screen }) => screen), actions, findings, flows, modules, homeless };
 }
 
 // Empty and Error name a state (S01.a) or a reason (S02 not needed: ...) for every screen in the flow.
@@ -167,7 +189,7 @@ function gapsOf(ids, { empty, error }, screens, actions) {
 // Images hold real app data, so .canvas must be out of Git before anything is written there.
 function keepOutOfGit(project) {
   const git = (...args) => spawnSync('git', args, { cwd: project, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
-  for (const name of ['.canvas', '.canvas/shots', '.canvas/plans']) {
+  for (const name of ['.canvas', '.canvas/shots', '.canvas/plans', '.canvas/new']) {
     const folder = lstatSync(join(project, name), { throwIfNoEntry: false });
     if (folder && !folder.isDirectory()) throw new Error(`${name} must be a normal folder, not a link or a file`);
   }
@@ -189,24 +211,56 @@ function keepOutOfGit(project) {
   if (git('ls-files', '.canvas').stdout) throw new Error('Files in .canvas/ are already tracked by Git. Untrack them first: git rm -r --cached .canvas');
 }
 
-// shots/ holds what exists today, plans/ what is proposed. Finished screens show only what exists.
+// shots/ holds the look the user agreed to, plans/ what is proposed, new/ how the app looks right now.
 function addImages(project, map, warn) {
   const known = new Map(map.screens.map((screen) => [screen.id, screen]));
-  for (const [folder, kind] of [['shots', 'now'], ['plans', 'plan']]) {
+  for (const [folder, kind] of [['shots', 'now'], ['plans', 'plan'], ['new', 'fresh']]) {
     const dir = join(project, '.canvas', folder);
     const files = existsSync(dir) ? readdirSync(dir).filter((name) => /\.(png|jpe?g|webp|json)$/.test(name)) : [];
     for (const name of files) {
       const screen = known.get(name.replace(/\.[^.]+$/, ''));
       if (!screen) warn(`${folder}/${name} does not belong to a screen in the map`);
       else if (kind === 'plan' && screen.status === 'built') warn(`${folder}/${name} is not shown, because ${screen.id} is already built`);
+      else if (kind === 'fresh' && screen.status !== 'built') warn(`${folder}/${name} is not compared, because ${screen.id} is ${screen.status}`);
     }
     for (const screen of map.screens) {
       const type = Object.keys(IMAGES).find((ext) => files.includes(`${screen.id}.${ext}`));
-      const bytes = type && !(kind === 'plan' && screen.status === 'built') && readFileSync(join(dir, `${screen.id}.${type}`));
+      const bytes = type && !(kind === 'plan' && screen.status === 'built') && !(kind === 'fresh' && screen.status !== 'built') && readFileSync(join(dir, `${screen.id}.${type}`));
       screen[kind] = bytes?.length ? { src: `data:${IMAGES[type]};base64,${bytes.toString('base64')}` } : null;
       const areas = files.includes(`${screen.id}.json`) ? readAreas(join(dir, `${screen.id}.json`), screen, map, warn) : [];
       if (screen[kind]) screen[kind].areas = areas;
     }
+  }
+  const same = [];
+  for (const screen of map.screens) {
+    if (!screen.fresh) continue;
+    if (!screen.now) warn(`${screen.id} has no agreed photo to compare with. When it looks right, run --accept ${screen.id}`);
+    else if (screen.fresh.src === screen.now.src) same.push(screen.id);
+    if (!screen.now || screen.fresh.src === screen.now.src) screen.fresh = null;
+    // An answer belongs to this one difference, not to the next one on the same screen.
+    else screen.fresh.stamp = createHash('sha256').update(screen.now.src).update(screen.fresh.src).digest('hex').slice(0, 12);
+  }
+  return same;
+}
+
+// The user agreed to how these screens look in the app now, so that becomes the agreed look.
+function accept(project, wanted, map) {
+  const files = (folder) => {
+    const dir = join(project, '.canvas', folder);
+    return existsSync(dir) ? readdirSync(dir) : [];
+  };
+  const imagesOf = (folder, id) => files(folder).filter((name) => Object.keys(IMAGES).some((ext) => name === `${id}.${ext}`));
+  for (const id of wanted) {
+    const screen = map.screens.find((item) => item.id === id);
+    if (!screen) throw new Error(`${id} is not in the map`);
+    if (screen.status !== 'built') throw new Error(`${id} is ${screen.status}. Only a built screen can be accepted`);
+    if (imagesOf('new', id).length !== 1) throw new Error(`Save one photo of the running app as .canvas/new/${id}.png first`);
+  }
+  mkdirSync(join(project, '.canvas/shots'), { recursive: true });
+  for (const id of wanted) {
+    const [image] = imagesOf('new', id);
+    for (const folder of ['shots', 'plans']) for (const name of [...imagesOf(folder, id), `${id}.json`]) rmSync(join(project, '.canvas', folder, name), { force: true });
+    for (const name of [image, `${id}.json`]) if (files('new').includes(name)) renameSync(join(project, '.canvas/new', name), join(project, '.canvas/shots', name));
   }
 }
 
@@ -233,13 +287,16 @@ function readAreas(file, screen, map, warn) {
 }
 
 function options(args) {
-  const picked = { project: '.', lang: 'en', init: false };
+  const picked = { project: '.', lang: 'en', init: false, accept: null };
   const rest = [...args];
   let folder = false;
   while (rest.length) {
     const arg = rest.shift();
     if (arg === '--init') picked.init = true;
-    else if (arg === '--lang') picked.lang = rest.shift();
+    else if (arg === '--accept') {
+      picked.accept = [...new Set((rest.shift() ?? '').split(','))];
+      if (!picked.accept.every((id) => ID.test(id))) return null;
+    } else if (arg === '--lang') picked.lang = rest.shift();
     else if (!arg.startsWith('-') && !folder) {
       picked.project = arg;
       folder = true;
@@ -258,16 +315,19 @@ function main(args) {
   if (!existsSync(project)) throw new Error(`The folder ${project} does not exist`);
   if (picked.init) {
     keepOutOfGit(project);
-    for (const folder of ['shots', 'plans']) mkdirSync(join(project, '.canvas', folder), { recursive: true });
-    console.log('Ready: save images as .canvas/shots/<screen ID>.png, and drawings of planned screens in .canvas/plans/');
+    for (const folder of ['shots', 'plans', 'new']) mkdirSync(join(project, '.canvas', folder), { recursive: true });
+    console.log('Ready: save images as .canvas/shots/<screen ID>.png, drawings of planned screens in .canvas/plans/, and photos to compare in .canvas/new/');
     return 0;
   }
   if (!existsSync(join(project, MAP))) throw new Error(`${MAP} was not found in ${project}`);
-  const { errors, ...map } = parseMap(readFileSync(join(project, MAP), 'utf8'));
+  const { errors, homeless, ...map } = parseMap(readFileSync(join(project, MAP), 'utf8'));
   if (errors.length) throw new Error(errors.join('\n'));
 
   keepOutOfGit(project);
-  addImages(project, map, (message) => console.error(`Note: ${message}`));
+  if (picked.accept) accept(project, picked.accept, map);
+  const warn = (message) => console.error(`Note: ${message}`);
+  if (homeless.length) warn(`not in any module: ${homeless.join(', ')}`);
+  const same = addImages(project, map, warn);
   const template = readFileSync(new URL('./board.html', import.meta.url), 'utf8');
   const data = JSON.stringify({ ...map, lang: picked.lang }).replaceAll('<', '\\u003c');
   mkdirSync(join(project, '.canvas'), { recursive: true });
@@ -284,6 +344,11 @@ function main(args) {
     const state = gaps.length ? `not complete: ${gaps.map((gap) => `${gap.screen} ${GAPS[gap.kind]}`).join(', ')}` : approved ? `approved ${approved}` : 'complete, waiting for approval';
     console.log(`Flow ${id} ${name}: ${state}`);
   }
+  const changed = map.screens.filter((screen) => screen.fresh).map((screen) => screen.id);
+  if (changed.length) console.log(`Different from the agreed look: ${changed.join(', ')}. Ask the user about each one`);
+  if (same.length) console.log(`Same as the agreed look: ${same.join(', ')}`);
+  const todo = map.screens.filter((screen) => screen.status === 'ready').map((screen) => screen.id);
+  if (todo.length) console.log(`Ready to build: ${todo.join(', ')}`);
   if (bare.length) console.log(`${bare.length} without an image: ${bare.join(', ')}`);
   return 0;
 }

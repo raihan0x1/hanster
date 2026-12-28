@@ -416,6 +416,122 @@ async function checkPlans(browser) {
   await page.context().close();
 }
 
+// After the code changed, each screen that looks different gets one question. The rest stays quiet.
+async function checkDifferences(browser) {
+  const dir = project();
+  assert.equal(build(dir, '--init').status, 0);
+  const shoot = await browser.newPage({ viewport: { width: 320, height: 200 } });
+  const photo = async (path, color) => {
+    await shoot.setContent(`<body style="background:${color}">`);
+    await shoot.screenshot({ path: join(dir, `.canvas/${path}.png`) });
+  };
+  for (const id of ['S01', 'S01.a', 'S02']) await photo(`shots/${id}`, '#ddd');
+  writeFileSync(join(dir, '.canvas/shots/S01.json'), JSON.stringify({ Open: [1, 1, 10, 10] }));
+  await photo('new/S01', '#0a0');
+  await photo('new/S01.a', '#00c');
+  await photo('new/S02', '#ddd');
+  await photo('new/S01.b', '#ddd');
+  await photo('new/S03', '#ddd');
+  const first = build(dir);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Different from the agreed look: S01, S01\.a\./);
+  assert.match(first.stdout, /Same as the agreed look: S02$/m);
+  assert.match(first.stderr, /S01\.b has no agreed photo/);
+  assert.match(first.stderr, /new\/S03\.png is not compared.*planned/);
+
+  const page = await openBoard(browser, dir);
+  await page.getByRole('button', { name: 'Findings (3)' }).click();
+  assert.match(await page.locator('#list').innerText(), /Different: Orders[^]*Different: No orders yet/);
+  assert.match(await card(page, 'S01').innerText(), /Different/);
+  assert.doesNotMatch(await card(page, 'S02').innerText(), /Different/, 'an unchanged screen is reported');
+  await page.locator('#list button', { hasText: 'Different: Orders' }).click();
+  const look = () => page.locator('.frame img').getAttribute('src');
+  const now = await look();
+  await page.getByRole('button', { name: 'Before', exact: true }).click();
+  assert.notEqual(await look(), now, 'before and after look the same');
+  await page.getByRole('button', { name: 'Go back to the design' }).click();
+  await page.getByRole('button', { name: 'The code is right' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Go back to the design' }).getAttribute('aria-pressed'), 'false');
+  await page.keyboard.press('Escape');
+  const text = await copied(page);
+  assert.match(text, /S01 Orders.*The code is right/);
+  assert.doesNotMatch(text, /S01\.a|design/, 'an unanswered screen got an answer');
+  await page.reload();
+  assert.match(await copied(page), /S01 Orders.*The code is right/, 'an answer is lost on reload');
+
+  // A newer difference on the same screen asks again.
+  await photo('new/S01', '#c00');
+  assert.equal(build(dir).status, 0);
+  await page.reload();
+  assert.equal(await page.getByRole('button', { name: /^Copy notes/ }).isDisabled(), true, 'an old answer is reused for a new difference');
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+  await shoot.close();
+
+  // Accepting checks everything first, then replaces the photo and leaves no stale areas or plan behind.
+  const files = (folder) => readdirSync(join(dir, '.canvas', folder)).sort();
+  const before = [files('shots'), files('new')];
+  for (const [ids, message] of [['S01,S99', /S99 is not in the map/], ['S01,S03', /S03 is planned/], ['S01,S03.a', /S03\.a is planned/]]) {
+    const refused = build(dir, '--accept', ids);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, message);
+    assert.deepEqual([files('shots'), files('new')], before, 'a refused accept moved files');
+  }
+  assert.equal(build(dir, '--accept').status, 2);
+  assert.equal(build(dir, '--accept', '../x').status, 2);
+  writeFileSync(join(dir, '.canvas/plans/S01.png'), 'plan');
+  writeFileSync(join(dir, '.canvas/plans/S01.html'), 'source');
+  const wanted = readFileSync(join(dir, '.canvas/new/S01.png'));
+  const accepted = build(dir, '--accept', 'S01');
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.match(accepted.stdout, /Different from the agreed look: S01\.a\./);
+  assert.deepEqual(readFileSync(join(dir, '.canvas/shots/S01.png')), wanted);
+  assert.deepEqual(files('plans'), ['S01.html']);
+  assert.ok(!files('shots').includes('S01.json'), 'areas of the old photo stay on the new one');
+  assert.ok(!files('new').includes('S01.png'));
+  assert.equal(build(dir, '--accept', 'S01').status, 1, 'accepts without a photo');
+}
+
+// A big app lists every page and shows one module at a time.
+async function checkModules(browser) {
+  const modules = (rows) => `${render(base)}\n## Modules\n| ID | Module | Screens |\n|---|---|---|\n${rows}\n`;
+  for (const [name, rows, message] of [
+    ['unknown screen', '| M1 | Shop | S01, S88 |', /M1.*S88/],
+    ['screen in two modules', '| M1 | Shop | S01 |\n| M2 | Money | S01, S03 |', /S01 is in both M1 and M2/],
+    ['a state', '| M1 | Shop | S01.a |', /S01\.a.*whole screens/],
+    ['empty module', '| M1 | Shop | - |', /M1 does not name a screen/],
+    ['repeated ID', '| S01 | Shop | S02 |', /S01 is already used/],
+  ]) {
+    const refused = build(project(modules(rows)));
+    assert.equal(refused.status, 1, `${name} was accepted`);
+    assert.match(refused.stderr, message, name);
+  }
+  assert.match(build(project(modules('| M1 | Shop | S01 |'))).stderr, /not in any module: S02, S03$/m);
+
+  const dir = project(modules('| M1 | Shop | S01, S02 |\n| M2 | Money | S03 |'));
+  assert.equal(build(dir).status, 0);
+  const page = await openBoard(browser, dir, { width: 390, height: 844 });
+  const cards = () => page.locator('.card').evaluateAll((all) => all.map((node) => node.dataset.id).sort());
+  assert.equal((await cards()).length, 6);
+  await page.getByRole('button', { name: 'Modules: All screens' }).click();
+  await page.locator('#parts button', { hasText: 'Shop' }).click();
+  assert.equal(await page.locator('#parts').isVisible(), false);
+  assert.deepEqual(await cards(), ['S01', 'S01.a', 'S01.b', 'S02']);
+  assert.deepEqual(await page.locator('path[data-a]').evaluateAll((all) => all.map((path) => path.dataset.to)), ['S02'], 'an arrow points outside the module');
+  const cut = await page.locator('header button, #tools button, #modules').evaluateAll((all) => all.filter((node) => node.checkVisibility()).map((node) => node.getBoundingClientRect()).filter((box) => box.right > innerWidth || box.left < 0 || box.height < 40).length);
+  assert.equal(cut, 0);
+  // The opened screen still leads to other modules, and the board follows.
+  await card(page, 'S02').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.sides.out .go', { hasText: 'S03' }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.dataset.id === 'S03');
+  assert.deepEqual(await cards(), ['S03', 'S03.a']);
+  assert.match(await page.locator('#modules').innerText(), /Money/);
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+}
+
 // A larger app: nothing overlaps, and every way in has an arrow or a label.
 async function checkLayout(browser, tall = false) {
   const two = (n) => String(n).padStart(2, '0');
@@ -547,7 +663,9 @@ try {
   const waiting = build(project(withFlow()));
   assert.equal(waiting.status, 0, waiting.stderr);
   assert.match(waiting.stdout, /A1.*complete.*waiting for approval/);
-  assert.equal(build(project(withFlow({ approved: yes }, agree(plan)))).status, 0);
+  const agreed = build(project(withFlow({ approved: yes }, agree(plan))));
+  assert.equal(agreed.status, 0);
+  assert.match(agreed.stdout, /Ready to build: S01\.b, S02, S02\.a/, 'an interrupted build cannot tell what is left');
   const gaps = [
     ['no empty state', { empty: 'S01.a' }, plan, /A1.*S02.*empty state/],
     ['no error state', { error: 'S02.a' }, plan, /A1.*S01.*error state/],
@@ -574,6 +692,7 @@ try {
     ['old approval, new plan', `${withFlow({ approved: yes }, agree(plan))}| A2 | Second change | S02, S02.a, S01 | S02 not needed: x; S01 not needed: x | S02.a; S01 not needed: x | - |\n`, /S02 is ready.*A2.*not approved/],
     ['missing screen', withFlow({ screens: 'S01, S88' }), /A1.*S88/],
     ['state outside the flow', withFlow({ screens: 'S01, S01.a, S01.b, S02' }), /A1.*S02\.a.*Screens/],
+    ['planned control on a built screen', withFlow().replaceAll('| S02 | Refund | S01 > Refund; S02.a > Try again | /refund | - | planned |', '| S02 | Refund | S01 > Refund; S02.a > Try again | /refund | - | built |'), /S02 is built.*Send refund.*still planned/],
     ['unreadable state cell', withFlow({ empty: 'later' }), /A1.*later/],
     ['reason left out', withFlow({ empty: 'S01.a; S02 not needed:' }), /A1.*S02 not needed:/],
   ];
@@ -653,9 +772,9 @@ try {
   try {
     // Pages share one clipboard, so the checks that copy run one after another.
     const copying = async () => {
-      for (const check of [checkBoard, checkPhone, checkPlans]) await check(browser);
+      for (const check of [checkBoard, checkPhone, checkPlans, checkDifferences]) await check(browser);
     };
-    await Promise.all([copying(), checkLayout(browser), checkLayout(browser, true), checkDecks(browser)]);
+    await Promise.all([copying(), checkLayout(browser), checkLayout(browser, true), checkDecks(browser), checkModules(browser)]);
   } finally {
     await browser.close();
   }
