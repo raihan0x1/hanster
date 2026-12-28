@@ -230,6 +230,11 @@ export async function runRecastCoreTests() {
   assert.ok(persuade.split(/\s+/).length < 1000, 'the landing brief must stay short enough to be followed');
   assert.match(guide('SKILL.md'), /persuade-pages\.md\) and work from it alone/);
   assert.match(guide('SKILL.md'), /motion-and-feel\.md/);
+  // New app screens get the same short, standalone brief: without it every trade got a banner over two lists.
+  const appScreens = guide('references/app-screens.md');
+  assert.match(guide('SKILL.md'), /app-screens\.md\) and work from it alone/);
+  for (const demand of [/Draw the thing itself/, /Sketch three first screens/, /One scene holds the state/, /Trouble shows in three seconds/, /Numbers have a body/, /The scene is the control/, /Change is visible/, /Glance test/, /Swap test/, /at least two such rounds/, /Totals equal their rows/, /without scrolling sideways/]) assert.match(appScreens, demand);
+  assert.ok(appScreens.split(/\s+/).length < 1000, 'the app-screen brief must stay short enough to be followed');
   for (const file of ['SKILL.md', 'references/persuade-pages.md', 'references/stateful-qa-critic.md']) assert.match(guide(file), /scripts\/page-check\.mjs/);
   for (const rel of activeDocs) {
     const txt = readFileSync(join(ROOT, rel), 'utf8');

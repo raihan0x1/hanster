@@ -14,7 +14,7 @@ Work in the user's language. Honor explicit scope and format first. Audit-only a
 **1. Group the request into one of four surfaces** (if vague — e.g. "build something for a coffee shop" — ask which surface first):
 
 - **New landing page, launch or showcase (`Persuade` / `Experience`)** → read [landing pages](./references/persuade-pages.md) and work from it alone. Skip the phases, mockup folders and other references below unless it points to them. Lock one of its six styles first (ask one short multiple-choice question for style and primary visitor action when missing), then build directly. For an **existing** landing page or showcase, use Section 2 + Phases 1–4 and apply [landing pages](./references/persuade-pages.md) in Phase 2.
-- **App, dashboard, console or store tool (`Operate`)** → for a **new** app with no existing UI or settled design, ask one compact multiple-choice batch covering **style/density** (`daylight-cards` daylight editorial panels, `workbench` mineral-steel master-detail, or `telemetry` obsidian ops bento — defined in [creative synthesis](./references/creative-synthesis.md)), **theme** (`light`, `dark`, or `both`), and **primary task** when unclear; then follow Phases 1–4. For an **existing** app redesign, audit first in Phase 1 and resolve open direction choices in Phase 2.
+- **App, dashboard, console or store tool (`Operate`)** → for a **new** app with no existing UI or settled design, ask one compact multiple-choice batch covering **style/density** (`daylight-cards` daylight editorial panels, `workbench` mineral-steel master-detail, or `telemetry` obsidian ops bento — defined in [creative synthesis](./references/creative-synthesis.md)), **theme** (`light`, `dark`, or `both`), and **primary task** when unclear. Then read [app screens](./references/app-screens.md) and work from it alone. Skip the phases and other references below unless it points to them. When the user approves the preview for a real codebase, continue at Phase 3. For an **existing** app redesign, audit first in Phase 1 and resolve open direction choices in Phase 2.
 - **Docs, editorial site or catalog (`Read`)** → when new, clarify reading vs browse/search/filter focus and theme; then follow Phases 1–4.
 - **Static brand asset (`Asset`)** → logos, banners, OG cards and repo headers → use [brand assets](./references/brand-assets.md) directly.
 
@@ -87,7 +87,7 @@ Keep the chosen anchor as the anti-drift reference. Carry only approved layouts,
 
 ## Phase 4 — QA and verdict
 
-Run [stateful QA](./references/stateful-qa-critic.md) on **every** `Operate`, `Read`, and existing-UI path (new standalone landing pages use `page-check.mjs --landing` per [landing pages](./references/persuade-pages.md), and static assets use [brand assets](./references/brand-assets.md)). For existing UI, reuse the original source root and wiring snapshot.
+Run [stateful QA](./references/stateful-qa-critic.md) on **every** `Operate`, `Read`, and existing-UI path (new standalone landing pages use `page-check.mjs --landing` per [landing pages](./references/persuade-pages.md), new standalone app previews use [app screens](./references/app-screens.md#5-check-last), and static assets use [brand assets](./references/brand-assets.md)). For existing UI, reuse the original source root and wiring snapshot.
 
 ```sh
 node <skill-dir>/scripts/slop-scan.mjs <ui-root> --kept <snapshot> --json
