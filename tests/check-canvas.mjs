@@ -770,9 +770,12 @@ try {
     assert.deepEqual(readdirSync(join(fileLinked, '.canvas')), ['board.html']);
   }
 
-  // Git refusing to answer is not the same as having no repository.
+  // Git refusing to answer is not the same as having no repository. Ignore global safe.directory=* (e.g. GitHub Actions).
   const foreign = project({}, { repo: true });
-  const unsure = spawnSync(process.execPath, [script, foreign, '--init'], { encoding: 'utf8', env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+  const unsure = spawnSync(process.execPath, [script, foreign, '--init'], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null' },
+  });
   assert.equal(unsure.status, 1);
   assert.match(unsure.stderr, /ownership/);
   assert.ok(!existsSync(join(foreign, '.canvas')));
