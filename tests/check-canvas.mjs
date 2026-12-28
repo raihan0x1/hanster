@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 
-const script = resolve('drafts/canvas/scripts/board.mjs');
+const script = resolve('skills/canvas/scripts/board.mjs');
 const root = mkdtempSync(join(tmpdir(), 'canvas-check-'));
 const git = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 

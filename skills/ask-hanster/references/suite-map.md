@@ -1,6 +1,6 @@
-# Hanster Suite Map (6 Stages + Anytime — 14 / 14 Shipped)
+# Hanster Suite Map (6 Stages + Anytime — 15 / 15 Shipped)
 
-All 14 skills use unique one-word names (except `ask-hanster` and `setup-hanster`) to prevent collisions across Claude Code, Codex, Antigravity, and OpenCode.
+All 15 skills use unique one-word names (except `ask-hanster` and `setup-hanster`) to prevent collisions across Claude Code, Codex, Antigravity, and OpenCode.
 
 - **Orchestrator** (`disable-model-invocation: true`, `allow_implicit_invocation: false`): zero standing context cost until typed. May call **Worker** skills; never calls another **Orchestrator**.
 - **Worker** (model-invoked): deep single-job discipline, usable directly or invoked by an **Orchestrator**.
@@ -12,7 +12,7 @@ All 14 skills use unique one-word names (except `ask-hanster` and `setup-hanster
 | `/ask-hanster` | Orchestrator | Shipped | Front-desk mentor, workflow runner, mixed-task splitter, external skill evaluator |
 | `/setup-hanster` | Orchestrator | Shipped | Per-project stack detector, existing agent-file review, and **Project Blueprint** writer |
 
-## 6 Lifecycle Stages (5 Orchestrators + 7 Workers)
+## 6 Lifecycle Stages (6 Orchestrators + 7 Workers)
 
 | Stage | Skill | Tier | Status | Core job |
 |---|---|---|---|---|
@@ -20,6 +20,7 @@ All 14 skills use unique one-word names (except `ask-hanster` and `setup-hanster
 | **1. Plan** | `/compass` | Orchestrator | Shipped | Reframe vague ideas into expert terms, run frontier decision interviews, update `GLOSSARY.md` & ADRs |
 | **1. Plan** | `/slice` | Orchestrator | Shipped | Synthesize seam-first specs and vertical-slice tickets with explicit dependencies |
 | **2. Design** | `blueprint` | Worker | Shipped | Deep module shape, data types first, competing designs, throwaway logic prototypes |
+| **2. Design** | `/canvas` | Orchestrator | Shipped | Map screens, states and flows from code in any stack, prove buttons by clicking, plan flows on an offline board and build them once approved |
 | **2. Design** | `recast` | Worker | Shipped | UI/UX audit & craft across 4 surfaces (6 landing styles, app pilots, docs, brand assets), offline HTML prototypes, browser QA |
 | **3. Build** | `forge` | Worker | Shipped | Vertical-slice implementation, agreed-seam TDD, smallest-complete-change ladder, parallel worktrees |
 | **3. Build** | `repro` | Worker | Shipped | Red-loop-first debugging, attack-the-premise after 2 failed fixes, benchmarked performance work |

@@ -17,6 +17,7 @@ jobs:
       - run: node tests/check-suite.mjs
       - run: node tests/test-hanster.mjs
       - run: node tests/check-recast.mjs
+      - run: node tests/check-canvas.mjs
 
   windows:
     runs-on: windows-latest

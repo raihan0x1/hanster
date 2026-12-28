@@ -12,6 +12,7 @@
   "skills": [
     "./skills/ask-hanster",
     "./skills/blueprint",
+    "./skills/canvas",
     "./skills/checkup",
     "./skills/compass",
     "./skills/evolve",

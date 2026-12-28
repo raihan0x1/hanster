@@ -2,7 +2,7 @@
 
 ## 1. Scope of Root `LICENSE` (MIT)
 
-Original skills, references, stack guides, rules, hooks, scripts, tests, CI workflows, and documentation authored by Raihan (`raihan0x1`) across all 14 skills in `raihan0x1/hanster` (`skills/{ask-hanster,setup-hanster,xray,compass,slice,blueprint,recast,forge,repro,prove,verdict,launch,checkup,evolve}/`, `rules/`, `hooks/`, `scripts/`, `tests/`, `docs/`, `AGENTS.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `README.md`, and `.github/workflows/ci.yml`) are licensed under the MIT License in [`LICENSE`](./LICENSE) (`Copyright (c) 2026 Raihan (raihan0x1)`).
+Original skills, references, stack guides, rules, hooks, scripts, tests, CI workflows, and documentation authored by Raihan (`raihan0x1`) across all 15 skills in `raihan0x1/hanster` (`skills/{ask-hanster,setup-hanster,xray,compass,slice,blueprint,canvas,recast,forge,repro,prove,verdict,launch,checkup,evolve}/`, `rules/`, `hooks/`, `scripts/`, `tests/`, `docs/`, `AGENTS.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `README.md`, and `.github/workflows/ci.yml`) are licensed under the MIT License in [`LICENSE`](./LICENSE) (`Copyright (c) 2026 Raihan (raihan0x1)`).
 
 Adapted third-party concepts and phrasing listed in Sections 2–4 below retain their own original licenses.
 

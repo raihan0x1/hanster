@@ -19,6 +19,7 @@ const EXPECTED_TIERS = new Map([
   ['setup-hanster', 'orchestrator'],
   ['compass', 'orchestrator'],
   ['slice', 'orchestrator'],
+  ['canvas', 'orchestrator'],
   ['launch', 'orchestrator'],
   ['checkup', 'orchestrator'],
   ['evolve', 'orchestrator'],
@@ -262,6 +263,7 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/opencode-guards.mjs',
     'docs/adr/0001-self-contained-suite.md',
     'docs/adr/0002-three-tier-architecture.md',
+    'docs/adr/0003-flow-map-and-design-reference.md',
   ]) {
     if (!existsSync(join(root, rel))) errors.push(`Missing required Suite file: ${rel}`);
   }

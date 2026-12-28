@@ -44,6 +44,18 @@ _Avoid_: Vendor pack, stack skill, language skill
 An external skill owned by a specific application or CLI that teaches an agent how to operate that tool and stays outside the **Suite**.
 _Avoid_: External skill, plugin, helper
 
+**Flow Map**:
+The text file `docs/flow.md` that `/canvas` keeps in Git, listing an app's screens, their states, and what each control calls and changes.
+_Avoid_: Sitemap, user journey, wireframe
+
+**Board**:
+The offline page `.canvas/board.html` that `/canvas` draws from the **Flow Map**. It holds screenshots, stays on the user's laptop, and can always be rebuilt.
+_Avoid_: Canvas file, diagram, mockup
+
+**Screen Status**:
+Where a screen stands in the **Flow Map**: *planned* (proposed), *ready* (the user approved its flow), or *built* (it exists in the code).
+_Avoid_: Progress, stage, done
+
 **Stop Point**:
 An explicit checkpoint where autonomous execution pauses for user confirmation: after a plan is agreed, before a release, before spawning parallel headless CLI batches against subscription quota, or before any irreversible action.
 _Avoid_: Gate, pause, confirmation step
