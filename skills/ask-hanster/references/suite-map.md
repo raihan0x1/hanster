@@ -31,7 +31,7 @@ All 14 skills use unique one-word names (except `ask-hanster` and `setup-hanster
 
 ## Non-Skill Guardrails & Stack Guides (Layer 3)
 
-Global rules, the codebase map and hooks live in the Hanster repository. They are present only with a plugin or local install, not with a skills-only install such as `npx skills`.
+Global rules, the codebase map and hooks live in the Hanster repository. They are present only with a plugin or local install, not with a standalone skills-only install.
 
 | Guardrail | Location | Job |
 |---|---|---|
@@ -39,4 +39,4 @@ Global rules, the codebase map and hooks live in the Hanster repository. They ar
 | Project Blueprint | Created per repo by `/setup-hanster` | `AGENTS.md`, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, `DESIGN.md` (UI), `docs/agents/tracker.md`, lazy `GLOSSARY.md` & `docs/adr/` |
 | Codebase Map | `scripts/codebase-map.mjs` | Zero-dependency `<2KB` export/symbol map so agents reuse existing helpers first |
 | Security Guard Hooks | `hooks/guard-*.mjs` | Fail-open deterministic guards: hard `deny` on secrets & catastrophic deletes; interactive `ask` on Claude Code only (`deny` on Antigravity, Codex, and OpenCode) for outside deletes & main/force pushes |
-| Stack Guides (on-demand) | [stack-guides](./stack-guides/) (`typescript-react`, `python`, `postgres-supabase`, `rust`) | Concise stack references loaded only when working on that stack (zero extra items in global skill menu) |
+| Stack Guides (on-demand) | [typescript-react](./stack-guides/typescript-react.md), [python](./stack-guides/python.md), [postgres-supabase](./stack-guides/postgres-supabase.md), [rust](./stack-guides/rust.md) | Concise stack references loaded only when working on that stack (zero extra items in global skill menu) |
