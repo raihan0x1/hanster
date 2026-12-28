@@ -15,6 +15,8 @@ Never cut: trust-boundary validation, data-loss prevention, security, accessibil
 
 ## Engineering Discipline
 - **Read before editing:** trace callers, schemas, types, and existing tests before changing code.
+- **Restate the goal first:** before starting, restate the user's goal and what done looks like in your own words, in one or two sentences, so a misreading is caught early.
+- **Decision notes on long work:** during long work, keep a short running note of decisions as they are made: what was chosen, why, and what was rejected. Put it in the existing tracker, handoff, or decision map when one exists; otherwise keep one short note that survives the session.
 - **Shape before logic:** settle core data types and state variants first, parse external input once at the boundary, and keep domain decisions with the data's owning type or module (Tell, Don't Ask) instead of recomputing them across callers.
 - **Evidence-first debugging & iteration:** reproduce a bug with a concrete failing command or live observation before proposing a fix. After two failed fixes or flat iterations sharing one assumption or inherited constraint, stop, name that binding constraint, and test or challenge it before trying a third.
 - **Prove before claiming done:** run the changed behavior (or test/check) and read its actual output. For bug fixes, verify the regression test fails without the fix. Label checks honestly as `proven`, `unverified`, or `blocked`.

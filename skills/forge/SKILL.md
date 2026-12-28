@@ -14,6 +14,7 @@ Read [testing-discipline.md](./references/testing-discipline.md) when designing 
 1. Read the slice/spec (or task), `GLOSSARY.md`, `CONSTRAINTS.md`, and `CODING_STANDARDS.md` if present.
 2. Check existing exports (from the session's codebase map when one was provided, otherwise by searching the repo) and read every file and caller your change will touch.
 3. Confirm the core **data shape** and **test seam(s)** before writing implementation code. If a non-trivial spec left seams open, propose 1–2 high-leverage seams (naming what each catches and misses) before writing the first test.
+4. If more than one approach could solve the same problem and a small trial can tell them apart, make those attempts, then keep the best or combine their strongest parts. Skip this when one approach is already settled.
 
 ## 2. Apply the Smallest Complete Change Ladder
 
