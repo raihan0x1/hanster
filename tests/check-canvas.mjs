@@ -84,6 +84,8 @@ const heading = (page) => page.locator('dialog h2').innerText();
 const isOpen = (page) => page.locator('dialog').evaluate((dialog) => dialog.open);
 const camera = (page) => page.locator('#world').evaluate((world) => world.style.transform);
 const card = (page, id) => page.locator(`[data-id="${id}"]`);
+// The smallest map text on the board, as the eye sees it at the current zoom.
+const smallestText = (page) => page.evaluate(() => Math.min(...[...document.querySelectorAll('.title b, .title .st, .way b, .way span:not(.sr), .pill span, .more, .pin')].filter((node) => node.checkVisibility() && node.offsetHeight).map((node) => parseFloat(getComputedStyle(node).fontSize) * node.getBoundingClientRect().height / node.offsetHeight)));
 const copied = async (page) => {
   await page.getByRole('button', { name: /^Copy notes/ }).click();
   return page.evaluate(() => navigator.clipboard.readText());
@@ -132,17 +134,22 @@ async function checkBoard(browser) {
   assert.match(await card(page, 'S03.a').innerText(), /Planned/);
   assert.match(await card(page, 'S01').innerText(), /Built/);
   assert.equal(await page.getByRole('button', { name: /^S01 Orders/ }).count(), 1, 'a card does not say its screen name');
-  assert.match(await page.locator('.way.back').innerText(), /Retry/);
-  const arrows = await page.locator('path[data-from]').evaluateAll((paths) => paths.map((path) => `${path.dataset.from}>${path.dataset.to}`).sort());
+  assert.match(await page.locator('.exit[data-from="S01.b"][data-to="S01"]').innerText(), /Retry/);
+  const arrows = await page.locator('path[data-from], .exit[data-from]').evaluateAll((paths) => paths.map((path) => `${path.dataset.from}>${path.dataset.to}`).sort());
   assert.deepEqual(arrows, ['S01.a>S01.b', 'S01.b>S01', 'S01>S01.a', 'S01>S01.b', 'S01>S02', 'S02>S03', 'S02>S04', 'S03>S01']);
-  assert.match(await page.locator('.sec', { hasText: 'Orders' }).first().innerText(), /open the app; S03 > Finish/);
-  assert.match(await page.locator('.way[data-to="S01.b"]').innerText(), /server error[^]*S01\.a[^]*Refresh/);
+  assert.deepEqual((await page.locator('.pill').allInnerTexts()).filter((text) => !text.includes('<')).sort(), ['Finish', 'Open', 'Refund']);
+  assert.ok(await smallestText(page) >= 12, `text on the whole board is ${await smallestText(page)} px`);
+  assert.match(await page.locator('.way[data-to="S01.b"]').innerText(), /server error[^]*No orders yet: Refresh/);
   assert.match(await page.locator('.way[data-to="S03.a"]').innerText(), /No way in yet/);
   assert.match(await card(page, 'S01.b').innerText(), /F1/);
 
   // A click on the picture moves on or opens the trace.
   await card(page, 'S01').click();
   assert.equal(await heading(page), 'Orders');
+  assert.match(await page.locator('.sides.in').innerText(), /open the app[^]*Finish[^]*Refund[^]*Retry[^]*List failed to load/);
+  assert.match(await page.locator('.sides.out').innerText(), /Open[^]*Order detail/);
+  assert.equal(await page.locator('.strip .thumb').count(), 3, 'a screen does not list its states');
+  assert.ok(await page.locator('.frame img').evaluate((image) => { const box = image.getBoundingClientRect(), room = document.querySelector('.shot').getBoundingClientRect(); return box.width > 400 && box.left >= room.left && box.right <= room.right && box.top >= room.top && box.bottom <= room.bottom; }), 'the opened screen is tiny or cut off');
   await page.getByRole('button', { name: /^\(every 3 seconds\), show/ }).click();
   assert.match(await page.locator('dialog details[open]').innerText(), /Not checked[^]*GET \/orders[^]*listOrders[^]*orders\.go:20[^]*reads orders/);
   await page.getByRole('button', { name: /^Open, go to S02/ }).click();
@@ -196,6 +203,8 @@ async function checkBoard(browser) {
   assert.equal(await isOpen(page), false);
   await card(page, 'S01').focus();
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), 'S01.a');
   await page.keyboard.press('Enter');
   assert.equal(await isOpen(page), true, 'Enter does nothing after a drag');
   await page.keyboard.press('Escape');
@@ -217,7 +226,7 @@ async function checkBoard(browser) {
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   const close = (await camera(page)).match(/scale.*/)[0];
-  await page.locator('dialog .go', { hasText: 'S02' }).last().click();
+  await page.locator('.sides.out .go', { hasText: 'S02' }).click();
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => {
     const box = document.querySelector('[data-id="S02"]').getBoundingClientRect();
@@ -247,6 +256,41 @@ async function checkBoard(browser) {
   await page.mouse.wheel(0, 120);
   await page.waitForFunction((from) => document.querySelector('#world').style.transform !== from, wheel);
   assert.equal(await page.evaluate(() => window.pwned), undefined, 'map text ran as code');
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+}
+
+// States lie in a deck. A deck that holds a problem starts open.
+async function checkDecks(browser) {
+  const dir = project({ screens: [...base.screens, '| S02.a | Detail failed | S02 > server error | /orders/{id} | detail.js:9 | built |', '| S02.b | Order is gone | S02 > not found | /orders/{id} | detail.js:20 | built |'] });
+  assert.equal(build(dir).status, 0);
+  const page = await openBoard(browser, dir);
+  const deck = page.locator('[data-deck="S02"]');
+  for (const id of ['S01.b', 'S03.a']) assert.equal(await card(page, id).count(), 1, `${id} has a problem but is hidden`);
+  assert.equal(await card(page, 'S02.a').count(), 0);
+  assert.match(await deck.innerText(), /2 more states/);
+  const where = async (id) => { const { x, y } = await card(page, id).boundingBox(); return [Math.round(x), Math.round(y)]; };
+  const before = await where('S02');
+  await deck.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await card(page, 'S02.a').count(), 1, 'Enter does not open a deck');
+  assert.equal(await deck.getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.deck), 'S02', 'opening a deck loses the keyboard');
+  assert.deepEqual(await where('S02'), before, 'the screen jumps away when its deck opens');
+
+  // A note on a hidden state shows on its screen, and closing a hidden state opens its deck.
+  await card(page, 'S02.b').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('dialog textarea').fill('say what happened');
+  await page.keyboard.press('Escape');
+  assert.match(await card(page, 'S02.b').innerText(), /Note/);
+  await deck.click();
+  assert.equal(await card(page, 'S02.b').count(), 0);
+  assert.match(await card(page, 'S02').innerText(), /Note/, 'a note vanishes with its closed deck');
+  await card(page, 'S02').click();
+  await page.locator('.strip .thumb', { hasText: 'Detail failed' }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.dataset.id === 'S02.a');
   assert.deepEqual(page.problems, []);
   await page.context().close();
 }
@@ -290,7 +334,7 @@ async function checkPhone(browser) {
   await page.locator('#list button').first().tap();
   assert.equal(await heading(page), 'List failed to load');
   assert.match(await page.locator('dialog').innerText(), /A server error looks like an empty list[^]*Show the error and a retry button/);
-  await page.locator('dialog .go', { hasText: 'S01 ' }).first().tap();
+  await page.locator('dialog .go', { hasText: /S01$/ }).first().tap();
   await page.locator('summary', { hasText: 'every 3 seconds' }).tap();
   assert.match(await page.locator('dialog details[open]').innerText(), /Belum dicek[^]*membaca orders/);
   await inView('screen');
@@ -373,7 +417,7 @@ async function checkPlans(browser) {
 }
 
 // A larger app: nothing overlaps, and every way in has an arrow or a label.
-async function checkLayout(browser) {
+async function checkLayout(browser, tall = false) {
   const two = (n) => String(n).padStart(2, '0');
   const screens = [];
   for (let n = 1; n <= 24; n++) {
@@ -381,43 +425,70 @@ async function checkLayout(browser) {
     for (let k = 0; k < n % 8; k++) screens.push(`| S${two(n)}.${'abcdefgh'[k]} | State ${k} | S${two(n)} > something quite long happens here, number ${k}${k > 1 ? `; S${two(n)}.a > next ${k}` : ''} | /${n} | a.js | built |`);
   }
   const dir = project({ screens, actions: [], findings: [] });
+  if (tall) {
+    // Phone screens keep their states beside them instead of underneath.
+    assert.equal(build(dir, '--init').status, 0);
+    const shoot = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await shoot.screenshot({ path: join(dir, '.canvas/shots/S01.png') });
+    await shoot.close();
+  }
   assert.equal(build(dir).status, 0);
   const page = await openBoard(browser, dir);
-  const result = await page.evaluate(() => {
-    const boxes = [...document.querySelectorAll('.card, .way')].map((node) => ({ name: node.dataset.id ?? `way ${node.dataset.to}`, box: node.getBoundingClientRect() }));
-    const clash = [];
+  assert.ok(await smallestText(page) >= 12, `a large board starts at ${await smallestText(page)} px`);
+  assert.ok((await card(page, 'S01').boundingBox()).x > 0);
+  await page.locator('#fit').click();
+  const check = () => page.evaluate(async () => {
+    await Promise.all(document.getAnimations().map((animation) => animation.finished));
+    const boxes = [...document.querySelectorAll('.card, .title, .way, .more, .pill')].filter((node) => node.checkVisibility()).map((node) => ({ name: `${node.className} ${node.closest('[data-id]')?.dataset.id ?? node.dataset.deck ?? node.textContent}`, box: node.getBoundingClientRect() }));
+    const wrong = [];
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
       const wide = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
       const tall = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
-      if (wide > 0.5 && tall > 0.5) clash.push(`${a.name} x ${b.name}`);
+      if (wide > 0.5 && tall > 0.5) wrong.push(`${a.name} x ${b.name}`);
     }));
     const stage = document.querySelector('#stage').getBoundingClientRect();
-    return { clash, outside: boxes.filter(({ box }) => box.left < stage.left || box.right > stage.right || box.top < stage.top || box.bottom > stage.bottom).map((item) => item.name) };
-  });
-  assert.deepEqual(result, { clash: [], outside: [] });
-  // Arrows inside a section end at their target and never run across a picture.
-  const lines = await page.evaluate(() => {
+    for (const { name, box } of boxes) if (box.left < stage.left || box.right > stage.right || box.top < stage.top || box.bottom > stage.bottom) wrong.push(`${name} is outside`);
+    // Every line ends at its target and never runs across a picture.
     const scale = Number(document.querySelector('#world').style.transform.match(/scale\(([\d.]+)/)[1]);
-    const pics = [...document.querySelectorAll('.card')].map((node) => [node.dataset.id, node.querySelector('.pic').getBoundingClientRect()]);
-    const wrong = [];
-    let seen = 0;
+    const pics = new Map([...document.querySelectorAll('.card')].map((node) => [node.dataset.id, node.getBoundingClientRect()]));
+    const count = { tree: 0, link: 0 };
     for (const path of document.querySelectorAll('path[data-from]')) {
-      const { from, to } = path.dataset;
-      if (from.split('.')[0] !== to.split('.')[0]) continue;
-      seen++;
+      const { from, to, a, b } = path.dataset, kind = a ? 'link' : 'tree';
+      count[kind]++;
       const length = path.getTotalLength(), matrix = path.getScreenCTM();
       const at = (n) => path.getPointAtLength(n).matrixTransform(matrix);
-      const near = (id, point) => { const box = pics.find(([name]) => name === id)[1]; return Math.hypot(Math.max(box.left - point.x, 0, point.x - box.right), Math.max(box.top - point.y, 0, point.y - box.bottom)) < 14 * scale; };
-      if (!near(from, at(0)) || !near(to, at(length))) wrong.push(`${from}>${to} is not attached`);
+      const near = (id, point) => { const box = pics.get(id); return Math.hypot(Math.max(box.left - point.x, 0, point.x - box.right), Math.max(box.top - point.y, 0, point.y - box.bottom)) < (a ? 56 : 14) * scale; };
+      if (!near(a ?? from, at(0)) || !near(b ?? to, at(length))) wrong.push(`${from}>${to} is not attached`);
       for (let n = 0; n <= length; n += 8) {
         const point = at(n);
-        const hit = pics.find(([, box]) => point.x > box.left + 0.5 && point.x < box.right - 0.5 && point.y > box.top + 0.5 && point.y < box.bottom - 0.5);
+        const hit = [...pics].find(([, box]) => point.x > box.left + 0.5 && point.x < box.right - 0.5 && point.y > box.top + 0.5 && point.y < box.bottom - 0.5);
         if (hit) { wrong.push(`${from}>${to} crosses ${hit[0]}`); break; }
       }
     }
-    return { wrong, enough: seen > 100 };
+    return { wrong, count };
   });
-  assert.deepEqual(lines, { wrong: [], enough: true });
+  const closed = await check();
+  assert.deepEqual(closed.wrong, []);
+  assert.ok(closed.count.link > 40, `only ${closed.count.link} arrows`);
+  for (const id of await page.locator('[data-deck]').evaluateAll((all) => all.map((node) => node.dataset.deck))) {
+    const spot = async () => { const { x, y } = await card(page, id).boundingBox(); return [Math.round(x), Math.round(y)]; };
+    const before = await spot();
+    await page.locator(`[data-deck="${id}"]`).press('Enter');
+    assert.deepEqual(await spot(), before, `${id} jumps away when its deck opens`);
+  }
+  await page.locator('#fit').click();
+  const open = await check();
+  assert.deepEqual(open.wrong, []);
+  assert.equal(open.count.tree, 84);
+  // Many arrows stay quiet until you point at a screen.
+  assert.equal(await page.locator('.pill').filter({ visible: true }).count() < 24, true, 'labels of a large board all shout at once');
+  await card(page, 'S24').hover();
+  assert.ok(await page.locator('.pill.hot').count() >= 23, 'pointing at a screen does not show its arrows');
+  if (tall) {
+    await card(page, 'S01').focus();
+    await page.keyboard.press('Enter');
+    assert.ok(await page.locator('.frame img').evaluate((image) => { const box = image.getBoundingClientRect(), room = document.querySelector('.shot').getBoundingClientRect(); return box.height > 300 && box.top >= room.top && box.bottom <= room.bottom; }), 'a tall screen is tiny or cut off');
+  }
   assert.deepEqual(page.problems, []);
   await page.context().close();
 }
@@ -584,7 +655,7 @@ try {
     const copying = async () => {
       for (const check of [checkBoard, checkPhone, checkPlans]) await check(browser);
     };
-    await Promise.all([copying(), checkLayout(browser)]);
+    await Promise.all([copying(), checkLayout(browser), checkLayout(browser, true), checkDecks(browser)]);
   } finally {
     await browser.close();
   }

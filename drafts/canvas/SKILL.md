@@ -81,7 +81,7 @@ Use `id` for an Indonesian speaker, otherwise `en`. The script stops on a broken
 
 Save `docs/flow.md` after each screen so an interruption loses little. Then tell the user:
 
-- where the board is,
+- where the board is, that a click on a screen opens it, and that the dark button under a screen unfolds its other states,
 - how many controls were clicked, only read, or `unknown`,
 - side effects and gaps worth fixing, each tied to a screen ID,
 - what was not covered.

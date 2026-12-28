@@ -6,135 +6,192 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Canvas</title>
 <style>
-:root{--bg:#dfe2e6;--panel:#f3f4f6;--card:#fff;--ink:#16191d;--mut:#565d66;--line:#c3c8cf;--bad:#b3261e;--badbg:#fdecea;--go:#1f5fbf;--ok:#0a7a4b;--wait:#8a5300}
+:root{--card:#fff;--soft:#f5f5f8;--ink:#14161f;--mut:#5a5e6c;--line:#dfe0e8;--go:#c9410c;--gosoft:#fdeee5;--bad:#b3123f;--badbg:#fdecf1;--ok:#0b7a4f;--wait:#8a5300}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;background:#fff;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
-:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+:focus-visible{outline:3px solid var(--go);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-header{position:absolute;inset:0 0 auto;height:56px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--card);border-bottom:1px solid var(--line);z-index:3}
-h1{flex:1;min-width:0;margin:0;font-size:16px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.b{min-height:40px;padding:0 13px;border:1px solid var(--line);border-radius:8px;background:#fff;white-space:nowrap}
-.b:hover{background:#eef0f3}
-.b:disabled{color:var(--mut);cursor:default}
-#tools{position:absolute;left:14px;bottom:14px;display:flex;align-items:center;gap:4px;padding:4px;background:var(--card);border-radius:12px;box-shadow:0 4px 16px #16191d2e;z-index:2}
-#tools .b{min-width:40px;border:0}
-#zoom{min-width:48px;text-align:center;color:var(--mut);font-variant-numeric:tabular-nums}
-.panel{position:absolute;right:14px;top:70px;width:300px;max-height:calc(100% - 84px);overflow:auto;padding:6px;background:var(--card);border-radius:12px;box-shadow:0 6px 24px #16191d2e;z-index:2}
-#list button{display:block;width:100%;min-height:44px;padding:10px;border:0;border-radius:8px;background:none;text-align:left;overflow-wrap:anywhere}
-#list button:hover{background:#eef0f3}
+header{position:absolute;inset:0 0 auto;height:64px;display:flex;align-items:center;gap:8px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line);z-index:3}
+h1{flex:1;min-width:0;margin:0;font-size:18px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b{min-height:40px;padding:0 16px;border:0;border-radius:20px;background:var(--soft);white-space:nowrap;transition:background .15s,color .15s}
+.b:hover{background:#e8e9f0}
+.b[aria-expanded=true],.b.primary{background:var(--ink);color:#fff}
+.b.primary:hover{background:#343847}
+.b:disabled{color:var(--mut);cursor:default;background:var(--soft)}
+#tools{position:absolute;left:20px;bottom:20px;display:flex;align-items:center;gap:2px;padding:4px;background:var(--card);border-radius:24px;box-shadow:0 0 0 1px var(--line),0 12px 28px -12px #14161f59;z-index:2}
+#tools .b{min-width:40px;background:none}
+#tools .b:hover{background:var(--soft)}
+#zoom{min-width:44px;text-align:center;color:var(--mut);font-variant-numeric:tabular-nums}
+.panel{position:absolute;right:20px;top:80px;width:320px;max-height:calc(100% - 100px);overflow:auto;padding:8px;background:var(--card);border-radius:18px;box-shadow:0 0 0 1px var(--line),0 24px 50px -20px #14161f66;z-index:2}
+#list button{display:block;width:100%;min-height:44px;padding:12px;border:0;border-radius:12px;background:none;text-align:left;overflow-wrap:anywhere}
+#list button:hover{background:var(--soft)}
 #list b{font-weight:600}
-.plan{padding:10px;overflow-wrap:anywhere}
+#list small{display:block;color:var(--mut);font-size:13px}
+.plan{padding:12px;overflow-wrap:anywhere}
 .plan+.plan{border-top:1px solid var(--line)}
 .plan p{margin:4px 0;color:var(--mut)}
 .plan ul{list-style:none;margin:4px 0 10px;padding:0;color:var(--bad)}
 .plan li{padding:2px 0}
 .plan li:before,.plan li:after{display:none}
 .plan .ok{color:var(--ok);font-weight:600}
-.plan .row{justify-content:flex-start;margin-top:8px}
-.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.primary:hover{background:#343a42}
-.switch{display:flex;gap:4px;margin-top:10px;padding:4px;border-radius:10px;background:var(--panel)}
-.switch button{flex:1;min-height:40px;border:0;border-radius:7px;background:none}
-.switch [aria-pressed=true]{background:#fff;box-shadow:0 1px 3px #16191d33;font-weight:600}
-#list small{display:block;color:var(--mut);font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 
-#stage{position:absolute;inset:56px 0 0;overflow:hidden;touch-action:none;cursor:grab}
+/* Canvas. --s keeps names readable while the board is zoomed out. */
+#stage{position:absolute;inset:64px 0 0;overflow:hidden;touch-action:none;cursor:grab;background:radial-gradient(#d3d5df 1.2px,transparent 1.3px) 0 0/22px 22px #fff}
 #stage.drag{cursor:grabbing}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 svg.w{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
-.sec{position:absolute;background:var(--panel);border-radius:20px;padding:26px 40px}
-.sec h2{margin:0;font-size:36px;line-height:1.15;font-weight:650;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sec p{margin:6px 0 0;font-size:19px;line-height:1.35;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sec .miss,.way.miss{color:var(--bad);font-weight:650}
+svg.w path{fill:none;stroke:var(--go);stroke-width:5;stroke-linejoin:round;transition:stroke .15s}
+svg.w .tree{stroke:#c3c5d1;stroke-width:3}
+svg.w .busy{stroke:#c9cbd6;stroke-width:4}
+svg.w path.hot{stroke:var(--go);stroke-width:6}
 .card{position:absolute;padding:0;border:0;background:none;text-align:left}
-.pic{display:block;width:100%;border-radius:8px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px var(--line)}
+.pic{display:block;position:relative;width:100%;height:100%;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px var(--line),0 14px 32px -16px #14161f66;transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
 .pic img{display:block;width:100%;height:100%;object-fit:contain;object-position:top}
 .pic img.tall{object-fit:cover}
-.card:hover .pic{box-shadow:0 0 0 3px var(--go)}
-.card.bad .pic{box-shadow:0 0 0 4px var(--bad)}
-.card.planned .pic,.card.ready .pic{outline:4px dashed var(--go);outline-offset:5px}
+.card:hover .pic,.go:hover .pic{transform:translateY(-4px);box-shadow:0 0 0 3px var(--go),0 22px 40px -18px #14161f80}
+.card.planned .pic,.card.ready .pic{box-shadow:0 0 0 4px #fff,0 0 0 8px var(--go)}
+.ghost{position:absolute;border-radius:12px;background:#fff;box-shadow:0 0 0 2px var(--line);overflow:hidden}
+.ghost img{display:block;width:100%;height:100%;object-fit:cover;object-position:top;opacity:.75}
+.blank{display:grid;place-content:center;gap:4px;width:100%;height:100%;padding:12px;text-align:center;color:var(--mut);font-size:14px;overflow:hidden;overflow-wrap:anywhere;background:#fff}
+.blank b{color:var(--ink);font-size:18px;line-height:1.2;font-weight:600}
+.title,.way{position:absolute;left:0;overflow-wrap:anywhere;color:var(--ink)}
+.title{bottom:calc(100% + 12px);width:calc((100% + 40px)/var(--s));transform:scale(var(--s));transform-origin:0 100%}
+.title.beside{width:calc(68%/var(--s))}
+.title b,.way b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
+.title b{font-size:17px;line-height:21px;letter-spacing:-.01em}
+.way{top:calc(100% + 12px);width:calc(var(--room)/var(--s));transform:scale(var(--s));transform-origin:0 0;font-size:13px;line-height:17px}
+.way span{display:block;color:var(--mut)}
+.way .cause{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.way .exit{color:var(--go);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.way .miss,.title .miss{display:block;color:var(--bad);font-weight:650}
+.st{display:block;color:var(--mut);font-size:13px;line-height:18px}
+.st:before{content:"";display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:5px;box-shadow:inset 0 0 0 2px var(--mut)}
 .st.planned,.st.ready{color:var(--go);font-weight:600}
 .st.planned:before{box-shadow:inset 0 0 0 2px var(--go)}
-.blank{display:grid;place-content:center;gap:6px;width:100%;height:100%;padding:24px;text-align:center;color:var(--mut);font-size:18px;overflow:hidden;overflow-wrap:anywhere}
-.blank b{color:var(--ink);font-size:24px;line-height:1.2;font-weight:600}
-.name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:12px;font-size:20px;line-height:25px;font-weight:550;overflow-wrap:anywhere}
-.name i{font-style:normal;font-weight:400;color:var(--mut);margin-right:3px}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.st{display:block;color:var(--mut);font-size:17px;line-height:24px}
-.st:before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;border-radius:6px;box-shadow:inset 0 0 0 2px var(--mut)}
 .st.ready:before{background:linear-gradient(90deg,var(--go) 50%,#fff 50%);box-shadow:inset 0 0 0 2px var(--go)}
 .st.built:before{background:var(--ok);box-shadow:none}
-.pin,.memo{position:absolute;top:-16px;padding:4px 13px;border-radius:18px;font-size:18px;line-height:28px;font-weight:650}
-.pin{right:-14px;background:var(--bad);color:#fff}
-.memo{left:-14px;background:#ffd84d}
-.way{position:absolute;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:18px;line-height:23px;color:var(--mut);overflow-wrap:anywhere}
-.way.cross{background:var(--bg)}
-.way.side,.way.back{-webkit-line-clamp:1}
+.pin,.memo{position:absolute;top:-10px;min-width:26px;padding:0 8px;border-radius:13px;font-size:13px;line-height:26px;font-weight:650;text-align:center;transform:scale(var(--s))}
+.pin{right:-10px;background:var(--bad);color:#fff;transform-origin:100% 0}
+.memo{left:-10px;background:#ffd84d;transform-origin:0 0}
+.pill{position:absolute;width:max-content;max-width:calc(var(--gap)/var(--s));padding:3px 11px;border-radius:14px;background:#fff;color:var(--go);box-shadow:0 0 0 1px var(--line);font-size:13px;line-height:17px;font-weight:650;text-align:center;overflow-wrap:anywhere;transform:translate(-50%,-50%) scale(var(--s))}
+.pill span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pill.busy{display:none}
+.pill.hot{display:block;z-index:1}
+.more{position:absolute;min-height:36px;padding:0 15px;border:0;border-radius:18px;background:var(--ink);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;transform:scale(var(--s));transform-origin:0 0}
+.more:hover{background:#343847}
+.fresh{animation:rise .3s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(-40px)}}
 
-dialog{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:var(--bg);color:inherit}
-.v{display:grid;grid-template-columns:minmax(0,1fr) 390px;height:100%}
-.shot{display:flex;padding:24px;overflow:auto}
-.frame{position:relative;margin:auto;max-width:100%}
-.frame img{display:block;max-width:100%;max-height:calc(100dvh - 48px);border-radius:8px;box-shadow:0 0 0 1px var(--line);background:#fff}
-.frame img.tall{max-height:none}
-.frame .blank{width:min(560px,80vw);height:320px;border-radius:10px;border:2px dashed var(--line);background:#fff}
-.area{position:absolute;padding:0;border:0;border-radius:6px;background:#1f5fbf1f;box-shadow:inset 0 0 0 1.5px var(--go)}
-.area:hover{background:#1f5fbf47}
-.area.api{background:#0a7a4b1f;box-shadow:inset 0 0 0 1.5px var(--ok)}
-.area.api:hover{background:#0a7a4b47}
+/* Focus: one screen, where it comes from, and where it goes. */
+dialog{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:var(--card);color:inherit}
+dialog::backdrop{background:#fff}
+.v{display:grid;grid-template:64px minmax(0,1fr)/232px minmax(0,1fr) 380px;height:100%}
+.bar{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--card)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-left:auto;color:var(--mut);font-size:13px}
+.legend i{display:inline-block;width:11px;height:11px;margin-right:6px;border-radius:4px;vertical-align:-1px;box-shadow:inset 0 0 0 2px var(--go)}
+.legend i.api{box-shadow:inset 0 0 0 2px var(--ok)}
+nav{overflow:auto;padding:14px;border-right:1px solid var(--line)}
+nav button{display:grid;grid-template-columns:60px minmax(0,1fr);gap:12px;align-items:center;width:100%;min-height:54px;padding:7px;border:0;border-radius:14px;background:none;text-align:left;font-weight:550;line-height:1.3;overflow-wrap:anywhere;transition:background .15s}
+nav button:hover{background:var(--soft)}
+nav button[aria-current]{background:var(--go);color:#fff}
+nav .pic{height:40px;border-radius:7px;box-shadow:0 0 0 1px var(--line)}
+nav .pic img{object-fit:cover}
+.mid{display:flex;flex-direction:column;min-width:0;min-height:0}
+.hop{flex:1;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:124px minmax(0,1fr) 124px;gap:8px;padding:16px 16px 8px}
+.sides{display:flex;flex-direction:column;justify-content:safe center;gap:14px;min-height:0;padding:8px 4px;overflow:auto}
+.mid h3{margin:0;padding:0 4px;color:var(--mut);font-size:13px;font-weight:600}
+.sides p{margin:0;padding:0 4px;color:var(--mut);font-size:13px}
+.shot{display:flex;min-width:0;min-height:0;padding:0 14px;overflow:auto;container-type:size}
+.name{display:none}
+.frame{position:relative;margin:auto;max-width:100%;animation:grow .24s cubic-bezier(.2,.8,.2,1)}
+@keyframes grow{from{opacity:0;transform:scale(.97)}}
+.frame img{display:block;max-width:100%;max-height:calc(100cqh - 24px);border-radius:12px;box-shadow:0 0 0 1px var(--line);background:#fff}
+.frame img.tall{max-height:none!important}
+.frame .blank{width:min(560px,100cqw);height:300px;border-radius:12px;border:2px dashed #c3c5d1;background:#fff}
+.area{position:absolute;padding:0;border:0;border-radius:8px;background:#c9410c14;box-shadow:0 0 0 2px #fff,0 0 0 4px var(--go);transition:background .15s}
+.area:hover{background:#c9410c40}
+.area.api{background:#0b7a4f14;box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ok)}
+.area.api:hover{background:#0b7a4f40}
 .quiet .area:not(:hover):not(:focus-visible){background:none;box-shadow:none}
-aside{display:flex;flex-direction:column;gap:16px;padding:18px;overflow:auto;background:var(--card);overflow-wrap:anywhere}
-aside>*{flex:none}
-aside h2{margin:0;font-size:22px;line-height:1.2;letter-spacing:-.01em;outline:0}
-aside h3{margin:0 0 6px;font-size:15px;font-weight:650}
-aside p{margin:4px 0 0;color:var(--mut)}
-aside .st{font-size:14px;line-height:20px;margin-top:6px}
-.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
-.find{padding:12px;border-radius:10px;background:var(--badbg);color:#5c1510}
-.find b{display:block;color:var(--bad)}
-.find p{color:inherit}
-.go{display:block;width:100%;min-height:40px;padding:9px 10px;border:0;border-radius:8px;background:none;color:var(--go);text-align:left}
-.go:hover{background:#eef0f3}
-.go[aria-current]{background:var(--ink);color:#fff}
+.states{padding:12px 16px 0;border-top:1px solid var(--line)}
+.strip{display:flex;gap:12px;align-items:flex-start;padding:8px 0 14px 4px;overflow:auto}
+.go{display:block;width:100%;min-height:40px;padding:9px 10px;border:0;border-radius:12px;background:none;color:var(--go);text-align:left;overflow-wrap:anywhere}
+.go:hover{background:var(--soft)}
 .go small{display:block;color:var(--mut);font-size:13px}
-.legend{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--mut);font-size:13px}
-.legend i{display:inline-block;width:11px;height:11px;margin-right:6px;border-radius:3px;vertical-align:-1px;box-shadow:inset 0 0 0 1.5px var(--go)}
-.legend i.api{box-shadow:inset 0 0 0 1.5px var(--ok)}
-details{margin-bottom:6px;border:1px solid var(--line);border-radius:10px;background:#fff}
-details[open]{border-color:var(--mut)}
-summary{display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:44px;padding:9px 12px;cursor:pointer;font-weight:550;list-style:none}
+.thumb{padding:4px;font-size:13px;line-height:1.3;font-weight:600;color:var(--ink)}
+.thumb:hover{background:none}
+.thumb .pic{height:var(--th);width:var(--tw);margin-bottom:7px;border-radius:8px;box-shadow:0 0 0 1px var(--line)}
+.thumb .pic img{object-fit:cover}
+.thumb .blank{padding:4px;font-size:0}
+.thumb small{font-weight:400}
+.sides>*{flex:none}
+.strip .thumb{flex:0 0 auto;width:calc(var(--tw) + 8px);min-width:104px}
+.thumb[aria-current] .pic{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--go)}
+aside{display:flex;flex-direction:column;gap:16px;padding:18px;overflow:auto;border-left:1px solid var(--line);background:var(--card);overflow-wrap:anywhere}
+aside>*{flex:none}
+.head{padding:18px;border-radius:18px;background:var(--go);color:#fff}
+.head h2{margin:0;font-size:24px;line-height:1.15;letter-spacing:-.015em;outline:0}
+.head p{margin:8px 0 0;font-size:13px}
+.head .st{margin-top:8px;color:#fff;font-weight:600}
+.head .st:before{background:#fff;box-shadow:none}
+.head .st.planned:before{background:none;box-shadow:inset 0 0 0 2px #fff}
+.switch{display:flex;gap:4px;margin-top:14px;padding:4px;border-radius:22px;background:#ffffff33}
+.switch button{flex:1;min-height:40px;border:0;border-radius:18px;background:none;font-weight:600}
+.switch [aria-pressed=true]{background:#fff;color:var(--ink)}
+aside h3{margin:0 0 6px;font-size:15px;font-weight:650}
+.find{padding:14px;border-radius:14px;background:var(--badbg);color:#5f0f26}
+.find b{display:block;color:var(--bad)}
+.find p{margin:4px 0 0}
+details{margin-bottom:8px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+details[open]{box-shadow:inset 0 0 0 2px var(--ink)}
+summary{display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:46px;padding:9px 14px;border-radius:14px;cursor:pointer;font-weight:550;list-style:none}
+summary:hover{background:var(--soft)}
 summary::-webkit-details-marker{display:none}
 .proof{flex:none;color:var(--wait);font-size:13px;font-weight:600}
 .proof.clicked{color:var(--ok)}
 .proof.planned{color:var(--go)}
-ol{list-style:none;margin:0;padding:2px 12px 12px}
+ol{list-style:none;margin:0;padding:2px 14px 12px}
 li{position:relative;padding:6px 0 6px 22px}
-li:before{content:"";position:absolute;left:3px;top:12px;width:9px;height:9px;border-radius:5px;background:var(--mut)}
+li:before{content:"";position:absolute;left:3px;top:12px;width:9px;height:9px;border-radius:5px;background:var(--ink)}
 li:not(:last-child):after{content:"";position:absolute;left:7px;top:24px;bottom:-10px;width:1.5px;background:var(--line)}
 li span{display:block;color:var(--mut);font-size:13px}
 li b{font-weight:600}
 li em{color:var(--mut);font-style:normal;font-weight:400;font-size:13px}
 li.unknown b{color:var(--wait)}
 label{display:grid;gap:6px;font-weight:600}
-textarea{width:100%;min-height:96px;padding:10px;border:1px solid #858c96;border-radius:8px;background:#fff;resize:vertical;font-weight:400}
-#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);padding:10px 16px;border-radius:10px;background:var(--ink);color:#fff;z-index:9}
-#manual{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;gap:12px;width:min(520px,calc(100vw - 24px));padding:18px;border-radius:12px;background:var(--card);box-shadow:0 6px 24px #16191d59;z-index:9}
+textarea{width:100%;min-height:96px;padding:12px;border:1px solid #858997;border-radius:14px;background:#fff;resize:vertical;font-weight:400}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);padding:12px 18px;border-radius:22px;background:var(--ink);color:#fff;z-index:9}
+#manual{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;gap:12px;width:min(520px,calc(100vw - 24px));padding:20px;border-radius:18px;background:var(--card);box-shadow:0 0 0 1px var(--line),0 30px 70px -20px #14161f80;z-index:9}
 #manual textarea{min-height:200px}
 
+@media(max-width:1180px){.v{grid-template-columns:minmax(0,1fr) 340px}nav{display:none}}
 @media(max-width:820px){
-  header{gap:6px;padding:0 8px}
-  .b{padding:0 10px}
+  header{gap:6px;padding:0 10px}
+  h1{font-size:16px}
+  .b{padding:0 12px}
+  #tools{left:10px;bottom:10px}
   .long{display:none}
-  .panel{left:8px;right:8px;top:64px;width:auto;max-height:45%}
-  .v{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  .shot{max-height:42dvh;padding:12px}
-  .frame img{max-height:calc(42dvh - 24px)}
-  .frame .blank{height:150px}
+  .panel{left:10px;right:10px;top:74px;width:auto;max-height:50%}
+  .v{display:block;overflow:auto}
+  .bar{position:sticky;top:0;height:60px;padding:0 10px;z-index:2}
+  .legend{display:none}
+  .hop{display:flex;flex-direction:column;padding:12px 0 0}
+  .shot{order:-1;flex:none;flex-direction:column;padding-bottom:4px;container-type:normal}
+  .name{display:block;margin:0 0 10px;font-size:20px;line-height:1.2;font-weight:650;overflow-wrap:anywhere}
+  .frame img{max-height:46dvh}
+  .frame .blank{width:100%;height:170px}
+  .sides{flex:none;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;align-items:flex-start;gap:8px;padding:12px 14px 4px}
+  .sides h3{flex:0 0 100%}
+  .sides .thumb{flex:0 0 112px}
+  aside{border:0;overflow:visible}
   textarea{font-size:16px}
 }
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -143,7 +200,7 @@ textarea{width:100%;min-height:96px;padding:10px;border:1px solid #858c96;border
 <div id="list" class="panel" hidden></div>
 <div id="plans" class="panel" hidden></div>
 <div id="tools"><button class="b" id="out">−</button><span id="zoom"></span><button class="b" id="in">+</button><button class="b" id="fit"></button></div>
-<dialog><div class="v"><div class="shot"><div class="frame"></div></div><aside></aside></div></dialog>
+<dialog><div class="v"><div class="bar"></div><nav></nav><div class="mid"><div class="hop"><div class="sides in"></div><div class="shot"><p class="name" aria-hidden="true"></p><div class="frame"></div></div><div class="sides out"></div></div><div class="states"><h3></h3><div class="strip"></div></div></div><aside></aside></div></dialog>
 <div id="toast" role="status" hidden></div>
 <div id="manual" role="alert" hidden><label><span></span><textarea readonly></textarea></label><button class="b"></button></div>
 <script>
@@ -152,24 +209,26 @@ const T = {
   en: {
     planned: 'Planned', ready: 'Ready to build', built: 'Built', clicked: 'Clicked', read: 'Not checked', unknown: 'Not known yet',
     findings: 'Findings', copy: 'Copy notes', copied: 'Notes copied. Paste them to your agent.', refused: 'Your browser blocked copying. Copy this text yourself:', close: 'Close', fit: 'Show all', out: 'Zoom out', in: 'Zoom in', note: 'Note',
-    controls: (n, left) => `${n} controls${left ? `, ${left} not checked` : ''}`, ways: 'Way in', noWay: 'No way in yet', from: 'from', noImage: 'No image yet',
+    noWay: 'No way in yet', noImage: 'No image yet',
     flows: 'Plans', nowLook: 'Now', planLook: 'Plan', open: 'Look at it', approve: 'Copy approval', approval: (flow) => `I approve plan ${flow.id} (${flow.name}). Screens: ${flow.screens.join(', ')}.`,
     waiting: 'Complete, waiting for your approval', unfinished: 'Not complete yet:', approved: 'Approved', approvalCopied: 'Approval copied. Paste it to your agent.',
     gaps: { in: 'has no way in', out: 'has no way out', empty: 'has no empty state', error: 'has no error state' },
+    openStates: (n) => (n === 1 ? '1 more state' : `${n} more states`), closeStates: 'Close states', unchecked: (n) => `${n} not checked`,
     back: 'Back to the board', hide: 'Hide areas', show: 'Show areas', moves: 'Goes to another screen', traces: 'Shows what happens', goTo: 'go to', trace: 'show what happens',
-    main: 'Main view', states: 'States of this screen', exits: 'From here to', entries: 'How you get here', behind: 'Behind the buttons', inherited: (id) => `Also on ${id}`, proposal: 'Proposal',
+    states: 'States of this screen', exits: 'From here to', entries: 'How you get here', behind: 'Behind the buttons', inherited: (id) => `Also on ${id}`, proposal: 'Proposal',
     press: 'You use', auto: 'Runs by itself', handler: 'The screen runs', request: 'It asks the server', backend: 'The server runs', data: 'Data', after: 'After that',
     noteFor: 'Note for', hint: 'Example: move this button to the top', notes: 'Canvas notes for', gone: 'no longer in the map', board: 'Flow board', reads: 'reads', writes: 'writes',
   },
   id: {
     planned: 'Rencana', ready: 'Siap dikoding', built: 'Sudah jadi', clicked: 'Sudah diklik', read: 'Belum dicek', unknown: 'Belum diketahui',
     findings: 'Temuan', copy: 'Salin catatan', copied: 'Catatan disalin. Tempel ke agent kamu.', refused: 'Browser menolak menyalin. Salin teks ini sendiri:', close: 'Tutup', fit: 'Lihat semua', out: 'Perkecil', in: 'Perbesar', note: 'Catatan',
-    controls: (n, left) => `${n} tombol${left ? `, ${left} belum dicek` : ''}`, ways: 'Jalan masuk', noWay: 'Belum ada jalan ke sini', from: 'dari', noImage: 'Belum ada gambar',
+    noWay: 'Belum ada jalan ke sini', noImage: 'Belum ada gambar',
     flows: 'Rencana', nowLook: 'Sekarang', planLook: 'Usulan', open: 'Lihat', approve: 'Salin persetujuan', approval: (flow) => `Aku setuju rencana ${flow.id} (${flow.name}). Layar: ${flow.screens.join(', ')}.`,
     waiting: 'Lengkap, menunggu persetujuanmu', unfinished: 'Belum lengkap:', approved: 'Disetujui', approvalCopied: 'Persetujuan disalin. Tempel ke agent kamu.',
     gaps: { in: 'belum punya jalan masuk', out: 'belum punya jalan keluar', empty: 'belum punya keadaan kosong', error: 'belum punya keadaan error' },
+    openStates: (n) => `${n} keadaan lain`, closeStates: 'Tutup keadaan', unchecked: (n) => `${n} belum dicek`,
     back: 'Kembali ke papan', hide: 'Sembunyikan area', show: 'Tampilkan area', moves: 'Pindah layar', traces: 'Lihat yang terjadi', goTo: 'buka', trace: 'lihat yang terjadi',
-    main: 'Tampilan utama', states: 'Keadaan layar ini', exits: 'Dari sini ke', entries: 'Cara sampai ke sini', behind: 'Di balik tombol', inherited: (id) => `Ada juga di ${id}`, proposal: 'Usulan',
+    states: 'Keadaan layar ini', exits: 'Dari sini ke', entries: 'Cara sampai ke sini', behind: 'Di balik tombol', inherited: (id) => `Ada juga di ${id}`, proposal: 'Usulan',
     press: 'Kamu memakai', auto: 'Jalan sendiri', handler: 'Layar menjalankan', request: 'Meminta ke server', backend: 'Server menjalankan', data: 'Data', after: 'Setelah itu',
     noteFor: 'Catatan untuk', hint: 'Contoh: pindahkan tombol ini ke atas', notes: 'Catatan papan untuk', gone: 'sudah tidak ada di peta', board: 'Papan alur', reads: 'membaca', writes: 'mengubah',
   },
@@ -209,192 +268,291 @@ const loadImages = () => Promise.all(screens.flatMap((screen) => ['now', 'plan']
 const lookOf = (screen) => screen.plan ?? screen.now;
 const picture = (screen, look, alt) => (look ? el('img', { src: look.src, alt, draggable: false, className: look.ratio > 2.6 ? 'tall' : '' }) : blank(screen));
 
-/* ---------- Layout: one section per screen, its states beside it ---------- */
-const GAP = 70, PAD = 40, TOP = 160, WAY = 86, CAPTION = 128, BELOW = 130;
-// Between columns there is room for one arrow label on each side.
-const LABEL = 190, GUTTER = 2 * (LABEL + 22) + 30;
+/* ---------- Layout: screens follow the flow, their states lie in a deck behind them ---------- */
+const NAME = 21, LINE = 17, BESIDE = 40;
 const position = new Map();
-const bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+const opened = new Set();
+let bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+let most = 1, sizes = null, plan = null;
+const mains = screens.filter(isMain);
+const statesOf = (main) => screens.filter((screen) => screen.base === main.id && screen !== main);
+const exitsOf = (screen) => screens.filter((item) => item.base === screen.base && item !== screen && item.entries.some((entry) => entry.from === screen.id));
 const SVG = 'http://www.w3.org/2000/svg';
-const layer = () => {
+const line = (svg, d, className, marker, data = {}) => {
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', d);
+  path.setAttribute('class', className);
+  if (marker) path.setAttribute('marker-end', 'url(#tip)');
+  Object.assign(path.dataset, data);
+  svg.append(path);
+  return path;
+};
+const place = (box) => `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px`;
+
+// One link per pair of screens, with every reason to go there.
+const links = [];
+for (const target of screens) {
+  for (const { from, label } of target.entries) {
+    if (!from || byId.get(from).base === target.base) continue;
+    const a = byId.get(from).base, b = target.base;
+    let link = links.find((item) => item.a === a && item.b === b);
+    if (!link) links.push(link = { a, b, from, to: target.id, labels: [] });
+    if (label && !link.labels.includes(label)) link.labels.push(label);
+  }
+}
+
+// Screens that are connected share a lane, in the order a user meets them.
+function lanesInOrder() {
+  const near = new Map(mains.map((main) => [main.id, []]));
+  for (const { a, b } of links) near.get(a).push(b);
+  const back = new Map(mains.map((main) => [main.id, links.filter((link) => link.b === main.id).map((link) => link.a)]));
+  const group = new Map();
+  for (const main of mains) {
+    if (group.has(main.id)) continue;
+    const queue = [main.id];
+    group.set(main.id, main.id);
+    for (const id of queue) for (const next of [...near.get(id), ...back.get(id)]) if (!group.has(next)) { group.set(next, main.id); queue.push(next); }
+  }
+  return [...new Set(group.values())].map((key) => {
+    const members = mains.filter((main) => group.get(main.id) === key);
+    const starts = members.filter((main) => main.entries.some((entry) => !entry.from) || !back.get(main.id).length);
+    const order = [];
+    for (const root of [...starts, ...members]) {
+      if (order.includes(root.id)) continue;
+      const queue = [root.id];
+      order.push(root.id);
+      for (const id of queue) for (const next of near.get(id)) if (!order.includes(next) && !starts.some((start) => start.id === next)) { order.push(next); queue.push(next); }
+    }
+    return order;
+  });
+}
+
+// How many lines a text takes, so short names do not reserve empty space.
+const pen = document.createElement('canvas').getContext('2d');
+const linesOf = (text, font, width, limit) => {
+  pen.font = `${font} system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+  let lines = 1, used = 0;
+  for (const word of text.split(/\s+/)) {
+    const size = pen.measureText(`${word} `).width * 1.03;
+    if (used && used + size > width) { lines++; used = 0; }
+    lines += Math.floor(size / width);
+    used += size % width;
+  }
+  return Math.min(lines, limit);
+};
+const causeOf = (screen) => screen.entries.map((entry) => (entry.from && entry.from !== screen.base ? `${byId.get(entry.from).name}: ${entry.label}` : entry.label)).filter(Boolean).join('; ');
+
+// Place everything for a number of columns. `s` is how much names grow at that zoom.
+function arrange(lanes, columns, across, s) {
+  const { big, small, beside: sideways } = sizes;
+  // Room for an arrow with its label, and for a readable name under a small picture.
+  const gap = 110 + 130 * s, step = Math.max(small.w + 28, 100 * s);
+  const spots = new Map(), rows = [];
+  for (const lane of lanes) {
+    for (let start = 0; start < lane.length; start += columns) rows.push({ ids: lane.slice(start, start + columns), first: start === 0 });
+  }
+  rows.forEach((row, index) => row.ids.forEach((id, column) => spots.set(id, { row: index, column })));
+  const straight = ({ a, b }) => spots.get(a).row === spots.get(b).row && Math.abs(spots.get(a).column - spots.get(b).column) === 1;
+  const far = links.filter((link) => !straight(link));
+  const busy = far.length > 6;
+  const track = busy ? 14 : 30 * s;
+  // An arrow may come down next to the name.
+  const nearName = (id) => far.some((link) => link.a === id || link.b === id);
+  const names = (ids) => Math.max(...ids.map((id) => {
+    const lines = linesOf(byId.get(id).name, '600 17px', (nearName(id) ? big.w * 0.68 : big.w + 40) / s, 2);
+    return lines * NAME + 20 + (byId.get(id).entries.length ? 0 : NAME);
+  })) * s + 16;
+  const label = (id) => {
+    const lines = Math.max(...statesOf(byId.get(id)).map((state) => linesOf(state.name, '600 13px', (step - 14) / s, 3) + (causeOf(state) ? linesOf(causeOf(state), '13px', (step - 14) / s, 2) : 1) + (state.status === 'built' ? 0 : 1) + exitsOf(state).length));
+    return lines * LINE * s + 34;
+  };
+  let y = 0;
+  for (const row of rows) {
+    const into = far.filter((link) => row.ids.includes(link.b));
+    row.lanes = into;
+    row.track = track;
+    row.top = y + (busy ? 20 : 20 * s);
+    row.y = row.top + Math.min(into.length, busy ? 8 : 99) * track + names(row.ids);
+    row.states = row.y + big.h + 54 + 40 * s;
+    const depth = row.ids.map((id) => {
+      const count = statesOf(byId.get(id)).length;
+      if (!count) return 0;
+      const button = 54 + 40 * s, deck = opened.has(id) ? Math.ceil(count / across) * (small.h + label(id)) : 0;
+      return sideways ? Math.max(button, 108 * s + deck - big.h) : button + deck;
+    });
+    y = row.y + big.h + Math.max(...depth) + 60;
+  }
+  // A column is as wide as its widest open deck, plus a free strip on its right for long arrows.
+  const deck = (id) => (opened.has(id) ? Math.min(across, statesOf(byId.get(id)).length) * step + (sideways ? big.w + BESIDE : 0) : 0);
+  const left = [0];
+  for (let column = 0; column < Math.max(...rows.map((row) => row.ids.length)); column++) {
+    const wide = Math.max(...rows.filter((row) => row.ids[column]).map((row) => Math.max(big.w + gap, deck(row.ids[column]) + (sideways ? gap - 60 : 90))));
+    left.push(left[column] + wide);
+  }
+  const w = Math.max(...rows.map((row) => { const last = row.ids.length - 1; return left[last] + Math.max(big.w + 60, deck(row.ids[last])); }),
+    ...far.filter(({ a, b }) => spots.get(a).row !== spots.get(b).row).map(({ a }) => left[spots.get(a).column + 1] - 30));
+  return { spots, rows, far, busy, label, nearName, rail: 108 * s, left, gap, step, across, w, h: y };
+}
+
+const fitOf = ({ w, h }) => {
+  const area = stage.getBoundingClientRect();
+  return Math.min((area.width - 60) / w, (area.height - 110) / h, 1.2);
+};
+const growth = (scale) => Math.min(2.6, Math.max(1, 1 / scale));
+
+function layout() {
+  const lanes = lanesInOrder();
+  const longest = Math.max(...lanes.map((lane) => lane.length)), most = Math.max(1, ...[...opened].map((id) => statesOf(byId.get(id)).length));
+  let best = null;
+  for (let columns = 1; columns <= Math.min(12, longest); columns++) {
+    for (let across = Math.min(2, most); across <= Math.min(8, most); across++) {
+      let s = 1;
+      for (let round = 0; round < 4; round++) s = growth(fitOf(arrange(lanes, columns, across, s)));
+      const trial = arrange(lanes, columns, across, s), fit = fitOf(trial);
+      if (!best || fit > best.fit) best = { ...trial, fit, s };
+    }
+  }
+  return best;
+}
+
+function drawBoard(fresh = null) {
+  const { big, small } = sizes;
+  plan = layout();
+  const { across, step } = plan;
+  most = plan.s;
+  position.clear();
+  world.replaceChildren();
+  world.style.setProperty('--gap', `${plan.gap - 130}px`);
+  world.style.setProperty('--room', `${step - 14}px`);
+  bounds = { left: -20, top: 0, right: plan.w, bottom: plan.h };
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('class', 'w');
   svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7b838e"/></marker></defs>';
-  return svg;
-};
-const arrow = (svg, from, to, d, dash = 'none') => {
-  const path = document.createElementNS(SVG, 'path');
-  for (const [name, value] of Object.entries({ d, fill: 'none', stroke: '#7b838e', 'stroke-width': 3, 'stroke-dasharray': dash, 'marker-end': 'url(#tip)', 'data-from': from, 'data-to': to })) path.setAttribute(name, value);
-  svg.append(path);
-};
-const place = (box) => `left:${box.x}px;top:${box.y}px;width:${box.w}px;${box.h ? `height:${box.h}px` : ''}`;
-const way = (text, to, box, kind = '') => el('div', { className: `way ${kind}`, title: text, 'data-to': to, style: place(box) }, text);
-
-function sections(big, small) {
-  return screens.filter(isMain).map((main) => {
-    const states = screens.filter((screen) => screen.base === main.id && screen !== main);
-    const rows = Math.ceil(states.length / 3);
-    return {
-      main, states,
-      w: Math.max(640, PAD * 2 + big.w + Math.min(3, states.length) * (small.w + GAP)),
-      h: TOP + Math.max(big.h + CAPTION, rows * (WAY + small.h + CAPTION)) + 20,
-    };
-  });
-}
-
-// Try each number of columns and keep the shape closest to a wide screen.
-function arrange(all) {
-  const widest = (column) => Math.max(...column.map((item) => item.w)) + GUTTER;
-  const tall = (column) => column.reduce((sum, item) => sum + item.h + BELOW, 0);
-  const total = tall(all);
-  let best = null;
-  for (let count = 1; count <= Math.min(8, all.length); count++) {
-    const columns = [[]];
-    let used = 0;
-    for (const item of all) {
-      if (used >= (total / count) * columns.length) columns.push([]);
-      columns.at(-1).push(item);
-      used += item.h + BELOW;
+  svg.innerHTML = '<defs><marker id="tip" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.4" markerHeight="4.4" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:context-stroke;stroke:none"/></marker></defs>';
+  world.append(svg);
+  for (const main of mains) {
+    const { row, column } = plan.spots.get(main.id);
+    const box = { x: plan.left[column], y: plan.rows[row].y, ...big };
+    const states = statesOf(main), open = opened.has(main.id);
+    if (!open) {
+      states.slice(0, 3).reverse().forEach((state, index, all) => {
+        const by = (all.length - index) * 11;
+        world.append(el('span', { className: 'ghost', 'aria-hidden': 'true', style: place({ ...box, x: box.x + by, y: box.y + by }) }, lookOf(state) ? picture(state, lookOf(state), '') : null));
+      });
     }
-    const ratio = columns.reduce((sum, column) => sum + widest(column), 0) / Math.max(...columns.map(tall));
-    const off = Math.abs(Math.log(ratio / 1.6));
-    if (!best || off < best.off) best = { off, columns };
-  }
-  let x = 0;
-  best.columns.forEach((column, index) => {
-    let y = 0;
-    column.forEach((item, row) => {
-      Object.assign(item, { x, y, column: index, row });
-      y += item.h + BELOW;
+    drawCard(main, box, false);
+    if (!states.length) continue;
+    world.append(el('button', { className: 'more', 'data-deck': main.id, 'aria-expanded': String(open), style: `left:${box.x}px;top:${box.y + big.h + 46}px`, onclick: (event) => { if (!moved || event.detail === 0) toggleDeck(main.id); } }, open ? T.closeStates : T.openStates(states.length)));
+    if (!open) continue;
+    // Tall screens keep their states beside them, below the arrows. Wide screens keep them underneath.
+    const deck = sizes.beside ? { x: box.x + big.w + BESIDE, y: box.y + plan.rail, trunk: box.x + big.w + 16, from: [box.x + big.w, box.y + plan.rail] }
+      : { x: box.x, y: plan.rows[row].states + 6, trunk: box.x - 26, from: [box.x, box.y + big.h - 30] };
+    states.forEach((state, index) => {
+      const at = { x: deck.x + (index % across) * step, y: deck.y + 20 + Math.floor(index / across) * (small.h + plan.label(main.id)), ...small };
+      drawCard(state, at, true, fresh === main.id);
+      if (state.entries.some((entry) => entry.from === main.id)) {
+        const rail = at.y - 20;
+        line(svg, `M${deck.from[0]} ${deck.from[1]} H${deck.trunk} V${rail} H${at.x + 24} V${at.y - 4}`, 'tree', false, { from: main.id, to: state.id });
+      }
     });
-    x += widest(column);
-  });
-}
-
-function drawBoard() {
-  const shown = screens.map(lookOf).filter(Boolean);
-  const phone = shown.filter((look) => look.ratio > 1.2 && look.ratio <= 2.6).length > shown.length / 2;
-  const big = phone ? { w: 300, h: 600 } : { w: 640, h: 400 };
-  const small = phone ? { w: 230, h: 460 } : { w: 400, h: 250 };
-  const all = sections(big, small);
-  arrange(all);
-  const under = layer(), over = layer();
-  world.append(under);
-  for (const item of all) drawSection(item, big, small, over);
-  world.append(over);
-  drawCrossings(all, under);
-}
-
-function drawSection({ main, states, x, y, w, h }, big, small, over) {
-  bounds.right = Math.max(bounds.right, x + w);
-  bounds.bottom = Math.max(bounds.bottom, y + h);
-  const group = new Set([main.id, ...states.map((state) => state.id)]);
-  const controls = actions.filter((action) => group.has(action.screen));
-  const left = controls.filter((action) => action.proof === 'read').length;
-  const facts = [bare(main.route) ? '' : main.route, controls.length ? T.controls(controls.length, left) : ''].filter(Boolean).join(' · ');
-  const entries = main.entries.map((entry) => (entry.from ? `${entry.from} > ${entry.label}` : entry.label)).join('; ');
-  world.append(el('section', { className: 'sec', style: place({ x, y, w, h }) },
-    el('h2', { title: main.name }, main.name),
-    el('p', {}, facts || '\u00a0'),
-    entries ? el('p', { title: entries }, `${T.ways}: ${entries}`) : el('p', { className: 'miss' }, T.noWay)));
-
-  const right = x + PAD + big.w, trunk = right + GAP / 2;
-  drawCard(main, { x: x + PAD, y: y + TOP, ...big });
-  states.forEach((state, index) => {
-    const line = y + TOP + Math.floor(index / 3) * (WAY + small.h + CAPTION) + 20;
-    const box = { x: right + GAP + (index % 3) * (small.w + GAP), y: line - 20 + WAY, ...small };
-    drawCard(state, box);
-    const drop = box.x + 24;
-    if (state.entries.some((entry) => entry.from === main.id)) {
-      const start = `M${right} ${y + TOP + 20}`;
-      const route = index < 3 ? start : `${start} H${trunk} V${line}`;
-      arrow(over, main.id, state.id, `${route} H${drop - 10} Q${drop} ${line} ${drop} ${line + 10} V${box.y - 8}`);
-    }
-    const text = state.entries.map((entry) => (entry.from && entry.from !== main.id ? `${T.from} ${entry.from}: ${entry.label}` : entry.label)).filter(Boolean).join('; ');
-    const missing = !state.entries.length;
-    world.append(way(missing ? T.noWay : text, state.id, { x: drop + 16, y: line + 10, w: small.w - 44 }, missing ? 'miss' : ''));
-  });
-  drawReturns([main, ...states], over);
-}
-
-// Dashed arrows that start at a state: out on its right, along the lane under its row, then into the target.
-function drawReturns(family, over) {
-  const [main] = family;
-  for (const state of family.slice(1)) {
-    const a = position.get(state.id), lane = a.y + a.h + CAPTION - 6;
-    const leads = (target) => target !== state && target.entries.some((entry) => entry.from === state.id);
-    for (const target of family.filter(leads)) {
-      const b = position.get(target.id), side = b.y + b.h - 40;
-      const start = `M${a.x + a.w} ${a.y + a.h - 40} H${a.x + a.w + 22} V${lane}`;
-      const end = target === main ? `H${b.x + b.w + 18} V${side} H${b.x + b.w + 8}` : `H${b.x - 18} V${side} H${b.x - 8}`;
-      arrow(over, state.id, target.id, `${start} ${end}`, '9 7');
-    }
-    const back = main.entries.filter((entry) => entry.from === state.id).map((entry) => entry.label).join('; ');
-    if (back) world.append(way(`${back} → ${main.id}`, main.id, { x: a.x, y: lane - 26, w: a.w }, 'back'));
   }
+  drawLinks(svg);
 }
 
-function drawCard(screen, box) {
+function drawCard(screen, box, small, fresh = false) {
   position.set(screen.id, box);
-  const found = findingsOf(screen.id).map((finding) => finding.id);
-  world.append(el('button', {
-    className: `card ${screen.status}${found.length ? ' bad' : ''}`, 'data-id': screen.id, style: place({ ...box, h: 0 }),
+  const found = findingsOf(screen.id);
+  const status = el('span', { className: small && screen.status === 'built' ? 'sr' : `st ${screen.status}` }, T[screen.status]);
+  const left = small ? 0 : actions.filter((action) => byId.get(action.screen).base === screen.id && action.proof === 'read').length;
+  if (left) status.append(` · ${T.unchecked(left)}`);
+  const missing = screen.entries.length ? null : el('span', { className: 'miss' }, T.noWay);
+  const id = el('span', { className: 'sr' }, `${screen.id} `);
+  const text = small
+    ? el('span', { className: 'way', 'data-to': screen.id, title: screen.name }, id, el('b', {}, screen.name),
+      missing ?? el('span', { className: 'cause' }, causeOf(screen)),
+      ...exitsOf(screen).map((target) => {
+        const label = target.entries.filter((entry) => entry.from === screen.id).map((entry) => entry.label).join('; ');
+        return el('span', { className: 'exit', 'data-from': screen.id, 'data-to': target.id, title: `${label} → ${target.name}` }, `${isMain(target) ? '↩' : '→'} ${label}`);
+      }), status)
+    : el('span', { className: `title${plan.nearName(screen.id) ? ' beside' : ''}`, title: screen.name }, id, el('b', {}, screen.name), missing, status);
+  const button = el('button', {
+    className: `card ${screen.status}${fresh ? ' fresh' : ''}`, 'data-id': screen.id, style: place(box),
     // detail 0 is a keyboard press, which must work even when the last mouse action was a drag.
     onclick: (event) => { if (!moved || event.detail === 0) openScreen(screen.id); },
-  },
-  el('span', { className: 'pic', style: `height:${box.h}px` }, picture(screen, lookOf(screen), '')),
-  el('span', { className: 'name' }, el('i', {}, screen.id), ' ', isMain(screen) ? el('span', { className: 'sr' }, `${screen.name}, `) : null, isMain(screen) ? T.main : screen.name),
-  el('span', { className: `st ${screen.status}` }, T[screen.status]),
-  found.length ? el('span', { className: 'pin' }, found.join(', ')) : null));
+  }, text, el('span', { className: 'pic' }, picture(screen, lookOf(screen), '')),
+  found.length ? el('span', { className: 'pin', title: found.map((finding) => finding.problem).join('\n') }, String(found.length), el('span', { className: 'sr' }, ` ${T.findings}: ${found.map((finding) => finding.id).join(', ')}`)) : null);
+  for (const [name, on] of [['pointerenter', true], ['pointerleave', false], ['focus', true], ['blur', false]]) button.addEventListener(name, () => trace(screen.base, on));
+  world.append(button);
 }
 
-// Arrows between sections. Neighbours in a column get a straight line, the rest a curve that passes behind.
-function drawCrossings(all, under) {
-  const sectionOf = (id) => all.find((item) => item.main.id === byId.get(id).base);
-  const pairs = new Map();
-  for (const target of screens) {
-    for (const { from, label } of target.entries) {
-      if (!from || byId.get(from).base === target.base) continue;
-      const a = sectionOf(from), b = sectionOf(target.id), name = `${a.main.id}>${b.main.id}`;
-      const back = a.column > b.column;
-      if (!pairs.has(name)) pairs.set(name, { a, b, from, to: target.id, back, door: `${b.main.id}${back}`, labels: [] });
-      pairs.get(name).labels.push(`${from}: ${label}${isMain(target) ? '' : ` → ${target.id}`}`);
+// Pointing at a screen brings out the arrows that touch it.
+const trace = (id, on) => {
+  for (const node of world.querySelectorAll('[data-a]')) if (node.dataset.a === id || node.dataset.b === id) node.classList.toggle('hot', on);
+};
+
+function drawLinks(svg) {
+  const { big } = sizes;
+  for (const link of links) {
+    const a = position.get(link.a), b = position.get(link.b), far = plan.far.includes(link);
+    const data = { from: link.from, to: link.to, a: link.a, b: link.b };
+    const kind = far && plan.busy ? 'busy' : '';
+    let middle;
+    if (!far) {
+      const forward = b.x > a.x, y = a.y + (sizes.beside ? plan.rail * (forward ? 0.24 : 0.68) : big.h * (forward ? 0.36 : 0.7));
+      const [start, end] = forward ? [a.x + big.w + 40, b.x - 16] : [a.x - 10, b.x + big.w + 52];
+      line(svg, `M${start} ${y} H${end}`, kind, true, data);
+      middle = [(start + end) / 2, y];
+    } else {
+      const { row } = plan.spots.get(link.b), lane = plan.rows[row];
+      const index = lane.lanes.indexOf(link), same = plan.spots.get(link.a).row === row;
+      const y = lane.top + (index % (plan.busy ? 8 : 99)) * lane.track + (plan.busy ? 0 : lane.track / 2);
+      const end = b.x + big.w * (0.76 + (index % 5) * 0.045);
+      const side = plan.left[plan.spots.get(link.a).column + 1] - 74 + (index % 4) * 11;
+      const start = same ? a.x + big.w * (0.74 + (index % 5) * 0.045) : side;
+      const out = a.y + (sizes.beside ? plan.rail * 0.9 : big.h * 0.88);
+      const lead = same ? `M${start} ${a.y - 8} V${y + 16}` : `M${a.x + big.w + 40} ${out} H${side - 12} Q${side} ${out} ${side} ${out + (y > a.y ? 12 : -12)} V${y + (y > a.y ? -12 : 12)}`;
+      const turn = end > start ? 16 : -16;
+      line(svg, `${lead} Q${start} ${y} ${start + turn} ${y} H${end - turn} Q${end} ${y} ${end} ${y + 16} V${b.y - 14}`, kind, true, data);
+      middle = [(start + end) / 2, y];
     }
+    if (!link.labels.length) continue;
+    const text = link.labels.length > 1 ? `${link.labels[0]} +${link.labels.length - 1}` : link.labels[0];
+    world.append(el('span', { className: `pill ${kind}`, title: link.labels.join('\n'), 'data-a': link.a, 'data-b': link.b, style: `left:${middle[0]}px;top:${middle[1]}px` }, el('span', {}, text)));
   }
-  const curves = [];
-  for (const pair of pairs.values()) {
-    const { a, b, from, to, labels } = pair;
-    if (a.column !== b.column || Math.abs(a.row - b.row) !== 1) {
-      curves.push(pair);
-      continue;
-    }
-    const down = b.row > a.row, x = a.x + (down ? 60 : 340);
-    const [start, end] = down ? [a.y + a.h, b.y - 10] : [a.y, b.y + b.h + 10];
-    arrow(under, from, to, `M${x} ${start} V${end}`);
-    world.append(way(labels.join('; '), to, { x: x + 16, y: Math.min(start, end) + 40, w: 250 }, 'cross'));
-  }
-  curves.forEach((pair, index) => {
-    const { a, b, from, to, labels, back, door } = pair;
-    const forward = a.column < b.column;
-    const same = curves.filter((other) => other.door === door);
-    const step = Math.min(56, (b.h - 90) / same.length);
-    const startX = forward ? a.x + a.w : a.x;
-    const startY = a.y + 90 + (curves.filter((other) => other.a === a).indexOf(pair) % 8) * 34;
-    const endX = back ? b.x + b.w : b.x, tip = back ? endX + 10 : endX - 10;
-    const endY = b.y + 60 + same.indexOf(pair) * step;
-    const bend = back || forward ? Math.max(150, Math.abs(endX - startX) / 2) : 140 + (index % 5) * 26;
-    arrow(under, from, to, `M${startX} ${startY} C${forward ? startX + bend : startX - bend} ${startY} ${back ? tip + bend : tip - bend} ${endY} ${tip} ${endY}`);
-    if (back) bounds.right = Math.max(bounds.right, endX + LABEL + 60);
-    else bounds.left = Math.min(bounds.left, endX - LABEL - 60);
-    world.append(way(labels.join('; '), to, { x: back ? endX + 22 : endX - 22 - LABEL, y: endY - 30, w: LABEL }, 'cross side'));
-  });
+}
+
+// Open or close a deck without the screen under the pointer moving away.
+function toggleDeck(id, open = !opened.has(id)) {
+  const before = position.get(id);
+  const [x, y] = [panX + before.x * zoom, panY + before.y * zoom];
+  if (open) opened.add(id);
+  else opened.delete(id);
+  drawBoard(open ? id : null);
+  showNotes();
+  const after = position.get(id);
+  panX = x - after.x * zoom;
+  panY = y - after.y * zoom;
+  draw();
+  $(`[data-deck="${id}"]`)?.focus({ preventScroll: true });
+}
+
+function startBoard() {
+  const shown = screens.map(lookOf).filter(Boolean);
+  const phone = shown.filter((look) => look.ratio > 1.2 && look.ratio <= 2.6).length > shown.length / 2;
+  sizes = phone ? { big: { w: 270, h: 585 }, small: { w: 140, h: 303 }, thumb: [58, 126], beside: true } : { big: { w: 560, h: 350 }, small: { w: 240, h: 150 }, thumb: [104, 65] };
+  $('.v').style.setProperty('--tw', `${sizes.thumb[0]}px`);
+  $('.v').style.setProperty('--th', `${sizes.thumb[1]}px`);
+  // Decks that hold a finding or a plan start open, so a problem is never hidden.
+  for (const main of mains) if (statesOf(main).some((state) => state.status !== 'built' || findingsOf(state.id).length || !state.entries.length)) opened.add(main.id);
+  drawBoard();
 }
 
 /* ---------- Camera ---------- */
 let zoom = 1, panX = 0, panY = 0, moved = false, least = 0.06;
 const draw = () => {
   world.style.transform = `translate(${panX}px,${panY}px) scale(${zoom})`;
+  world.style.setProperty('--s', Math.min(most, Math.max(1, 1 / zoom)));
+  stage.style.backgroundPosition = `${panX}px ${panY}px`;
   $('#zoom').textContent = `${Math.round(zoom * 100)}%`;
 };
 const zoomAt = (wanted, x, y) => {
@@ -422,11 +580,20 @@ const fitAll = () => {
   lookAt(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
   least = Math.min(0.06, zoom);
 };
-// A phone cannot show the whole board at a readable size, so it starts on the first screen.
+// A phone, or a very large app, cannot show everything at a readable size, so the board starts on the first screen.
 const goHome = () => {
   fitAll();
   const box = position.values().next().value;
-  if (innerWidth <= 820) lookAt(box.x - 20, box.y - TOP, box.w + 40, box.h + TOP + CAPTION);
+  if (innerWidth > 820) {
+    if (zoom * most > 0.65) return;
+    zoom = 1 / most;
+    panX = 40 - box.x * zoom;
+    panY = 110 - box.y * zoom;
+    return draw();
+  }
+  lookAt(box.x - 20, box.y - 110, box.w + 40, box.h + 260);
+  panY = 96 - box.y * zoom;
+  draw();
 };
 const zoomMiddle = (factor) => {
   const area = stage.getBoundingClientRect();
@@ -484,7 +651,7 @@ addEventListener('pointerdown', () => { tabbing = false; }, true);
 world.addEventListener('focusin', (event) => {
   stage.scrollTo(0, 0);
   const box = position.get(event.target.dataset.id);
-  if (box && tabbing) lookAt(box.x - 60, box.y - 60, box.w + 120, box.h + 180);
+  if (box && tabbing) lookAt(box.x - 80, box.y - 120, box.w + 160, box.h + 260);
 });
 
 /* ---------- One screen ---------- */
@@ -522,6 +689,11 @@ function areaButton(screen, { label, box }, controls) {
   });
 }
 
+const thumb = (id, reason) => {
+  const screen = byId.get(id);
+  return el('button', { className: 'go thumb', title: `${screen.id} ${screen.name}`, onclick: () => openScreen(id) }, el('span', { className: 'pic' }, picture(screen, lookOf(screen), '')), reason || screen.name, reason ? el('small', {}, screen.name) : null, el('span', { className: 'sr' }, ` ${id}`));
+};
+
 function openScreen(id) {
   const screen = byId.get(id), main = byId.get(screen.base);
   current = id;
@@ -532,6 +704,9 @@ function openScreen(id) {
   const show = (look) => frame.replaceChildren(picture(screen, look, `${screen.id} ${screen.name}`), ...(look?.areas ?? []).map((area) => areaButton(screen, area, [...own, ...inherited])));
   show(lookOf(screen));
   frame.classList.toggle('quiet', quiet);
+  frame.style.animation = 'none';
+  void frame.offsetWidth;
+  frame.style.animation = '';
   const hasAreas = [screen.now, screen.plan].some((look) => look?.areas.length);
   const looks = screen.now && screen.plan ? [['plan', T.planLook], ['now', T.nowLook]].map(([kind, label]) => el('button', {
     'aria-pressed': String(kind === 'plan'),
@@ -545,10 +720,30 @@ function openScreen(id) {
     frame.classList.toggle('quiet', quiet);
     toggle.textContent = quiet ? T.show : T.hide;
   } }, quiet ? T.show : T.hide) : null;
+  $('.bar').replaceChildren(...[
+    el('button', { className: 'b primary', onclick: () => dialog.close() }, T.back), toggle,
+    hasAreas ? el('div', { className: 'legend' }, el('span', {}, el('i'), T.moves), el('span', {}, el('i', { className: 'api' }), T.traces)) : null,
+  ].filter(Boolean));
 
-  const family = screens.filter((item) => item.base === main.id);
-  const exits = screens.filter((item) => item.base !== main.id).flatMap((item) => item.entries.filter((entry) => entry.from === id).map((entry) => jump(item.id, entry.label)));
-  const entries = screen.entries.map((entry) => (entry.from ? jump(entry.from, entry.label) : el('p', {}, entry.label)));
+  const mark = (button, on) => {
+    if (on) button.setAttribute('aria-current', 'true');
+    return button;
+  };
+  const rail = $('nav'), scrolled = rail.scrollTop;
+  rail.replaceChildren(...mains.map((item) => mark(el('button', { onclick: () => openScreen(item.id) }, el('span', { className: 'pic' }, lookOf(item) ? picture(item, lookOf(item), '') : null), item.name), item === main)));
+  rail.scrollTop = scrolled;
+
+  const exits = screens.flatMap((item) => (item === screen || (isMain(screen) && item.base === id) ? [] : item.entries.filter((entry) => entry.from === id).map((entry) => thumb(item.id, entry.label))));
+  const entries = screen.entries.map((entry) => (entry.from ? thumb(entry.from, entry.label) : el('p', {}, entry.label)));
+  $('.sides.in').replaceChildren(el('h3', {}, T.entries), ...(entries.length ? entries : [el('p', {}, T.noWay)]));
+  $('.sides.out').replaceChildren(...(exits.length ? [el('h3', {}, T.exits), ...exits] : []));
+  const family = [main, ...statesOf(main)];
+  const strip = $('.strip');
+  $('.states').hidden = family.length < 2;
+  $('.states h3').textContent = T.states;
+  $('.name').textContent = screen.name;
+  strip.replaceChildren(...family.map((item) => mark(thumb(item.id), item === screen)));
+
   const note = el('textarea', { value: notes[id] ?? '', placeholder: T.hint, oninput: () => {
     if (note.value.trim()) notes[id] = note.value.trim();
     else delete notes[id];
@@ -557,27 +752,25 @@ function openScreen(id) {
   const title = el('h2', { tabIndex: -1 }, screen.name);
   const about = [id, isMain(screen) ? '' : main.name, bare(screen.route) ? '' : screen.route, bare(screen.source) ? '' : screen.source];
   side.replaceChildren(...[
-    el('div', { className: 'row' }, el('button', { className: 'b', onclick: () => dialog.close() }, T.back), toggle),
-    el('div', {}, title, el('p', {}, about.filter(Boolean).join(' · ')), el('div', { className: `st ${screen.status}` }, T[screen.status]), looks ? el('div', { className: 'switch' }, ...looks) : null),
-    hasAreas ? el('div', { className: 'legend' }, el('span', {}, el('i'), T.moves), el('span', {}, el('i', { className: 'api' }), T.traces)) : null,
+    el('div', { className: 'head' }, title, el('p', {}, about.filter(Boolean).join(' · ')), el('div', { className: `st ${screen.status}` }, T[screen.status]), looks ? el('div', { className: 'switch' }, ...looks) : null),
     ...findingsOf(id).map((finding) => el('div', { className: 'find' }, el('b', {}, `${finding.id}: ${finding.problem}`), bare(finding.proposal) ? null : el('p', {}, `${T.proposal}: ${finding.proposal}`))),
     block(T.behind, own.map(traceOf)),
-    block(T.inherited(main.id), inherited.map(traceOf)),
-    block(T.exits, exits),
-    family.length > 1 ? block(T.states, family.map((item) => {
-      const button = jump(item.id);
-      if (item === screen) button.setAttribute('aria-current', 'true');
-      return button;
-    })) : null,
-    block(T.entries, entries.length ? entries : [el('p', {}, T.noWay)]),
+    block(T.inherited(main.name), inherited.map(traceOf)),
     el('label', {}, `${T.noteFor} ${id}`, note),
   ].filter(Boolean));
   side.scrollTop = 0;
+  $('.v').scrollTop = 0;
   dialog.setAttribute('aria-label', `${id} ${screen.name}`);
   if (!dialog.open) dialog.showModal();
+  // Only the strip may move. scrollIntoView would also scroll the page on a phone.
+  const here = strip.querySelector('[aria-current]');
+  strip.scrollLeft = here.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + here.offsetWidth / 2;
+  rail.querySelector('[aria-current]').scrollIntoView({ block: 'nearest' });
   title.focus({ preventScroll: true });
 }
 dialog.addEventListener('close', () => {
+  // The screen may be a state in a closed deck.
+  if (!position.has(current)) toggleDeck(byId.get(current).base, true);
   const card = $(`[data-id="${current}"]`);
   card.focus({ preventScroll: true });
   const box = card.getBoundingClientRect(), area = stage.getBoundingClientRect();
@@ -606,7 +799,9 @@ function showNotes() {
   $('#copy').replaceChildren(verb, el('span', { className: 'long' }, ` ${rest.join(' ')}`), total);
   $('#copy').setAttribute('aria-label', `${T.copy}${total}`);
   document.querySelectorAll('.memo').forEach((memo) => memo.remove());
-  for (const id of ids) if (byId.has(id)) $(`[data-id="${id}"]`).append(el('span', { className: 'memo' }, T.note));
+  // A note on a state in a closed deck shows on its main screen.
+  const marked = new Set(ids.filter((id) => byId.has(id)).map((id) => (position.has(id) ? id : byId.get(id).base)));
+  for (const id of marked) $(`[data-id="${id}"]`).append(el('span', { className: 'memo' }, T.note));
 }
 $('#copy').onclick = () => {
   const lines = Object.keys(notes).sort().map((id) => {
@@ -682,7 +877,7 @@ for (const flow of flows) {
 }
 for (const finding of findings) $('#list').append(el('button', { onclick: () => openScreen(finding.screens[0]) }, el('b', {}, `${finding.id}: ${finding.problem}`), el('small', {}, finding.screens.join(', '))));
 loadImages().then(() => {
-  drawBoard();
+  startBoard();
   showNotes();
   goHome();
   let width = innerWidth;
