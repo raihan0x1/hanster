@@ -13,13 +13,13 @@ Requires **Node.js 20+** for lifecycle hooks and utility scripts.
 | **Antigravity** | `agy plugin install https://github.com/raihan0x1/hanster` | Native plugin bundling `skills/`, `rules/AGENTS.md`, and `hooks.json`. Re-run install to pull updates from GitHub. |
 | **OpenCode** | `npx skills add raihan0x1/hanster -g -a opencode --symlink -y` | Update with `npx skills update -g --source raihan0x1/hanster`. Installs skills only; for guard hooks on OpenCode, use `scripts/install.mjs --agents opencode --with-hooks` below. |
 
-> **Skills-only universal install:** `npx skills add raihan0x1/hanster -g -a antigravity claude-code codex opencode --symlink -y` installs all 14 skills without global rules or hooks.
+> **Skills-only universal install:** `npx skills add raihan0x1/hanster -g -a antigravity claude-code codex opencode --symlink -y` installs all 15 skills without global rules or hooks.
 
 ---
 
 ## 2. Set Up Any Repository (`/setup-hanster`)
 
-Installing the Suite on your machine makes all 14 skills available everywhere. Inside any code repository, run `/setup-hanster` (or `$setup-hanster` in Codex) when you want a tailored **Project Blueprint**:
+Installing the Suite on your machine makes all 15 skills available everywhere. Inside any code repository, run `/setup-hanster` (or `$setup-hanster` in Codex) when you want a tailored **Project Blueprint**:
 
 - Detects your stack, UI surface, and verified test/lint/build commands silently first.
 - Reviews existing agent files and **keeps them by default** — only proposes merging or deleting real duplicates, contradictions, or dead pointers (backing up approved removals outside the repo under `~/.hanster-backups/setup-hanster/`).
@@ -51,13 +51,13 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 
 ## 4. Local Development & Dogfooding (Contributors)
 
-When developing from a local clone of `raihan0x1/hanster`, `scripts/install.mjs` symlinks all 14 skills (and optionally `rules/AGENTS.md` and `hooks/`) across Claude Code, Codex, Antigravity, and OpenCode so local edits take effect immediately. On Windows 10/11 it uses NTFS directory junctions (no Administrator privilege required) with a safe copy fallback for single-file global rules.
+When developing from a local clone of `raihan0x1/hanster`, `scripts/install.mjs` symlinks all 15 skills (and optionally `rules/AGENTS.md` and `hooks/`) across Claude Code, Codex, Antigravity, and OpenCode so local edits take effect immediately. On Windows 10/11 it uses NTFS directory junctions (no Administrator privilege required) with a safe copy fallback for single-file global rules.
 
 ```bash
 # Preview changes first
 node scripts/install.mjs --dry-run
 
-# Link all 14 shipped skills across all 4 agents (leaves other skills untouched)
+# Link all 15 shipped skills across all 4 agents (leaves other skills untouched)
 node scripts/install.mjs
 
 # Also wire rules/AGENTS.md and safety hooks into all 4 agents

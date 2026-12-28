@@ -1,6 +1,6 @@
 # Self-contained engineering suite without third-party skill dependencies
 
-We build `raihan0x1/hanster` as a self-contained 14-skill **Suite** (13 new or upgraded engineering skills plus `recast`) with zero runtime dependency on external engineering skill packs (`pstack`, `mattpocock/skills`, `ponytail`, `super-board`, `addyosmani/agent-skills`, or vendor stack packs). Separate products and application-owned **Tool Skills** stay outside the **Suite**.
+We build `raihan0x1/hanster` as a self-contained 15-skill **Suite** (14 new or upgraded engineering skills plus `recast`) with zero runtime dependency on external engineering skill packs (`pstack`, `mattpocock/skills`, `ponytail`, `super-board`, `addyosmani/agent-skills`, or vendor stack packs). Separate products and application-owned **Tool Skills** stay outside the **Suite**.
 
 ## Considered Options
 

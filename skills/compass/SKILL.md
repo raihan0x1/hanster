@@ -28,29 +28,32 @@ Skip straight to Step 3 when the request is already concrete.
 Model all open choices as a **design tree** where settled decisions unlock downstream branches.
 
 1. Identify the **frontier**: every decision whose prerequisites are already settled (hold downstream questions for later rounds).
-2. Ask the entire frontier in one numbered round, wording each question so `"yes"` accepts your recommendation:
+2. **Drop questions with an obvious answer.** If the code, an earlier answer or common practice settles it and changing it later is cheap, write `Going with <choice>, because <reason>.` and move on. The user can still object.
+3. Ask the remaining frontier in one numbered round. Open each question with a **real event**: something that happens in the user's own project (a named screen, record or person's action), or an everyday example when there is no project yet. When more than one path is reasonable, list the paths as options and say what the user would see with each:
 
 ```text
-❓ **Q1** - **<short title>**: <plain question with concrete options/trade-offs>
+❓ **Q1** - **<short title>**: <the event, then the question in everyday words>
 
-➡️ <recommended answer and brief reason>
+- **A.** <option>: <what happens in that event>
+- **B.** <option>: <what happens in that event>
+- **C.** <only if it is a real third path>
 
----
-
-❓ **Q2** - **<short title>**: <plain question>
-
-➡️ <recommended answer>
+➡️ Recommendation: **A**, because <reason tied to the event>. <when B would be better>
 ```
 
-3. **Challenge actively as you go:**
+   For example, for an online shop: *"Someone fills their Cart, closes the browser and comes back tomorrow. Is the Cart still full? A. Yes, saved to their account: works on any phone, but they must sign in. B. Yes, saved in that browser only: no sign-in, but empty on another phone. Recommendation: B, because your shop has no accounts yet."*
+
+   `"yes"` accepts every recommendation, and `"1B, rest yes"` changes one. Use the client's multiple-choice tool when it has one. Explain where a number or name comes from the first time you use it: *"10 screens"* means nothing until the user knows which ten.
+4. **If the user is confused, rewrite the question.** Use a different, more ordinary example and fewer terms, and ask that one question alone. Never repeat the same wording, and never take confusion as a yes.
+5. **Challenge actively as you go:**
    - Offer only options you could genuinely recommend. If a weak option is worth mentioning, label it "not recommended" and say why. Never add one to fill a list.
    - Call out conflicting or overloaded terms (*"GLOSSARY.md defines X as A, but here it means B — which is right?"*).
    - Invent concrete edge-case scenarios that stress-test boundaries between concepts.
    - Surface contradictions between what the user assumes and what the existing code actually does.
-4. **Update domain docs inline (inside a code repository):**
+6. **Update domain docs inline (inside a code repository):**
    - The moment a project-specific term settles, add or update it in `GLOSSARY.md` (tight 1–2 sentence definition of what it IS, `_Avoid_:` synonyms, zero implementation specs).
    - Offer an ADR in `docs/adr/NNNN-slug.md` **only when all three gates hold**: (a) hard to reverse, (b) surprising without context, and (c) result of a real trade-off. If a new decision supersedes an old ADR, record the old option in the new ADR and delete the obsolete file.
-5. Repeat rounds until the **frontier is empty**.
+7. Repeat rounds until the **frontier is empty**.
 
 ## 4. Multi-session fog mode (huge or greenfield initiatives)
 

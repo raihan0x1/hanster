@@ -1,13 +1,13 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./banner-dark.webp">
-  <img alt="raihan0x1/hanster — 14 skill engineering untuk agen AI" src="./banner-light.webp">
+  <img alt="raihan0x1/hanster — 15 skill engineering untuk agen AI" src="./banner-light.webp">
 </picture>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/raihan0x1/hanster/ci.yml?branch=main&style=flat-square&label=CI&labelColor=121A2E)](https://github.com/raihan0x1/hanster/actions/workflows/ci.yml)
 
-**Hanster Suite** adalah kumpulan mandiri berisi 14 skill engineering untuk agen AI — dirancang untuk mengubah *vibe coding* menjadi praktik rekayasa perangkat lunak yang rapi dan terukur di 6 tahap kerja (`Plan → Design → Build → Test → Deploy → Maintain`), tanpa ketergantungan pada paket skill pihak ketiga.
+**Hanster Suite** adalah kumpulan mandiri berisi 15 skill engineering untuk agen AI — dirancang untuk mengubah *vibe coding* menjadi praktik rekayasa perangkat lunak yang rapi dan terukur di 6 tahap kerja (`Plan → Design → Build → Test → Deploy → Maintain`), tanpa ketergantungan pada paket skill pihak ketiga.
 
-[Install](#install) · [Mulai cepat](#mulai-cepat) · [Semua 14 skill](#semua-14-skill) · [Guardrails](#guardrails-bawaan) · [English README](../README.md)
+[Install](#install) · [Mulai cepat](#mulai-cepat) · [Semua 15 skill](#semua-15-skill) · [Guardrails](#guardrails-bawaan) · [English README](../README.md)
 
 ---
 
@@ -44,7 +44,7 @@ Lihat [Panduan Instalasi & Guard Hooks](./installation.md) untuk perintah update
 ## Mulai Cepat
 
 1. **Opsional, sekali per repo:** jalankan `/setup-hanster` di dalam proyek kode. Agen mendeteksi stack serta perintah cek yang tersedia, mempertahankan file agen milikmu secara default, lalu menanyakan secara eksplisit apakah **Project Blueprint** mau di-commit ke Git atau disimpan lokal saja lewat `.git/info/exclude`.
-2. **Kerja harian:** ketik `/ask-hanster <tugasmu>` saat bingung mulai dari mana atau punya beberapa permintaan sekaligus — atau langsung panggil salah satu dari 14 skill yang cocok.
+2. **Kerja harian:** ketik `/ask-hanster <tugasmu>` saat bingung mulai dari mana atau punya beberapa permintaan sekaligus — atau langsung panggil salah satu dari 15 skill yang cocok.
 
 | Agen | Cara memanggil skill |
 | --- | --- |
@@ -54,7 +54,7 @@ Lihat [Panduan Instalasi & Guard Hooks](./installation.md) untuk perintah update
 
 ---
 
-## Semua 14 Skill
+## Semua 15 Skill
 
 ```mermaid
 flowchart TB
@@ -71,6 +71,7 @@ flowchart TB
 
     subgraph S2["2. Design (Rancang)"]
         blueprint["blueprint<br/>bentuk kode & modul"]
+        canvas(["/canvas<br/>papan layar & alur"])
         recast["recast<br/>tampilan UI & mockup"]
     end
 
@@ -96,8 +97,8 @@ flowchart TB
     ask -. "arahkan tahap mana saja" .-> xray
     xray --> compass --> slice
     xray -. "bug atau lambat" .-> repro
-    slice --> blueprint & recast
-    blueprint & recast --> forge
+    slice --> blueprint & canvas & recast
+    blueprint & canvas & recast --> forge
     forge & repro --> prove & verdict
     prove & verdict --> launch
     launch --> checkup & evolve
@@ -107,12 +108,12 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,slice,launch,checkup,evolve userTyped
+    class ask,setup,compass,slice,canvas,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
 
-- **Kapsul biru dengan `/` (7 Orchestrator):** Kamu ketik sendiri supaya jalan; `disable-model-invocation: true` menjaga biaya konteks bawaan tetap **nol**.
+- **Kapsul biru dengan `/` (8 Orchestrator):** Kamu ketik sendiri supaya jalan; `disable-model-invocation: true` menjaga biaya konteks bawaan tetap **nol**.
 - **Kotak hijau toska tanpa `/` (7 Worker):** Skill pekerja satu-tugas yang bisa kamu panggil langsung atau dimuat agen saat cocok.
 
 | Tahap | Skill | Tier | Tugas utama |
@@ -123,6 +124,7 @@ flowchart TB
 | **1. Plan** | [`/compass`](../skills/compass/SKILL.md) | Orchestrator | Pertajam ide kabur, wawancara keputusan ronde demi ronde, rawat `GLOSSARY.md` & ADR |
 | **1. Plan** | [`/slice`](../skills/slice/SKILL.md) | Orchestrator | Susun spec berbasis test seam & potongan tugas vertikal lengkap dengan urutan `Blocked by:` |
 | **2. Design** | [`blueprint`](../skills/blueprint/SKILL.md) | Worker | Bentuk data dulu, antarmuka modul dalam, bandingkan 2–3 rancangan, prototipe logika buangan |
+| **2. Design** | [`/canvas`](../skills/canvas/SKILL.md) | Orchestrator | Petakan semua layar, keadaan & alur dari kode stack apa pun, buktikan tiap tombol dengan diklik, rancang alur baru di satu papan offline sebelum ngoding |
 | **2. Design** | [`recast`](../skills/recast/SKILL.md) | Worker | Audit & desain UI/UX lintas 4 permukaan (6 style landing page, app, docs, aset merek), prototipe HTML offline, QA browser |
 | **3. Build** | [`forge`](../skills/forge/SKILL.md) | Worker | Perubahan paling kecil yang tuntas, TDD red→green di seam, opsional worktree paralel |
 | **3. Build** | [`repro`](../skills/repro/SKILL.md) | Worker | Debug wajib reproduksi gagal dulu, uji ulang asumsi setelah 2 gagal, benchmark A/B terukur |
@@ -133,7 +135,7 @@ flowchart TB
 | **6. Maintain** | [`/evolve`](../skills/evolve/SKILL.md) | Orchestrator | Ubah kesalahan berulang jadi pagar struktural (tipe/lint/hook/tes) dan pangkas aturan basi |
 
 <details>
-<summary><strong>Contoh prompt &amp; tautan referensi lengkap semua 14 skill</strong></summary>
+<summary><strong>Contoh prompt &amp; tautan referensi lengkap semua 15 skill</strong></summary>
 
 #### Kapan Saja
 - **`/ask-hanster`** — *Dipakai saat* bingung mulai dari mana, punya tugas campur-campur, atau ingin menilai tautan skill dari GitHub luar.
@@ -157,6 +159,9 @@ flowchart TB
 - **`blueprint`** — *Dipakai saat* kode baru menyentuh banyak modul, berbagi state, atau mahal untuk dibongkar nanti.
   - **Contoh:** `Pakai blueprint untuk rancang modul antrean notifikasi yang mendukung email dan webhook.`
   - **Referensi:** [Pola Desain](../skills/blueprint/references/design-patterns.md)
+- **`/canvas`** — *Dipakai saat* mau melihat bagaimana layar aplikasi saling tersambung dan apa yang dikerjakan tiap tombol, atau menyepakati alur baru sebelum dikoding. Petanya di `docs/flow.md`; papannya tetap di laptopmu.
+  - **Contoh:** `/canvas Petakan alur checkout, lalu gambar apa yang terjadi kalau pembayaran gagal.`
+  - **Referensi:** [Peta alur](../skills/canvas/references/flow-map.md) · [Rancang alur](../skills/canvas/references/plan-flow.md) · [Bangun alur](../skills/canvas/references/build-flow.md)
 - **`recast`** — *Dipakai untuk* audit UI/UX, pilot redesain, landing page, prototipe HTML interaktif offline, dan QA di browser nyata.
   - **Contoh:** `Pakai recast untuk audit halaman Pesanan di mode gelap, tes tombol Escape/Enter pada menu jumlah baris, laporkan temuan saja.`
   - **Referensi:** [Audit & arah](../skills/recast/references/audit-and-direction.md) · [Sintesis kreatif](../skills/recast/references/creative-synthesis.md) · [Design First](../skills/recast/references/design-before-code.md) · [Resep craft](../skills/recast/references/senior-craft-recipes.md) · [Landing pages](../skills/recast/references/persuade-pages.md) · [Gerak & rasa](../skills/recast/references/motion-and-feel.md) · [Foto](../skills/recast/references/photos.md) · [Aset merek](../skills/recast/references/brand-assets.md) · [QA critic](../skills/recast/references/stateful-qa-critic.md)
@@ -211,7 +216,7 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 <summary><strong>Struktur folder, instalasi dev lokal, tes &amp; catatan arsitektur</strong></summary>
 
 ### Struktur repo
-- `skills/` — seluruh 14 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
+- `skills/` — seluruh 15 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
 - `rules/` — aturan global ringkas (`rules/AGENTS.md`).
 - `hooks/` — lifecycle hooks untuk 4 agen dan plugin guard OpenCode.
 - `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal dan `codebase-map.mjs` untuk runtime).

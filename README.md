@@ -1,13 +1,13 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/banner-dark.webp">
-  <img alt="raihan0x1/hanster — 14 engineering skills for coding agents" src="./docs/banner-light.webp">
+  <img alt="raihan0x1/hanster — 15 engineering skills for coding agents" src="./docs/banner-light.webp">
 </picture>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/raihan0x1/hanster/ci.yml?branch=main&style=flat-square&label=CI&labelColor=121A2E)](https://github.com/raihan0x1/hanster/actions/workflows/ci.yml)
 
-**Hanster Suite** is a self-contained set of 14 engineering skills for coding agents — built to turn vibe coding into disciplined software craft across the 6-stage lifecycle (`Plan → Design → Build → Test → Deploy → Maintain`) with zero dependency on third-party skill packs.
+**Hanster Suite** is a self-contained set of 15 engineering skills for coding agents — built to turn vibe coding into disciplined software craft across the 6-stage lifecycle (`Plan → Design → Build → Test → Deploy → Maintain`) with zero dependency on third-party skill packs.
 
-[Install](#install) · [Quick start](#quick-start) · [All 14 skills](#all-14-skills) · [Guardrails](#built-in-guardrails) · [Bahasa Indonesia](./docs/panduan.md)
+[Install](#install) · [Quick start](#quick-start) · [All 15 skills](#all-15-skills) · [Guardrails](#built-in-guardrails) · [Bahasa Indonesia](./docs/panduan.md)
 
 ---
 
@@ -44,7 +44,7 @@ See [Installation & Guard Hooks](./docs/installation.md) for update/uninstall co
 ## Quick Start
 
 1. **Optional, once per repository:** run `/setup-hanster` inside any project. It detects your stack and verified commands, keeps your existing agent files by default, and asks whether the **Project Blueprint** should be committed to Git or kept strictly local via `.git/info/exclude`.
-2. **Everyday work:** run `/ask-hanster <your task>` when unsure where to start or juggling a mixed request — or call any of the 14 skills directly.
+2. **Everyday work:** run `/ask-hanster <your task>` when unsure where to start or juggling a mixed request — or call any of the 15 skills directly.
 
 | Agent | How to invoke a skill |
 | --- | --- |
@@ -54,7 +54,7 @@ See [Installation & Guard Hooks](./docs/installation.md) for update/uninstall co
 
 ---
 
-## All 14 Skills
+## All 15 Skills
 
 ```mermaid
 flowchart TB
@@ -71,6 +71,7 @@ flowchart TB
 
     subgraph S2["2. Design"]
         blueprint["blueprint<br/>code shape"]
+        canvas(["/canvas<br/>screens & flow board"])
         recast["recast<br/>UI & mockups"]
     end
 
@@ -96,8 +97,8 @@ flowchart TB
     ask -. "guides any stage" .-> xray
     xray --> compass --> slice
     xray -. "bug or slowness" .-> repro
-    slice --> blueprint & recast
-    blueprint & recast --> forge
+    slice --> blueprint & canvas & recast
+    blueprint & canvas & recast --> forge
     forge & repro --> prove & verdict
     prove & verdict --> launch
     launch --> checkup & evolve
@@ -107,12 +108,12 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,slice,launch,checkup,evolve userTyped
+    class ask,setup,compass,slice,canvas,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
 
-- **Blue pill with `/` (7 Orchestrators):** You invoke them explicitly; `disable-model-invocation: true` keeps standing context cost at **zero**.
+- **Blue pill with `/` (8 Orchestrators):** You invoke them explicitly; `disable-model-invocation: true` keeps standing context cost at **zero**.
 - **Teal box without `/` (7 Workers):** Single-job craft skills you can invoke directly or let the agent load when needed.
 
 | Stage | Skill | Tier | Core job |
@@ -123,6 +124,7 @@ flowchart TB
 | **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Reframe fuzzy ideas, run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs |
 | **1. Plan** | [`/slice`](./skills/slice/SKILL.md) | Orchestrator | Seam-first specs and tracer-bullet vertical slices with explicit `Blocked by:` order |
 | **2. Design** | [`blueprint`](./skills/blueprint/SKILL.md) | Worker | Core data shapes first, deep module interfaces, competing sketches, throwaway logic prototypes |
+| **2. Design** | [`/canvas`](./skills/canvas/SKILL.md) | Orchestrator | Map every screen, state & flow from code in any stack, prove each button by clicking, plan new flows on one offline board before coding |
 | **2. Design** | [`recast`](./skills/recast/SKILL.md) | Worker | UI/UX audit & craft across 4 surfaces (6 landing styles, apps, docs, brand assets), offline HTML prototypes, browser QA |
 | **3. Build** | [`forge`](./skills/forge/SKILL.md) | Worker | Smallest-complete-change ladder, agreed-seam red→green TDD, optional parallel worktrees |
 | **3. Build** | [`repro`](./skills/repro/SKILL.md) | Worker | Red-loop-first debugging, attack-the-premise after 2 failed fixes, alternating A/B benchmarks |
@@ -133,7 +135,7 @@ flowchart TB
 | **6. Maintain** | [`/evolve`](./skills/evolve/SKILL.md) | Orchestrator | Convert recurring mistakes into structural gates (types/lint/hooks/tests) and prune dead prose |
 
 <details>
-<summary><strong>Examples &amp; reference links for all 14 skills</strong></summary>
+<summary><strong>Examples &amp; reference links for all 15 skills</strong></summary>
 
 #### Anytime
 - **`/ask-hanster`** — *Use when* unsure where to start, juggling mixed tasks, or vetting an external skill URL.
@@ -157,6 +159,9 @@ flowchart TB
 - **`blueprint`** — *Use when* new code crosses module boundaries, shares state, or is expensive to reverse.
   - **Example:** `Use blueprint to design a notification queue supporting both email and webhook senders.`
   - **References:** [Design patterns](./skills/blueprint/references/design-patterns.md)
+- **`/canvas`** — *Use when* you want to see how an app's screens connect and what each button does, or agree on a new flow before it is coded. The map stays in `docs/flow.md`; the board stays on your laptop.
+  - **Example:** `/canvas Map the checkout flow, then draw what happens when a payment fails.`
+  - **References:** [Flow map](./skills/canvas/references/flow-map.md) · [Plan a flow](./skills/canvas/references/plan-flow.md) · [Build a flow](./skills/canvas/references/build-flow.md)
 - **`recast`** — *Use for* UI/UX audits, redesign pilots, landing pages, interactive offline HTML mockups, and browser QA.
   - **Example:** `Use recast to audit the Orders page in dark mode, test Escape/Enter in the page-size menu, findings only.`
   - **References:** [Audit & direction](./skills/recast/references/audit-and-direction.md) · [Creative synthesis](./skills/recast/references/creative-synthesis.md) · [Design First](./skills/recast/references/design-before-code.md) · [Craft recipes](./skills/recast/references/senior-craft-recipes.md) · [Landing pages](./skills/recast/references/persuade-pages.md) · [Motion & feel](./skills/recast/references/motion-and-feel.md) · [Photos](./skills/recast/references/photos.md) · [Brand assets](./skills/recast/references/brand-assets.md) · [QA critic](./skills/recast/references/stateful-qa-critic.md)
@@ -211,7 +216,7 @@ Short standing principles and deterministic checks stay outside the skill menu:
 <summary><strong>Repository layout, local dev install, tests &amp; architecture notes</strong></summary>
 
 ### Layout
-- `skills/` — all 14 shipped skills (each with `SKILL.md`, `agents/openai.yaml`, and optional `references/` / `scripts/`).
+- `skills/` — all 15 shipped skills (each with `SKILL.md`, `agents/openai.yaml`, and optional `references/` / `scripts/`).
 - `rules/` — compact global standing rules (`rules/AGENTS.md`).
 - `hooks/` — 4-agent lifecycle hooks and OpenCode guard plugin.
 - `scripts/` — operational scripts only (`install.mjs` local symlink installer and `codebase-map.mjs` runtime generator).

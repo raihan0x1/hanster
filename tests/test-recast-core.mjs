@@ -76,7 +76,7 @@ export async function runRecastCoreTests() {
     assert.equal(existsSync(join(ROOT, removed)), false, `deprecated vault file should be removed: ${removed}`);
   }
 
-  // Unified root licensing & third-party notice checks (all 14 skills, including recast, share 1 LICENSE + 1 NOTICE.md)
+  // Unified root licensing & third-party notice checks (all 15 skills, including recast, share 1 LICENSE + 1 NOTICE.md)
   assert.equal(existsSync(join(ROOT, 'LICENSE')), true, 'repo root LICENSE (MIT) must exist');
   assert.equal(existsSync(join(ROOT, 'NOTICE.md')), true, 'repo root NOTICE.md must exist');
   for (const scattered of [
