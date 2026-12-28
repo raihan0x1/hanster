@@ -1,0 +1,5 @@
+interface:
+  display_name: "Canvas"
+  short_description: "Map an app's screens, states, and what every button calls, then prove it by clicking."
+policy:
+  allow_implicit_invocation: false
