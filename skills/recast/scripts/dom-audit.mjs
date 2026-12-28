@@ -129,11 +129,51 @@ export async function runDomAuditInBrowser() {
     return best;
   }
 
+  /** A fill painted by an element's own ::before/::after behind its words, as slanted or notched buttons do. */
+  function pseudoGround(el, host) {
+    if (!document.createRange) return null;
+    let context = host;
+    for (; context && context.nodeType === 1; context = context.parentElement) {
+      const cs = getComputedStyle(context);
+      if (cs.isolation === 'isolate' || (cs.transform && cs.transform !== 'none') || parseFloat(cs.opacity) < 1
+        || (cs.position !== 'static' && cs.zIndex !== 'auto') || /^(?:fixed|sticky)$/.test(cs.position)) break;
+      const own = parseRgba(cs.backgroundColor);
+      if ((own && own.a > 0) || (cs.backgroundImage && cs.backgroundImage !== 'none')) return null; // painted over the fill
+    }
+    let best = null;
+    for (const pseudo of ['::before', '::after']) {
+      const cs = getComputedStyle(host, pseudo);
+      if (!cs.content || cs.content === 'none' || cs.position !== 'absolute' || !(parseInt(cs.zIndex, 10) < 0)) continue;
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.99) continue;
+      const m = /^matrix\(([^)]+)\)$/.exec(cs.transform);
+      const [sx, ky, , sy, tx, ty] = m ? m[1].split(',').map(Number) : [1, 0, 0, 1, 0, 0];
+      if ((cs.transform !== 'none' && !m) || Math.abs(sx - 1) > 0.02 || Math.abs(sy - 1) > 0.02 || ky || tx || ty) continue; // only a skew keeps the box over the words
+      const image = cs.backgroundImage && cs.backgroundImage !== 'none';
+      const fill = parseRgba(cs.backgroundColor);
+      if (!image && !(fill && fill.a >= 0.99)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const words = range.getBoundingClientRect();
+      const box = host.getBoundingClientRect();
+      const left = box.left + host.clientLeft + parseFloat(cs.left);
+      const top = box.top + host.clientTop + parseFloat(cs.top);
+      if (!(left <= words.left + 2 && top <= words.top + 2 && left + parseFloat(cs.width) >= words.right - 2 && top + parseFloat(cs.height) >= words.bottom - 2)) continue;
+      const z = parseInt(cs.zIndex, 10);
+      if (!best || z >= best.z) best = { z, color: image ? null : fill, hasBgImage: Boolean(image) };
+    }
+    return best;
+  }
+
   function effectiveBgInfo(el, solidOnly = false, fallbackRoot = null) {
     const translucent = [];
     let cur = el;
     while (cur && cur.nodeType === 1) {
       const cs = getComputedStyle(cur);
+      const painted = solidOnly ? null : pseudoGround(el, cur);
+      if (painted) {
+        const color = painted.color && translucent.reduceRight((out, layer) => compositeOver(layer, out), painted.color);
+        return { color, hasBgImage: painted.hasBgImage };
+      }
       const parsed = parseRgba(cs.backgroundColor);
       const image = cs.backgroundImage && cs.backgroundImage !== 'none';
       if (parsed && parsed.a >= 0.99 && !(solidOnly && image)) {

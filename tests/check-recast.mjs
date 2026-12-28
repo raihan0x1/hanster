@@ -327,6 +327,19 @@ try {
     await page.setContent('<style>body { margin:0; background:#fffdf8 } canvas { position:fixed; inset:0; width:100vw; height:100vh; z-index:-1 } p { margin-top:2000px; color:#fffaf0 }</style><canvas></canvas><p>Cream words over a drawn sea</p>');
     assert.equal(await has('low-contrast-text'), false, 'words over a fixed scene judged by the page colour');
 
+    // Slanted buttons paint their colour on ::before: measure that fill, and still catch washed-out or misplaced ones
+    for (const [label, css, low] of [
+      ['white on a slanted red fill', 'isolation:isolate}.cut::before{background:#c81e1e;inset:0 6px;transform:skewX(-12deg)', false],
+      ['white on a slanted pale fill', 'isolation:isolate}.cut::before{background:#fde8e8;inset:0 6px;transform:skewX(-12deg)', true],
+      ['fill that misses the words', 'isolation:isolate}.cut::before{background:#c81e1e;inset:0 auto 0 0;width:8px', true],
+      ['fill hidden behind an opaque parent', '}.cut::before{background:#c81e1e;inset:0', true],
+      ['transparent fill', 'isolation:isolate}.cut::before{background:#c81e1e;inset:0;opacity:0', true],
+    ]) {
+      await page.setContent(`<!doctype html><html><head><style>body{margin:0;background:#fff;font:16px sans-serif}main{padding:24px;background:#fff}
+        .cut{position:relative;border:0;background:none;color:#fff;min-height:48px;padding:0 28px;${css};content:"";position:absolute;z-index:-1}</style></head><body><main><button class="cut">Daftar kunjungan</button></main></body></html>`);
+      assert.equal(await has('low-contrast-control'), low, `${label} judged wrongly`);
+    }
+
     // 3. Unloaded / broken @font-face webfont detection
     await page.setContent(`<style>
       @font-face { font-family: 'BrokenPreviewFont'; src: url('data:font/woff2;base64,invalid'); }
