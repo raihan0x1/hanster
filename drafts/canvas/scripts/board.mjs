@@ -9,16 +9,18 @@ const COLUMNS = {
   Screens: ['ID', 'Screen', 'Reached by', 'Route', 'Source', 'Status'],
   Actions: ['Screen', 'Control', 'Handler', 'Request', 'Backend', 'Data', 'After', 'Proof'],
   Findings: ['ID', 'Screens', 'Problem', 'Proposal'],
+  Flows: ['ID', 'Flow', 'Screens', 'Empty', 'Error', 'Approved'],
 };
 const STATUS = ['planned', 'ready', 'built'];
-const PROOF = ['clicked', 'read'];
+const PROOF = ['clicked', 'read', 'planned'];
+const GAPS = { in: 'has no way in', out: 'has no way out', empty: 'has no empty state', error: 'has no error state' };
 const IMAGES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 const ID = /^S\d{2,}(\.[a-z]{1,2})?$/;
 const idsIn = (text) => [...new Set(text.match(/\bS\d{2,}(?:\.[a-z]{1,2}\b)?/g) ?? [])];
 const cellsOf = (line) => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
 
 function readTables(text, fail) {
-  const rows = { Screens: [], Actions: [], Findings: [] };
+  const rows = { Screens: [], Actions: [], Findings: [], Flows: [] };
   const seen = new Set();
   let section = null;
   let tableRow = 0;
@@ -45,7 +47,7 @@ function readTables(text, fail) {
     }
     rows[section].push({ at, cells });
   });
-  for (const name of Object.keys(COLUMNS)) if (!seen.has(name)) fail(1, `the "## ${name}" section is missing`);
+  for (const name of Object.keys(COLUMNS)) if (!seen.has(name) && name !== 'Flows') fail(1, `the "## ${name}" section is missing`);
   return rows;
 }
 
@@ -83,7 +85,7 @@ function parseMap(text) {
 
   const actions = rows.Actions.map(({ at, cells: [screen, control, handler, request, backend, data, after, proof] }) => {
     if (!known.has(screen)) fail(at, `the control "${control}" is on "${screen}", which is not in the Screens table`);
-    if (!PROOF.includes(proof)) fail(at, `the control "${control}" has proof "${proof}". Use ${PROOF.join(' or ')}`);
+    if (!PROOF.includes(proof)) fail(at, `the control "${control}" has proof "${proof}". Use ${PROOF.join(', ')}`);
     // Free text can hold a product name such as "Galaxy S24", so an unknown ID only counts where a part starts with it.
     for (const part of after.split(/[,;]/)) {
       const [lead] = idsIn(part);
@@ -99,14 +101,73 @@ function parseMap(text) {
     if (!ids.length) fail(at, `${id} does not name a screen`);
     return { id, screens: ids, problem, proposal };
   });
+  const flows = rows.Flows.map((row) => readFlow(row, { screens, actions, unique, mustExist, fail }));
+  for (const { id, at, status } of screens) {
+    if (status !== 'ready') continue;
+    const around = flows.filter((flow) => flow.screens.includes(id));
+    const open = around.find((flow) => !flow.approved);
+    if (open) fail(at, `${id} is ready, but its flow ${open.id} is not approved by the user`);
+    else if (!around.length) fail(at, `${id} is ready, but no approved flow contains it`);
+  }
   const title = text.match(/^#\s+(?:Flow map:\s*)?(.+?)\s*$/m)?.[1] ?? 'App';
-  return { errors, title, screens: screens.map(({ at, ...screen }) => screen), actions, findings };
+  return { errors, title, screens: screens.map(({ at, ...screen }) => screen), actions, findings, flows };
+}
+
+// Empty and Error name a state (S01.a) or a reason (S02 not needed: ...) for every screen in the flow.
+function readFlow({ at, cells: [id, name, where, empty, error, approved] }, { screens, actions, unique, mustExist, fail }) {
+  unique(id, at);
+  const ids = idsIn(where);
+  for (const screen of ids) mustExist(at, id, screen);
+  const read = (cell) => {
+    const found = { states: [], covered: new Set() };
+    for (const part of cell.split(';').map((item) => item.trim()).filter((item) => item && item !== '-')) {
+      const state = ID.test(part) && part.includes('.') ? part : null;
+      const excused = part.match(/^(S\d{2,}) not needed:\s*\S/)?.[1];
+      if (!state && !excused) fail(at, `${id} says "${part}". Write a state such as S01.a, or "S01 not needed: reason"`);
+      if (state && !ids.includes(state)) fail(at, `${id} uses ${state}, which is missing from its Screens cell`);
+      if (state) found.states.push(state);
+      found.covered.add(state ? state.split('.')[0] : excused);
+    }
+    return found;
+  };
+  const states = { empty: read(empty), error: read(error) };
+  const said = !['', '-'].includes(approved);
+  if (said && !/^\d{4}-\d{2}-\d{2}\s+\S/.test(approved)) fail(at, `${id} has approval "${approved}". Write the date and the user's own words, or -`);
+  const gaps = gapsOf(ids, states, screens, actions);
+  if (said) for (const gap of gaps) fail(at, `${id} is approved, but ${gap.screen} ${GAPS[gap.kind]}`);
+  return { id, name, screens: ids, approved: said ? approved : null, gaps };
+}
+
+function gapsOf(ids, { empty, error }, screens, actions) {
+  const gaps = [];
+  const inside = screens.filter((screen) => ids.includes(screen.id));
+  const reached = new Set(inside.filter((screen) => screen.entries.some((entry) => !ids.includes(entry.from))).map((screen) => screen.id));
+  for (let before = -1; before !== reached.size;) {
+    before = reached.size;
+    for (const screen of inside) if (screen.entries.some((entry) => reached.has(entry.from))) reached.add(screen.id);
+  }
+  // Landing on an empty or error state is not a way out.
+  const counts = (id, target) => target !== id && !empty.states.includes(target) && !error.states.includes(target);
+  const leaves = (id) => screens.some((screen) => counts(id, screen.id) && screen.entries.some((entry) => entry.from === id))
+    || actions.some((action) => action.screen === id && action.to.some((target) => counts(id, target)));
+  const alone = new Set(inside.map((screen) => screen.base)).size === 1;
+  for (const { id, base } of inside) {
+    if (!reached.has(id)) gaps.push({ screen: id, kind: 'in' });
+    // A state normally keeps the buttons of its screen. An error state must offer its own way out.
+    // A flow of one screen has nowhere else to go.
+    if (!leaves(id) && (error.states.includes(id) || (!alone && !leaves(base)))) gaps.push({ screen: id, kind: 'out' });
+  }
+  for (const base of new Set(inside.map((screen) => screen.base))) {
+    if (!empty.covered.has(base)) gaps.push({ screen: base, kind: 'empty' });
+    if (!error.covered.has(base)) gaps.push({ screen: base, kind: 'error' });
+  }
+  return gaps;
 }
 
 // Images hold real app data, so .canvas must be out of Git before anything is written there.
 function keepOutOfGit(project) {
   const git = (...args) => spawnSync('git', args, { cwd: project, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
-  for (const name of ['.canvas', '.canvas/shots']) {
+  for (const name of ['.canvas', '.canvas/shots', '.canvas/plans']) {
     const folder = lstatSync(join(project, name), { throwIfNoEntry: false });
     if (folder && !folder.isDirectory()) throw new Error(`${name} must be a normal folder, not a link or a file`);
   }
@@ -128,16 +189,24 @@ function keepOutOfGit(project) {
   if (git('ls-files', '.canvas').stdout) throw new Error('Files in .canvas/ are already tracked by Git. Untrack them first: git rm -r --cached .canvas');
 }
 
+// shots/ holds what exists today, plans/ what is proposed. Finished screens show only what exists.
 function addImages(project, map, warn) {
-  const dir = join(project, '.canvas/shots');
-  const files = existsSync(dir) ? readdirSync(dir).filter((name) => !name.startsWith('.')) : [];
-  const known = new Set(map.screens.map((screen) => screen.id));
-  for (const name of files) if (!known.has(name.replace(/\.[^.]+$/, ''))) warn(`${name} does not belong to a screen in the map`);
-  for (const screen of map.screens) {
-    const type = Object.keys(IMAGES).find((ext) => files.includes(`${screen.id}.${ext}`));
-    const bytes = type && readFileSync(join(dir, `${screen.id}.${type}`));
-    screen.image = bytes?.length ? `data:${IMAGES[type]};base64,${bytes.toString('base64')}` : null;
-    screen.areas = files.includes(`${screen.id}.json`) ? readAreas(join(dir, `${screen.id}.json`), screen, map, warn) : [];
+  const known = new Map(map.screens.map((screen) => [screen.id, screen]));
+  for (const [folder, kind] of [['shots', 'now'], ['plans', 'plan']]) {
+    const dir = join(project, '.canvas', folder);
+    const files = existsSync(dir) ? readdirSync(dir).filter((name) => /\.(png|jpe?g|webp|json)$/.test(name)) : [];
+    for (const name of files) {
+      const screen = known.get(name.replace(/\.[^.]+$/, ''));
+      if (!screen) warn(`${folder}/${name} does not belong to a screen in the map`);
+      else if (kind === 'plan' && screen.status === 'built') warn(`${folder}/${name} is not shown, because ${screen.id} is already built`);
+    }
+    for (const screen of map.screens) {
+      const type = Object.keys(IMAGES).find((ext) => files.includes(`${screen.id}.${ext}`));
+      const bytes = type && !(kind === 'plan' && screen.status === 'built') && readFileSync(join(dir, `${screen.id}.${type}`));
+      screen[kind] = bytes?.length ? { src: `data:${IMAGES[type]};base64,${bytes.toString('base64')}` } : null;
+      const areas = files.includes(`${screen.id}.json`) ? readAreas(join(dir, `${screen.id}.json`), screen, map, warn) : [];
+      if (screen[kind]) screen[kind].areas = areas;
+    }
   }
 }
 
@@ -189,8 +258,8 @@ function main(args) {
   if (!existsSync(project)) throw new Error(`The folder ${project} does not exist`);
   if (picked.init) {
     keepOutOfGit(project);
-    mkdirSync(join(project, '.canvas/shots'), { recursive: true });
-    console.log('Ready: save images as .canvas/shots/<screen ID>.png');
+    for (const folder of ['shots', 'plans']) mkdirSync(join(project, '.canvas', folder), { recursive: true });
+    console.log('Ready: save images as .canvas/shots/<screen ID>.png, and drawings of planned screens in .canvas/plans/');
     return 0;
   }
   if (!existsSync(join(project, MAP))) throw new Error(`${MAP} was not found in ${project}`);
@@ -207,10 +276,14 @@ function main(args) {
   writeFileSync(draft, template.replace('/*DATA*/null', () => data), { flag: 'wx' });
   renameSync(draft, join(project, '.canvas/board.html'));
 
-  const bare = map.screens.filter((screen) => !screen.image).map((screen) => screen.id);
-  const unchecked = map.actions.filter((action) => action.proof !== 'clicked').length;
+  const bare = map.screens.filter((screen) => !screen.now && !screen.plan).map((screen) => screen.id);
+  const unchecked = map.actions.filter((action) => action.proof === 'read').length;
   console.log(`Board: ${join(project, '.canvas/board.html')}`);
   console.log(`${map.screens.length} screens, ${map.findings.length} findings, ${unchecked} of ${map.actions.length} controls not checked`);
+  for (const { id, name, approved, gaps } of map.flows) {
+    const state = gaps.length ? `not complete: ${gaps.map((gap) => `${gap.screen} ${GAPS[gap.kind]}`).join(', ')}` : approved ? `approved ${approved}` : 'complete, waiting for approval';
+    console.log(`Flow ${id} ${name}: ${state}`);
+  }
   if (bare.length) console.log(`${bare.length} without an image: ${bare.join(', ')}`);
   return 0;
 }

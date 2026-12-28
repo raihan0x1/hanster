@@ -21,7 +21,7 @@ const base = {
     '| S01.b | List failed to load | S01 > server error; S01.a > Refresh | /orders | orders.js:52 | built |',
     '| S02 | Order detail | S01 > Open | /orders/{id} | detail.html | built |',
     '| S03 | Refund | S02 > Refund | /refund | - | planned |',
-    '| S03.a | Nobody links here | unknown | /refund | - | ready |',
+    '| S03.a | Nobody links here | unknown | /refund | - | planned |',
   ],
   actions: [
     '| S01 | Open | openOrder (orders.js:12) | - | - | - | S02 | clicked |',
@@ -32,6 +32,29 @@ const base = {
   findings: ['| F1 | S01.b, S01 | A server error looks like an empty list | Show the error and a retry button |'],
 };
 const render = (m) => `# Flow map: ${m.title}\n\nStack: example.\n\n## Screens\n${screensHead}${m.screens.join('\n')}\n\n## Actions\n${actionsHead}${m.actions.join('\n')}\n\n## Findings\n${findingsHead}${m.findings.join('\n')}\n`;
+
+
+// A planned flow that is complete: every screen has a way in, a way out, and its empty and error states.
+const flowsHead = '| ID | Flow | Screens | Empty | Error | Approved |\n|---|---|---|---|---|---|\n';
+const plan = {
+  title: 'Refunds',
+  screens: [
+    '| S01 | Orders | open the app; S01.b > Retry; S02 > Send refund | / | orders.html | built |',
+    '| S01.a | No orders yet | S01 > no data | / | orders.js:40 | built |',
+    '| S01.b | List failed to load | S01 > server error | / | orders.js:52 | planned |',
+    '| S02 | Refund | S01 > Refund; S02.a > Try again | /refund | - | planned |',
+    '| S02.a | Refund failed | S02 > server error | /refund | - | planned |',
+  ],
+  actions: ['| S02 | Send refund | sendRefund | POST /refund | unknown | writes refunds | S01 | planned |'],
+  findings: ['| F1 | S01.b | An error looks like an empty list | Show the error and a retry button |'],
+};
+const flow = { id: 'A1', name: 'Refund an order', screens: 'S01, S01.a, S01.b, S02, S02.a', empty: 'S01.a; S02 not needed: always opened from an order', error: 'S01.b; S02.a', approved: '-' };
+const withFlow = (change = {}, map = plan) => {
+  const row = { ...flow, ...change };
+  return `${render(map)}\n## Flows\n${flowsHead}| ${row.id} | ${row.name} | ${row.screens} | ${row.empty} | ${row.error} | ${row.approved} |\n`;
+};
+const swap = (from, to) => ({ ...plan, screens: plan.screens.map((row) => row.replace(from, to)) });
+const agree = (map) => ({ ...map, screens: map.screens.map((row) => row.replace('| planned |', '| ready |')) });
 
 let count = 0;
 function project(change = {}, { repo = false } = {}) {
@@ -106,7 +129,7 @@ async function checkBoard(browser) {
     assert.match(await card(page, id).locator('.blank').innerText(), new RegExp(`${id}[^]*${name}`));
   }
   assert.match(await card(page, 'S03').innerText(), /Planned/);
-  assert.match(await card(page, 'S03.a').innerText(), /Ready to build/);
+  assert.match(await card(page, 'S03.a').innerText(), /Planned/);
   assert.match(await card(page, 'S01').innerText(), /Built/);
   assert.equal(await page.getByRole('button', { name: /^S01 Orders/ }).count(), 1, 'a card does not say its screen name');
   assert.match(await page.locator('.way.back').innerText(), /Retry/);
@@ -280,6 +303,75 @@ async function checkPhone(browser) {
   await page.context().close();
 }
 
+// A plan is shown as a picture next to what exists today, and approval is a sentence the user sends.
+async function checkPlans(browser) {
+  const dir = project(withFlow());
+  assert.equal(build(dir, '--init').status, 0);
+  const shoot = await browser.newPage({ viewport: { width: 640, height: 400 } });
+  for (const [path, color] of [['shots/S01.b', '#c00'], ['plans/S01.b', '#0a0'], ['plans/S02', '#00c'], ['plans/S01', '#ccc']]) {
+    await shoot.setContent(`<body style="background:${color}">`);
+    await shoot.screenshot({ path: join(dir, `.canvas/${path}.png`) });
+  }
+  await shoot.close();
+  writeFileSync(join(dir, '.canvas/plans/S01.b.html'), '<p>source of the drawing</p>');
+  writeFileSync(join(dir, '.canvas/plans/S02.json'), JSON.stringify({ 'Send refund': [10, 10, 30, 20] }));
+  const made = build(dir);
+  assert.equal(made.status, 0, made.stderr);
+  assert.match(made.stderr, /plans\/S01\.png.*built/, 'a plan for a finished screen goes unnoticed');
+  assert.doesNotMatch(made.stderr, /html/);
+  assert.match(made.stdout, /3 without an image: S01, S01\.a, S02\.a/);
+
+  const page = await openBoard(browser, dir);
+  const color = (where) => page.locator(where).evaluate((image) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).join();
+  });
+  assert.equal(await color('[data-id="S01.b"] img'), '0,170,0', 'the board shows the plan');
+  await card(page, 'S01.b').click();
+  assert.equal(await color('.frame img'), '0,170,0');
+  assert.match(await page.locator('dialog').innerText(), /Show the error and a retry button/);
+  await page.getByRole('button', { name: 'Now', exact: true }).click();
+  assert.equal(await color('.frame img'), '204,0,0', 'the current look is gone');
+  assert.equal(await page.getByRole('button', { name: 'Now', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  assert.equal(await color('.frame img'), '0,170,0');
+  await page.keyboard.press('Escape');
+  await card(page, 'S02').click();
+  assert.equal(await page.getByRole('button', { name: 'Now', exact: true }).count(), 0, 'a new screen has no current look');
+  await page.getByRole('button', { name: /^Send refund, show/ }).click();
+  assert.match(await page.locator('dialog details[open]').innerText(), /Planned/);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: /^Plans/ }).click();
+  assert.match(await page.locator('#plans').innerText(), /Refund an order[^]*waiting for your approval/i);
+  await page.getByRole('button', { name: 'Copy approval' }).click();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /approve.*A1.*Refund an order/i);
+  assert.deepEqual(page.problems, []);
+
+  writeFileSync(join(dir, 'docs/flow.md'), withFlow({ empty: 'S01.a' }));
+  assert.equal(build(dir, '--lang', 'id').status, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole('button', { name: /^Rencana/ }).click();
+  assert.match(await page.locator('#plans').innerText(), /S02[^\n]*keadaan kosong/);
+  assert.equal(await page.getByRole('button', { name: 'Salin persetujuan' }).count(), 0, 'an unfinished flow can be approved');
+  const cut = await page.locator('header button').evaluateAll((all) => all.filter((node) => node.checkVisibility() && node.getBoundingClientRect().right > innerWidth).length);
+  assert.equal(cut, 0);
+
+  writeFileSync(join(dir, 'docs/flow.md'), withFlow({ approved: '2026-12-28 "go ahead with A1"' }, agree(plan)));
+  assert.equal(build(dir).status, 0);
+  await page.reload();
+  assert.match(await card(page, 'S02').innerText(), /Ready to build/);
+  await page.getByRole('button', { name: /^Plans/ }).click();
+  assert.match(await page.locator('#plans').innerText(), /Approved[^]*go ahead with A1/);
+  assert.equal(await page.getByRole('button', { name: 'Copy approval' }).count(), 0);
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+}
+
 // A larger app: nothing overlaps, and every way in has an arrow or a label.
 async function checkLayout(browser) {
   const two = (n) => String(n).padStart(2, '0');
@@ -379,6 +471,47 @@ try {
   const empty = join(root, 'empty');
   mkdirSync(empty);
   assert.match(build(empty).stderr, /docs\/flow\.md/);
+  // Ready means one whole flow that the user approved in so many words. Anything less names what is missing.
+  const yes = '2026-12-28 "go ahead with A1"';
+  const waiting = build(project(withFlow()));
+  assert.equal(waiting.status, 0, waiting.stderr);
+  assert.match(waiting.stdout, /A1.*complete.*waiting for approval/);
+  assert.equal(build(project(withFlow({ approved: yes }, agree(plan)))).status, 0);
+  const gaps = [
+    ['no empty state', { empty: 'S01.a' }, plan, /A1.*S02.*empty state/],
+    ['no error state', { error: 'S02.a' }, plan, /A1.*S01.*error state/],
+    ['error is a dead end', {}, swap('; S01.b > Retry', ''), /A1.*S01\.b.*way out/],
+    ['no way in', {}, swap('S01 > Refund; S02.a > Try again', 'unknown'), /A1.*S02.*way in/],
+    ['only reachable from itself', {}, swap('S01 > Refund; S02.a > Try again', 'S02.a > Try again'), /A1.*S02.*way in/],
+    ['last screen is a dead end', {}, { ...swap('; S02 > Send refund', ''), actions: [] }, /A1.*S02 .*way out/],
+  ];
+  for (const [name, change, map, message] of gaps) {
+    const draft = build(project(withFlow(change, map)));
+    assert.equal(draft.status, 0, `${name}: a plan may be unfinished. ${draft.stderr}`);
+    assert.match(draft.stdout, message, name);
+    const forced = build(project(withFlow({ ...change, approved: yes }, agree(map))));
+    assert.equal(forced.status, 1, `${name}: became ready anyway`);
+    assert.match(forced.stderr, message, name);
+  }
+  const single = { ...plan, actions: [], screens: ['| S01 | Notes | open the app; S01.b > Retry | / | - | planned |', '| S01.a | No notes | S01 > no data | / | - | planned |', '| S01.b | Load failed | S01 > error | / | - | planned |'] };
+  assert.match(build(project(withFlow({ screens: 'S01, S01.a, S01.b', empty: 'S01.a', error: 'S01.b' }, single))).stdout, /A1.*waiting for approval/, 'an app with one screen can be complete');
+  const refusedReady = [
+    ['no approval', withFlow({}, agree(plan)), /S02 is ready.*A1.*not approved/],
+    ['no flow at all', render(agree(plan)), /S02 is ready.*no approved flow/],
+    ['approval without a date and words', withFlow({ approved: 'yes' }, agree(plan)), /A1.*"yes"/],
+    ['approval with only a date', withFlow({ approved: '2026-12-28' }, agree(plan)), /A1.*2026-12-28/],
+    ['old approval, new plan', `${withFlow({ approved: yes }, agree(plan))}| A2 | Second change | S02, S02.a, S01 | S02 not needed: x; S01 not needed: x | S02.a; S01 not needed: x | - |\n`, /S02 is ready.*A2.*not approved/],
+    ['missing screen', withFlow({ screens: 'S01, S88' }), /A1.*S88/],
+    ['state outside the flow', withFlow({ screens: 'S01, S01.a, S01.b, S02' }), /A1.*S02\.a.*Screens/],
+    ['unreadable state cell', withFlow({ empty: 'later' }), /A1.*later/],
+    ['reason left out', withFlow({ empty: 'S01.a; S02 not needed:' }), /A1.*S02 not needed:/],
+  ];
+  for (const [name, text, message] of refusedReady) {
+    const result = build(project(text));
+    assert.equal(result.status, 1, `${name} was accepted`);
+    assert.match(result.stderr, message, name);
+  }
+
   const typo = join(root, 'typo/shop');
   for (const args of [['--init'], []]) assert.equal(build(typo, ...args).status, 1);
   assert.ok(!existsSync(join(root, 'typo')), 'a mistyped folder is created');
@@ -447,7 +580,11 @@ try {
 
   const browser = await chromium.launch();
   try {
-    await Promise.all([checkBoard(browser), checkPhone(browser), checkLayout(browser)]);
+    // Pages share one clipboard, so the checks that copy run one after another.
+    const copying = async () => {
+      for (const check of [checkBoard, checkPhone, checkPlans]) await check(browser);
+    };
+    await Promise.all([copying(), checkLayout(browser)]);
   } finally {
     await browser.close();
   }

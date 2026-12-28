@@ -1,6 +1,6 @@
 ---
 name: canvas
-description: Map an app's screens, states, and flows from its code in any stack, trace what each button calls down to the data it touches, prove the trace by clicking the running app, and draw it all on one offline board.
+description: Map an app's screens, states, and flows from its code in any stack, trace what each button calls down to the data it touches, prove the trace by clicking the running app, and draw it all on one offline board. Turn notes and ideas into planned screens the user can approve before coding.
 disable-model-invocation: true
 ---
 
@@ -10,11 +10,14 @@ Answer in the user's language, in plain words. Show how the app moves from scree
 
 Write the result to `docs/flow.md` using [flow-map.md](./references/flow-map.md), then build the board from it. Leave application code untouched.
 
+When the user pastes board notes, wants a change or a new flow, or approves one, follow [plan-flow.md](./references/plan-flow.md).
+
 ## 1. Find the surface
 
 1. Read the project docs, start command, and entry points. Name the UI and backend stack from the files, not from the folder name.
-2. **No screens** (library, CLI, API only): say so, suggest `xray` for a code walkthrough, and stop without creating a map.
-3. **`docs/flow.md` exists:** keep every ID and finished row. Continue from the unfinished part.
+2. **No code yet:** when an idea is already agreed, plan it with [plan-flow.md](./references/plan-flow.md). When it is still vague, suggest `/compass` and stop.
+3. **No screens** (library, CLI, API only): say so, suggest `xray` for a code walkthrough, and stop without creating a map.
+4. **`docs/flow.md` exists:** keep every ID and finished row. Continue from the unfinished part.
 
 ## 2. List every screen, then pick one flow
 
@@ -74,8 +77,6 @@ node <skill-dir>/scripts/board.mjs <project> --lang <en|id>
 
 Use `id` for an Indonesian speaker, otherwise `en`. The script stops on a broken map and names each line: fix the map, not the script. Look at its notes too, since a skipped area means a label that does not match. Open `.canvas/board.html` in a browser and look at it before showing the user. It works without a server or internet, and it contains the images, so sharing the file shares them.
 
-When the user pastes notes copied from the board, each one starts with its screen ID.
-
 ## 6. Report
 
 Save `docs/flow.md` after each screen so an interruption loses little. Then tell the user:
@@ -85,6 +86,6 @@ Save `docs/flow.md` after each screen so an interruption loses little. Then tell
 - side effects and gaps worth fixing, each tied to a screen ID,
 - what was not covered.
 
-Stop there. Propose fixes, and wait for the user before changing the app.
+Offer to draw the fixes as planned screens. Stop there, and wait for the user before changing the app.
 
 End with `Next: recast` for a screen problem, `forge` for behavior, `/compass` when the flow itself is undecided, or `Next: Done`.

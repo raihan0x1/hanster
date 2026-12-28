@@ -27,10 +27,11 @@ One file per project: `docs/flow.md`. Keep the headings and column names in Engl
 
 - **ID:** `S` plus at least two digits for a screen, with a letter suffix for a state of that screen. Never reuse or renumber an ID.
 - **Reached by:** `<screen ID> > <what the user does or what happens>`. Use plain text for a way in from outside the app. Separate several ways in with `;`. Every ID named here must exist. Write `unknown` when nothing leads there, and the board marks it.
-- **Status:** `planned`, `ready`, or `built`. A screen that exists in code is `built`.
+- **Status:** `planned`, `ready`, or `built`. A screen that exists in code is `built`, until a change to it is planned.
 - **Control:** put polling in parentheses, such as `(every 3 seconds)`.
 - **After:** start with the screen ID where the user lands, so the board can take them there.
 - **Request:** use `-` when the control only changes the screen.
 - **Data:** start with `reads` or `writes`. Name the store the project uses.
-- **Proof:** `clicked` when the real request matched, otherwise `read`.
+- **Proof:** `clicked` when the real request matched, `planned` for a control that does not exist yet, otherwise `read`.
+- **Flows:** an optional table for planned work. See [plan-flow.md](./plan-flow.md).
 - Write `unknown` instead of a guess. Escape `|` inside a cell as `\|`.
