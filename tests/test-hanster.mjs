@@ -1060,6 +1060,11 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.doesNotMatch(globalRule, /^---\r?\n/, 'rules/AGENTS.md must stay free of client-specific YAML frontmatter');
   assert.match(globalRule, /failed fixes or flat iterations sharing one assumption or inherited constraint/i);
   assert.match(globalRule, /parallel headless agent CLI/i);
+  const decisionNotesLine = globalRule.split(/\r?\n/).find((line) => line.includes('Decision notes on long work:'));
+  assert.ok(decisionNotesLine, 'rules/AGENTS.md must define the Decision notes on long work guardrail');
+  assert.ok(decisionNotesLine.includes('.scratch/<task>/decisions.md'), 'Decision notes must name .scratch/<task>/decisions.md');
+  assert.match(decisionNotesLine, /separate from the issue tracker/i, 'Decision notes must stay separate from the issue tracker');
+  assert.doesNotMatch(decisionNotesLine, /existing tracker/i, 'Decision notes must not be placed in the issue tracker');
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);
