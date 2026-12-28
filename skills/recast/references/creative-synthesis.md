@@ -71,12 +71,27 @@ Derive color systems from the physical world of the product rather than default 
 
 | Domain Character | Material Metaphor | Ground & Surface | Inverted Chapter (`--panel`) | Accent Discipline |
 |---|---|---|---|---|
-| Hospitality, culture, editorial, portfolio | Warm rag paper & botanical ink | Soft warm paper (`L 94-97%`, warm hue) + cream raised cards | Deep forest or midnight indigo (`L 14-22%`) with warm off-white `--on-panel` | 1 warm signature accent (ochre, vermilion, amber) + optional muted tint |
+| Hospitality, culture, schools, editorial, portfolio | Something you can photograph there: a floor tile, uniform, sign, package, ingredient or tool | A flat color sampled from it, or clean white with that color used in large blocks | A second color from the same object, not a darkened copy of the first | The color that object already uses to get attention |
 | Developer tools, infra, knowledge engines | Mineral steel or architectural hairline | Crisp light stone or slate-steel ground with 1px structural hairlines | Deep graphite/obsidian rim (`L 12-16%`) with crisp light ink | 1 surgical instrument hue (emerald, cobalt, lime) for active state & focal signals |
 | Real-time ops in dark rooms (`telemetry`) | The instrument the operator actually reads | Dark ground tinted by that instrument (`L 12-20%`) with +3-4% L surface ladder (no dark drop shadows) | The working surface itself carries the strongest contrast | 1 accent for the live or selected item + semantic gain/loss colors. Near-black with one neon card is the default everyone ships, so avoid it |
 | Consumer SaaS, commerce, studio (`daylight-cards`) | Daylight editorial canvas | Soft off-white canvas + pure white framed elevation cards | Deep ink band (`L 14-18%`) for proof/footer anchor | 1 brand hue on primary action & active markers |
 
 *(Operate style presets: `daylight-cards` = Daylight editorial canvas + calm framed cards/focal split; `workbench` = Mineral steel/hairline + Master-Detail Split Workbench; `telemetry` = Tinted dark ground + one full-width live surface.)*
+
+**The default editorial look.** Cream paper, a high-contrast serif, one italic word in the headline and a rust or forest accent turns up on any subject, so it says nothing about this one. Use it only when the user or an existing brand asks. `slop-scan.mjs` reports it as `default-editorial-look`.
+
+### Signature shape
+
+Pages people remember repeat one shape taken from their subject. A camera page slices every button, photo, meter and section edge at the angle of its logo. A designer's portfolio wraps its buttons and words in selection handles. A phone named after a chilli builds its light, charts and backgrounds from the same dots.
+
+1. **Take it from the subject.** List five shapes the trade already owns, such as a cut, notch, stitch, fold, tab, grid, tread or hinge. Pick one that still reads at 24px and at full width. Rounded cards, arches and blobs fit any product, so they don't count.
+2. **Define it once.** Put the angle, notch or radius in one token and build every use from it. Slanted edges stay parallel only when the horizontal offset grows with height. For controls and meters, skew a background pseudo-element with one shared `skewX(var(--angle))`. For photos, use `clip-path` with an offset of the known height times `tan()` of that angle. Never pick a new offset per element.
+3. **Use it for at least five jobs** across controls, image frames, data marks (meter, progress, chart bar), section edges, the active navigation state and the closing screen. Let it carry information in at least one of them.
+4. **Vary the size, keep the shape.** Go from a 6px meter tick to a full-width section edge. Leave reading text and form fields plain so the shape keeps its force.
+5. **Protect use.** `clip-path` also cuts focus rings, shadows and hit areas. Put the ring on an unclipped wrapper or draw it inside, and keep targets at least 44px on touch.
+6. **Test it.** Crop one button, one image and one data mark, and remove the logo and words. If they could belong to another product, sharpen the shape or choose another.
+
+On `Operate` screens use the same idea quietly: the active marker, status mark and chart shape share one form, and tables and fields stay plain.
 
 **Mathematical Token Harmony (`color-mix`):**
 Derive muted inks, hairlines, and soft wells directly from `--ink` and `--bg` (and `--on-panel` / `--panel` inside inverted chapters) so every neutral shares the canvas temperature:
@@ -138,7 +153,7 @@ Apply **only** when the product owns live datasets, real state, or interactive w
 - **Mandatory Render -> Vision Self-Critique Gate (ALL Visual Outputs):** Never present an HTML preview, inline visual, static banner, or `r01` mockup based on source code or file size alone. Always:
   1. Render it in a real browser/Chromium across target themes (Light & Dark) and viewports.
   2. Run `slop-scan.mjs` and `dom-audit.mjs` against the rendered preview to verify `0` Wave-2 pile-ups, `0` `svg-system-font-hero`, `0` `unloaded-webfonts`, `0` `low-contrast-text`, `0` `unloaded-css-image`, and `0` `stuck-hidden-reveal`.
-  3. **Open the rendered PNG/WebP screenshot** and check Section 0. In five seconds, identify the primary task, the strongest visual element and the detail specific to this product. Compare with the last liked render. If the result feels bare or interchangeable, strengthen what carries meaning. If it feels crowded, simplify competing elements. Re-render and check again.
+  3. **Open the rendered PNG/WebP screenshot** and check Section 0. In five seconds, identify the primary task, the strongest visual element and the detail specific to this product. Compare with the last liked render. On a first run without one, check that the main surface comes from this product's work, that one shape or mark repeats with a job, and that no other product could use the screen by swapping the words. If the result feels bare or interchangeable, strengthen what carries meaning. If it feels crowded, simplify competing elements. Re-render and check again.
 
 ---
 
