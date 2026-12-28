@@ -182,6 +182,64 @@ function dropExcludeFlags(command) {
     .join('\n');
 }
 
+// The first plain word of a grep is text to look for, not a file: `grep '\.pem' docs/` opens no certificate.
+// It is dropped only when nothing could turn it into a file: known options, no expansion that could add an option,
+// and only neighbours that cannot open or run the text grep prints. Everything else in the command is still checked.
+// In `rg -r X` the dropped word is a replacement text, which names no file either.
+const GREP_COMMANDS = new Set(['grep', 'egrep', 'fgrep', 'rg']);
+const GREP_SWITCH_RE = /^(?:-[nilcvwoqshHFPaxIrRE]+|-[nihow]*[ABC]\d+|--(?:color|colour)(?:=\w+)?|--(?:include|exclude|exclude-dir)=.+|--(?:line-number|ignore-case|count|recursive|fixed-strings|extended-regexp|files-with-matches|only-matching|word-regexp|no-heading|no-filename|hidden))$/;
+const GREP_UNSAFE_COMMAND_RE = /[\x60]|[$=<>]\(|<<|\\\n|(?:^|\s)#.*['"]/m;
+const GREP_SAFE_NEIGHBOURS = new Set([...GREP_COMMANDS, 'cd', 'pwd', 'ls', 'echo', 'cat', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'git']);
+
+function grepCommandIndex(words) {
+  if (words[0] !== 'rtk') return 0;
+  return words[1] === 'bypass' || words[1] === 'proxy' ? 2 : 1;
+}
+
+function grepPatternIndex(words) {
+  let i = grepCommandIndex(words);
+  if (!GREP_COMMANDS.has(words[i]) || words.some(hasShellExpansion)) return -1;
+  let pattern = -1;
+  for (i++; i < words.length; i++) {
+    if (isRedirectToken(words[i])) {
+      if (pattern < 0) return -1;
+      if (isStandaloneRedirect(words[i])) i++;
+      continue;
+    }
+    const bare = words[i].replace(/\\[\s\S]|'[^']*'|"(?:\\.|[^"\\])*"/g, 'q');
+    if (/[{<>]|^[*?[~]/.test(bare)) return -1;
+    const word = unquoteShellWord(words[i]);
+    if (word === '--') return pattern >= 0 ? pattern : isPlainWord(words[i + 1]) ? i + 1 : -1;
+    if (word.startsWith('-')) {
+      if (/^-[AB]$/.test(word) && /^\d+$/.test(words[i + 1] || '')) i++;
+      else if (!GREP_SWITCH_RE.test(word)) return -1;
+      continue;
+    }
+    if (pattern < 0) {
+      if (!isPlainWord(words[i])) return -1;
+      pattern = i;
+    }
+  }
+  return pattern;
+}
+
+function isPlainWord(word) {
+  return Boolean(word) && /^(?:'[^']*'|"(?:\\.|[^"\\])*"|[\w./:@%+,-]+)$/.test(word);
+}
+
+function dropGrepPatterns(prepared, original) {
+  if (GREP_UNSAFE_COMMAND_RE.test(original)) return prepared;
+  const segments = splitShellSegments(prepared);
+  const parsed = segments.map((segment) => segment.match(SHELL_WORD_RE) || []);
+  if (!parsed.every((words) => GREP_SAFE_NEIGHBOURS.has(words[grepCommandIndex(words)]))) return prepared;
+  return parsed
+    .map((words, idx) => {
+      const pattern = grepPatternIndex(words);
+      return pattern < 0 ? segments[idx] : words.filter((_, i) => i !== pattern).join(' ');
+    })
+    .join('\n');
+}
+
 // `cat > note.md <<'EOF'` writes text and reads nothing: the quoted delimiter stops the shell from expanding the
 // body. Anything less exact, or a later command that could run the file, keeps the body checked.
 const WRITE_NOTE_RE = /^cat\s*>>?\s*(['"]?)[^\s'"|;&<>$`()#]+\.(?:md|markdown|txt|rst)\1$/i;
@@ -396,6 +454,19 @@ function stripJsKeyProps(code) {
   return out;
 }
 
+// A CSS class such as ".key{color:red}" inside a script heredoc is styling, not a file. The class name is skipped only
+// in front of a complete rule. An empty brace choice (".key{a:b,}") is excluded because a shell expands it to ".key",
+// and a string that is sliced or called right after the rule could still become the file name.
+const CSS_RULE = String.raw`\{\s*[a-z-]+\s*:(?:[^{}<>|&$\\\x60'",]|(?<!\(),(?!\s*[,)}]))*\}`;
+const CSS_KEY_CLASS_RE = new RegExp(
+  String.raw`(?<=^|[\s"'\x60,}>+~])\.key(?=${CSS_RULE}(?!["'\x60]+\s*[\[.]))|\.key(?<=${CSS_RULE}\.key)(?=(?:\s+[a-z][\w.-]*)+${CSS_RULE})`,
+  'g'
+);
+
+function stripScriptText(code, lang) {
+  return stripUnquotedKeyProps(code, lang).replace(CSS_KEY_CLASS_RE, '.__class__');
+}
+
 function stripUnquotedKeyProps(code, lang) {
   return lang === 'python' ? stripPythonKeyProps(code) : stripJsKeyProps(code);
 }
@@ -499,7 +570,7 @@ function sanitizeCodeHeredocs(command) {
       }
       out.push(line);
       const body = lines.slice(i + 1, end).join('\n');
-      out.push(hd.lang ? stripUnquotedKeyProps(body, hd.lang) : body);
+      out.push(hd.lang ? stripScriptText(body, hd.lang) : body);
       out.push(lines[end]);
       i = end;
       continue;
@@ -704,6 +775,7 @@ export function checkSecretsEvent(ev, depth = 0) {
       }
       prepared = remainingSegments.join('\n');
     }
+    if (depth === 0) prepared = dropGrepPatterns(prepared, cmd);
     const sanitized = sanitizeInlineCodeArgs(dropExcludeFlags(dropJqFilters(prepared)));
     const tokens = sanitized.match(TOKEN_RE) || [];
     for (const tok of tokens) {

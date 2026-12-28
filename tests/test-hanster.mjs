@@ -429,6 +429,60 @@ for (const o of items) map.set(o.Key, o.Size);
   }
 });
 
+await test('guard-secrets tells a grep search pattern and a CSS class from a key file, and still blocks every real read', () => {
+  const check = (command) => checkSecretsEvent({ toolName: 'Bash', command, workspacePaths: ['/work/repo'] });
+  const python = (body) => `python3 - <<'E'\n${body}\nE`;
+  const allowed = [
+    // The two real blocks from 2026-12-28.
+    `grep -nE "\\.pem|\\.key" hooks/guard-secrets.mjs`,
+    python(`css = ".key{color:red}"\nopen("a.css", "w").write(css)`),
+    `grep -nE "\\.key|\\\\.pem" hooks/*.mjs | cut -c1-220 | head`,
+    python(`t=t.replace('a','''.b{color:var(--mut);overflow-wrap:anywhere}.key{display:flex;gap:14px}.key i{width:11px;box-shadow:inset 0 0 0 1.5px #1f5fbf}.key i.g{color:red}''')`),
+    `grep -rn '\\.key' hooks/ | head -5`,
+    `grep -rn '\\.key' hooks/ 2>/dev/null`,
+    `grep -rn --include=*.mjs '.pem' hooks`,
+    `grep .env README.md`,
+    `grep -c -i -- .env README.md`,
+    `grep -A3 -B2 'id_rsa' docs/setup.md`,
+    `egrep -n '(server.key|credentials.json)' docs/setup.md`,
+    `rg -n -i '\\.p12' docs`,
+    `cd docs && grep -l 'server.key' setup.md; git status`,
+    python(`t = t.replace("a", ".card .key{padding:4px 8px;box-shadow:0 0 0 1px rgba(0,0,0,.2)}")`),
+    `node - <<'E'\nconst css = \`.key{color:red}\`;\nE`,
+  ];
+  for (const command of allowed) assert.equal(check(command), null, `Expected allow: ${command}`);
+
+  const blocked = [
+    // The pattern is ordinary, the file is not.
+    `grep -n TOKEN .env`, `grep -rn 'x' server.key`, `grep .env .env`, `rg password config/tls.pem`, `grep -A3 foo id_rsa`,
+    `cat a.txt | grep foo - .env`, `grep foo README.md .env`, `grep foo<.env`, `grep foo < .env`, `grep <.env foo`, `grep 2>/dev/null .env foo`,
+    // Here the first plain word is a file, because the pattern comes from an option.
+    `grep -e foo .env`, `grep .env -e foo`, `grep -ne foo .env`, `grep -nefoo .env`, `grep --regexp=foo .env`, `grep --regexp foo .env`, `grep --rege foo .env`,
+    `grep .env --regexp=foo`, `grep '-e' foo .env`, `grep -f words.txt .env`, `grep -f .env README.md`, `grep --file=.env README.md`, `grep .env --file=words.txt`,
+    // Options that take the next word as their value.
+    `grep --include .env -r TOKEN .`, `grep -r --include=.env TOKEN .`, `grep -A 3 foo .env`, `grep -m 1 foo server.key`,
+    `rg -r x foo .env`, `rg -g .env TOKEN`, `rg --glob .env TOKEN`, `rg --files .env`, `rg -t py foo .env`, `rg -f .env x`, `rg --pre .env foo`, `rg -e foo .env`,
+    // Words the shell fills in can turn into options.
+    `grep .env $ARGS`, `grep .env $(echo -e foo)`, 'grep "$(cat .env)" README.md', 'grep "`cat server.key`" README.md',
+    `echo '-e foo' | xargs grep .env`, `find . -name x -exec grep foo .env {} +`,
+    'grep .env \`echo -e foo\`', `grep .env {-e,foo}`, `grep .env{,x} foo`, `grep .env \\\n-e foo`, `grep -C 3 .env`, `rg -E utf8 .env`, `rg -nr x .env`,
+    // The text grep prints must not become the next command's file.
+    `grep -o .env README.md | xargs cat`, `grep -o .env a.md | tar -T - -cf x.tar`, `grep -o .env a.md | awk '{system("cat " $0)}'`, `grep -h 'cat .env' notes.md | sh`, `grep -o .env a.md | while read f; do cat "$f"; done`,
+    `sh -c 'grep -o .env a.md' | xargs cat`, `grep() { cat "$@"; }; grep .env`, `alias grep=cat; grep .env`,
+    // Wrapped, chained, or through RTK.
+    `bash -c "grep foo .env"`, `sh -c 'grep -e foo server.key'`, `rtk grep foo .env`, `rtk read .env`, `sudo grep foo .env`,
+    `grep .env README.md; cat .env`, `grep '.pem' README.md && cat tls.pem`, `grep .env README.md | cat - .env`,
+    // Scripts still cannot open the files.
+    python(`f = "server.key{color:red}"\nprint(open(f.split("{")[0]).read())`),
+    python(`print(open(".key").read())`), python(`print(open("server.key").read())`), python(`import os\nos.system("cat .key {a:b}")`),
+    python(`import os\nos.system("cat .key{a:b,}")`), python(`import os\nos.system("cat .key{,x}")`), python(`css = ".key{color:red}"\nprint(open(".env").read())`),
+    python(`css = ".key{color:red}" + open(".key").read()`), python(`print(open("server.key{color:red}"[:10]).read())`),
+    python(`print(open(".key{color:red}"[:4]).read())`), python(`import os\nos.system("cat .key i{color:red}")`), python(`import os\nos.system("cat {a,b}.key i{color:red}")`),
+    `cat .key`, `cat .key{,x}`, `cat .key{color:red}`, `sh <<'E'\ncat .key\nE`, `node -e 'require("fs").readFileSync("tls.pem")'`,
+  ];
+  for (const command of blocked) assert.ok(check(command), `Expected deny: ${command}`);
+});
+
 await test('guard-secrets allows exclude/ignore pattern flags referencing .env while strictly blocking direct reads and non-exclude operands', () => {
   const check = (command) => checkSecretsEvent({ toolName: 'Bash', command, filePath: '', cwd: '/work/repo' });
   for (const cmd of [
