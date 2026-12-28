@@ -241,6 +241,25 @@ function countClicheIcons(content) {
 const TILE_RE = /<(span|div)\b[^>]*?\bclass(?:Name)?\s*=\s*(?:\{\s*(?:cn|clsx)\(\s*)?["'`]([^"'`]*)["'`][^>]*>\s*<([A-Z][A-Za-z0-9]*)\b[^<>]*\/>\s*<\/\1>/g;
 const TINT_RE = /(?:^|\s)bg-(?:[a-z]+(?:-[a-z]+)*(?:-\d{2,3})?\/(?:5|8|10|12|15|20|25)|(?:indigo|purple|violet|blue|sky|cyan|teal|emerald|green|amber|orange|rose|zinc|slate|gray)-(?:50|100))(?=\s|$)/;
 
+const EDITORIAL_SERIF_RE = /\b(?:Fraunces|Playfair(?:\s+Display)?|Cormorant(?:\s+Garamond)?|DM\s+Serif\s+Display|Instrument\s+Serif|Newsreader|Lora|Libre\s+Caslon|Gloock|Young\s+Serif)\b/i;
+
+/** Cream ground + editorial serif + rust/ochre accent in one file: the look models reach for on any subject. */
+function isDefaultEditorialLook(content) {
+  if (!EDITORIAL_SERIF_RE.test(content)) return false;
+  let cream = false;
+  let rust = false;
+  for (const [, hex] of content.matchAll(/#([0-9a-f]{6})\b/gi)) {
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (max !== r || min !== b || max === min) continue; // both colours sit between red and yellow
+    const hue = (60 * (g - b)) / (max - min);
+    if (min >= 215 && max - min >= 6 && max - min <= 32 && hue >= 25 && hue <= 55) cream = true;
+    if (max >= 120 && max <= 215 && (max - min) / max >= 0.55 && hue >= 8 && hue <= 42) rust = true;
+  }
+  return cream && rust;
+}
+
 /** A tinted, rounded box whose only content is one icon. Class order and brand tokens do not matter. */
 function countIconTiles(content) {
   let count = 0;
@@ -288,6 +307,11 @@ function scanSource(content, rel) {
     if (dotCount >= 3) {
       hits['middle-dot-chain'] = dotCount;
       wave2Tells.add('middle-dot-chain');
+    }
+
+    if (isDefaultEditorialLook(content)) {
+      hits['default-editorial-look'] = 1;
+      wave2Tells.add('default-editorial-look');
     }
 
     const pulsingDots = detectPulsingDots(content);
@@ -890,6 +914,14 @@ function selfTest() {
   if (tiles('flex h-8 w-8 rounded-xl text-primary') || tiles('h-8 w-8 rounded-full bg-primary/10', '<UserAvatar />') || tiles('h-6 rounded-full bg-primary/10', '<Check /> Built')) {
     throw new Error('Self-test failed: false-positive icon-tile-box on a plain icon, avatar or labelled badge');
   }
+  // The three signals must appear together; any two are a legitimate choice
+  const look = (css) => scanSource(css, 'src/page.css').hits['default-editorial-look'] ?? 0;
+  if (look(":root{--bg:#F7F3EA;--accent:#9A4A24} h1{font-family:'Fraunces'}") !== 1) throw new Error('Self-test failed: missed default-editorial-look');
+  for (const css of [
+    ":root{--bg:#F7F3EA;--accent:#9A4A24} h1{font-family:'Archivo'}",
+    ":root{--bg:#FFFFFF;--accent:#9A4A24} h1{font-family:'Fraunces'}",
+    ":root{--bg:#F7F3EA;--accent:#1D4ED8} h1{font-family:'Fraunces'}",
+  ]) if (look(css)) throw new Error(`Self-test failed: false-positive default-editorial-look on ${css}`);
   // Regression test: domain word "Bot" & non-UI api/schema files must NOT trigger ai-cliche-icons
   const domainBot = scanSource('export function BotLabPage() { const bot = "Bot Detection"; return <h1>{bot}</h1>; }', 'src/pages/BotLabPage.tsx');
   if (domainBot.hits['ai-cliche-icons']) {

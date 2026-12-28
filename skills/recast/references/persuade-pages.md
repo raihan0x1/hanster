@@ -1,6 +1,6 @@
 # Landing Pages
 
-For landing pages, launches, and product stories. **This file is the whole brief. Start building from it.** Open another reference only where a line here points to it. Spend the effort on the experience and its motion, not on reading.
+For landing pages, launches, and product stories. **This file is the whole brief.** Open another reference only where a line here points to it.
 
 ## 1. Lock the style first
 
@@ -15,25 +15,26 @@ If the user named a style, gave a reference, or delegated ("you pick / just buil
 | **`utility`** | Real space, availability, or measurement is the hero on screen 1 — zero fluff | Lit rooms = free rooms, live slot/map scrub, tactile trade control (glass, tape, ruler) | Inspect real slots/specs and book immediately |
 | **`product`** | Precision 1px hairlines, light or obsidian ground, authentic software specimen on screen 1 | Live sandbox, terminal, or workflow animates with scroll and answers direct clicks | Try the real product flow on the page before signing up or installing |
 
-Check the user's supplied reference first, then any saved matching style under `.recast/references/` (project) or `~/.recast/references/` (global) if present. Open a matched reference in a browser, scroll and use it, and take the reasoning (never copy the look or unrelated branding). If no reference exists, originate cleanly from the trade and locked style. After the user approves a page they love, ask permission before saving it to `.recast/references/` or `~/.recast/references/` for future runs.
+Check the user's reference first, then `.recast/references/` (project) and `~/.recast/references/` (global), starting with `INDEX.md` when present. Open up to three matches in a browser, use them, and take the reasoning (never the look or branding). Without any, originate from the trade. Ask permission before saving approved pages.
 
-## 2. Five demands (adapted to the locked style)
+## 2. Six demands (adapted to the locked style)
 
 1. **One living object or focal subject from this trade** stays from the first screen to the last. For `object`, list five candidates and pick one whose parts *be* the information (Three.js, canvas, or detailed SVG; never a sliding cut-out photo). For the other styles, anchor on one unmistakable trade space, ritual, craft story, or live product specimen.
 2. **Scrolling works it.** Chapters advance the object, ritual, or scene forwards and backwards (scroll-scrubbed 3D/canvas, `clip-path` reveals, sticky decks, or GSAP trade verbs). Never fade every section in.
 3. **Hands can play with it.** Drag, press, scrub, filter, or toggle directly, and it answers with weight.
 4. **The main task happens on it.** Booking, choosing, ordering, or trying is woven into the focal subject, never a generic form dumped below a picture.
-5. **The choice changes it.** Colour, shape, label, price, and ground follow one shared state. At the end the page carries the visitor's choice or order.
+5. **The choice changes it.** Colour, shape, label, price, and ground follow one shared state, through to the end.
+6. **One shape runs through it.** Cut buttons, photos, meters, section edges and footer from one shape the trade owns. Follow [signature shape](./creative-synthesis.md#signature-shape). Avoid the default cream paper, serif and rust accent unless asked.
 
 State the locked style and one-sentence idea before building (e.g. "`object` — the comb is the diary" or "`poster` — rolling shutter opens, ticket prints and stamps"). If the sentence fits another trade, rethink it. Install missing tools, bundle locally, and keep words and controls in the DOM. When real photos fit, see [finding photos](./photos.md).
 
 ## 3. Watch it and raise it
 
-Record eight frames across the page at 1440 and 390 and put them on one sheet beside the reference's. Then:
+Record eight frames across the page at 1440 and 390 on one sheet, beside any reference's. Then:
 
 - Would someone name the trade and locked style with the words covered? If not, sharpen silhouette, framing, type scale, material, or light.
 - Does every frame differ from the last, with no frame half empty and no words under art?
-- Is it as rich and alive as the bar? Write down the three largest gaps, fix them, and record again. **Do at least two such rounds.** The first version is never the one to show.
+- Is it as rich and alive as the reference? **With none, count in your frames:** the shape in five jobs, an object or scene made for this subject, six different section compositions, a closing screen as strong as the first. Fix the three largest gaps and record again. **Do at least two such rounds.** The first version is never the one to show.
 
 ## 4. What visitors must be able to rely on
 
@@ -53,6 +54,6 @@ If the folder is empty, build `index.html` there, working from a double click. S
 node <skill-dir>/scripts/page-check.mjs index.html --landing
 ```
 
-Fix every failure. Reviews (`empty-area`, `one-ground`, `still-page`, `dead-press`) point where to look; never let them kill a scene that works. Then place, fail, retry, reload, and cancel an order yourself at both widths.
+Fix every failure. Reviews (`empty-area`, `one-ground`, `still-page`, `dead-press`) need a fix or a stated reason. Then place, fail, retry, reload, and cancel an order at both widths.
 
 *License: see [`LICENSE`](../../../LICENSE) and [`NOTICE.md`](../../../NOTICE.md).*
