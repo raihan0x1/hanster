@@ -26,7 +26,7 @@ One file per project: `docs/flow.md`. Keep the headings and column names in Engl
 ## Rules
 
 - **ID:** `S` plus at least two digits for a screen, with a letter suffix for a state of that screen. Never reuse or renumber an ID.
-- **Reached by:** `<screen ID> > <what the user does or what happens>`. Use plain text for a way in from outside the app. Separate several ways in with `;`. Every ID named here must exist. Write `unknown` when nothing leads there, and the board marks it.
+- **Reached by:** `<screen ID> > <what the user does or what happens>`. Use plain text for a way in from outside the app. Separate several ways in with `;`. Every ID named here must exist. Write `unknown` when nothing leads there, and the board marks it. For a menu that is on every screen, write `app menu > Orders` once as plain text instead of one arrow from each screen.
 - **Status:** `planned`, `ready`, or `built`. A screen that exists in code is `built`, until a change to it is planned.
 - **Control:** put polling in parentheses, such as `(every 3 seconds)`.
 - **After:** start with the screen ID where the user lands, so the board can take them there.

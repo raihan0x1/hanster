@@ -58,6 +58,7 @@ svg.w path.hot{stroke:var(--go);stroke-width:6}
 .pic img.tall{object-fit:cover}
 .card:hover .pic,.go:hover .pic{transform:translateY(-4px);box-shadow:0 0 0 3px var(--go),0 22px 40px -18px #14161f80}
 .card.planned .pic,.card.ready .pic{box-shadow:0 0 0 4px #fff,0 0 0 8px var(--go)}
+.part{position:absolute;left:0;margin:0;font-size:22px;line-height:28px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;transform:scale(var(--s));transform-origin:0 0}
 .ghost{position:absolute;border-radius:12px;background:#fff;box-shadow:0 0 0 2px var(--line);overflow:hidden}
 .ghost img{display:block;width:100%;height:100%;object-fit:cover;object-position:top;opacity:.75}
 .blank{display:grid;place-content:center;gap:4px;width:100%;height:100%;padding:12px;text-align:center;color:var(--mut);font-size:14px;overflow:hidden;overflow-wrap:anywhere;background:#fff}
@@ -315,12 +316,13 @@ for (const target of screens) {
   }
 }
 
-// Show one module, or everything. Arrows to other modules stay visible in the opened screen.
+// Show one module, or everything grouped by module. Arrows to other modules show in the opened screen.
+const partOf = (id) => modules.find((item) => item.screens.includes(id));
 function pickModule(next) {
   module = next;
   mains = module ? allMains.filter((main) => module.screens.includes(main.id)) : allMains;
   const inside = new Set(mains.map((main) => main.id));
-  links = allLinks.filter((link) => inside.has(link.a) && inside.has(link.b));
+  links = allLinks.filter((link) => inside.has(link.a) && inside.has(link.b) && partOf(link.a) === partOf(link.b));
   $('#modules').textContent = module ? module.name : T.all;
   $('#modules').setAttribute('aria-label', `${T.modules}: ${module ? module.name : T.all}`);
   for (const button of document.querySelectorAll('#parts button')) button.setAttribute('aria-pressed', String(button.dataset.module === (module?.id ?? '')));
@@ -338,7 +340,7 @@ function lanesInOrder() {
     group.set(main.id, main.id);
     for (const id of queue) for (const next of [...near.get(id), ...back.get(id)]) if (!group.has(next)) { group.set(next, main.id); queue.push(next); }
   }
-  return [...new Set(group.values())].map((key) => {
+  const lanes = [...new Set(group.values())].map((key) => {
     const members = mains.filter((main) => group.get(main.id) === key);
     const starts = members.filter((main) => main.entries.some((entry) => !entry.from) || !back.get(main.id).length);
     const order = [];
@@ -350,6 +352,8 @@ function lanesInOrder() {
     }
     return order;
   });
+  if (!modules.length || module) return lanes;
+  return [...modules, undefined].map((part) => lanes.filter(([id]) => partOf(id) === part).flat()).filter((lane) => lane.length);
 }
 
 // How many lines a text takes, so short names do not reserve empty space.
@@ -364,6 +368,10 @@ const linesOf = (text, font, width, limit) => {
     used += size % width;
   }
   return Math.min(lines, limit);
+};
+const statusOf = (screen) => {
+  const left = actions.filter((action) => byId.get(action.screen).base === screen.id && action.proof === 'read').length;
+  return left ? `${T[screen.status]} · ${T.unchecked(left)}` : T[screen.status];
 };
 const causeOf = (screen) => screen.entries.map((entry) => (entry.from && entry.from !== screen.base ? `${byId.get(entry.from).name}: ${entry.label}` : entry.label)).filter(Boolean).join('; ');
 
@@ -384,15 +392,21 @@ function arrange(lanes, columns, across, s) {
   // An arrow may come down next to the name.
   const nearName = (id) => far.some((link) => link.a === id || link.b === id);
   const names = (ids) => Math.max(...ids.map((id) => {
-    const lines = linesOf(byId.get(id).name, '600 17px', (nearName(id) ? big.w * 0.68 : big.w + 40) / s, 2);
-    return lines * NAME + 20 + (byId.get(id).entries.length ? 0 : NAME);
+    const screen = byId.get(id), room = (nearName(id) ? big.w * 0.68 : big.w + 40) / s;
+    const tag = screen.fresh ? 70 : 0;
+    return linesOf(screen.name, '600 17px', room, 2) * NAME + linesOf(statusOf(screen), '600 13px', room - 16 - tag, 3) * 18 + (screen.entries.length ? 0 : NAME);
   })) * s + 16;
   const label = (id) => {
     const lines = Math.max(...statesOf(byId.get(id)).map((state) => linesOf(state.name, '600 13px', (step - 14) / s, 3) + (causeOf(state) ? linesOf(causeOf(state), '13px', (step - 14) / s, 2) : 1) + (state.status === 'built' && !state.fresh ? 0 : 1) + exitsOf(state).length));
     return lines * LINE * s + 34;
   };
+  const titled = modules.length && !module;
   let y = 0;
   for (const row of rows) {
+    if (titled && row.first) {
+      row.part = { y, name: partOf(row.ids[0])?.name };
+      y += 40 * s;
+    }
     const into = far.filter((link) => row.ids.includes(link.b));
     row.lanes = into;
     row.track = track;
@@ -481,15 +495,14 @@ function drawBoard(fresh = null) {
       }
     });
   }
+  for (const { part } of plan.rows) if (part?.name) world.append(el('h2', { className: 'part', style: `top:${part.y}px` }, part.name));
   drawLinks(svg);
 }
 
 function drawCard(screen, box, small, fresh = false) {
   position.set(screen.id, box);
   const found = findingsOf(screen.id);
-  const status = el('span', { className: small && screen.status === 'built' ? 'sr' : `st ${screen.status}` }, T[screen.status]);
-  const left = small ? 0 : actions.filter((action) => byId.get(action.screen).base === screen.id && action.proof === 'read').length;
-  if (left) status.append(` · ${T.unchecked(left)}`);
+  const status = el('span', { className: small && screen.status === 'built' ? 'sr' : `st ${screen.status}` }, small ? T[screen.status] : statusOf(screen));
   const differs = screen.fresh ? el('span', { className: 'differs' }, T.differs) : null;
   if (differs && !small) status.append(differs);
   const missing = screen.entries.length ? null : el('span', { className: 'miss' }, T.noWay);

@@ -513,6 +513,11 @@ async function checkModules(browser) {
   const page = await openBoard(browser, dir, { width: 390, height: 844 });
   const cards = () => page.locator('.card').evaluateAll((all) => all.map((node) => node.dataset.id).sort());
   assert.equal((await cards()).length, 6);
+  const parts = await page.locator('.part').evaluateAll((all) => all.map((node) => [node.textContent, Math.round(node.getBoundingClientRect().top)]));
+  assert.deepEqual(parts.map(([name]) => name), ['Shop', 'Money']);
+  const top = async (id) => Math.round((await page.locator(`[data-id="${id}"] .title`).boundingBox()).y);
+  assert.ok(parts[0][1] < await top('S01') && await top('S02') < parts[1][1] && parts[1][1] < await top('S03'), 'screens stand under the wrong module');
+  assert.deepEqual(await page.locator('path[data-a]').evaluateAll((all) => all.map((path) => path.dataset.to)), ['S02'], 'arrows run between modules');
   await page.getByRole('button', { name: 'Modules: All screens' }).click();
   await page.locator('#parts button', { hasText: 'Shop' }).click();
   assert.equal(await page.locator('#parts').isVisible(), false);
