@@ -205,7 +205,7 @@ Short standing principles and deterministic checks stay outside the skill menu:
 
 - **[`rules/AGENTS.md`](./rules/AGENTS.md)** — compact global guardrails: smallest-complete-change ladder, `shortcut:` debt convention, evidence-first debugging, Stop Points, and Unattended / AFK rules.
 - **[`scripts/codebase-map.mjs`](./scripts/codebase-map.mjs)** — zero-dependency `<2KB` export map injected on `SessionStart` so agents reuse existing helpers before writing new code.
-- **[`hooks/`](./hooks/)** — fail-open deterministic guards across all 4 agents: hard `deny` on secrets/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for outside-workspace deletes (`guard-delete-outside.mjs`), main/force pushes (`guard-protected-push.mjs`), and headless agent CLI runs (`guard-headless-agents.mjs`).
+- **[`hooks/`](./hooks/)** — deterministic guards across all 4 agents: fail-open hard `deny` on secrets/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for outside-workspace deletes (`guard-delete-outside.mjs`), main/force pushes (`guard-protected-push.mjs`), and headless agent CLI runs (`guard-headless-agents.mjs`, which fails closed on malformed input and unreadable scripts).
 - **[Stack Guides](./skills/ask-hanster/references/stack-guides/)** — on-demand references (`typescript-react`, `python`, `postgres-supabase`, `rust`) loaded only when touching that stack, adding zero entries to the global skill menu.
 
 ---

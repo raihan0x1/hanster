@@ -6,12 +6,13 @@ import { accessSync, constants, mkdirSync, readFileSync, realpathSync, statSync,
 import { delimiter, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
-const USAGE = `Usage: node scripts/headless-batch.mjs <plan|run> --batch <file.json> --max-sessions <n> --max-cost-usd <usd> --timeout-min <minutes>
+const USAGE = `Usage: node scripts/headless-batch.mjs <plan|run> --batch <file.json> --max-sessions <n> --max-cost-usd <usd> --timeout-min <minutes> [--approved]
 
   plan   Check the batch and print sessions, estimated cost and hard caps. Starts nothing.
-  run    Same check, then start the sessions one by one. Needs approval.
+  run    Same check, then start the sessions one by one. Requires interactive "yes" on a TTY,
+         or --approved for non-TTY runs (after explicit user confirmation via the guard hook).
 
-All four options are required. --timeout-min applies to each session.
+All four cap/batch options are required. --timeout-min applies to each session.
 Batch file: { "sessions": [{ "prompt": "...", "estimateUsd": 0.5, "budgetUsd": 1,
   "name"?, "model"?, "cwd"?, "allowedTools"?: ["Read"], "permissionMode"?: "acceptEdits|plan|dontAsk" }] }
 "agent" may only be "claude": Codex and Antigravity report no dollar cost, so no cost cap could be enforced.
@@ -74,8 +75,14 @@ function parseSession(raw, i) {
 // Throws on anything missing or invalid, so neither the hook nor the runner can go on with a partial limit.
 export function planBatch(args, cwd = process.cwd()) {
   const raw = {};
+  let approved = false;
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
+    if (token === '--approved') {
+      if (approved) throw new Error('--approved was given twice.');
+      approved = true;
+      continue;
+    }
     const eq = token.indexOf('=');
     const flag = eq > 0 ? token.slice(0, eq) : token;
     const key = OPTIONS[flag];
@@ -113,7 +120,7 @@ export function planBatch(args, cwd = process.cwd()) {
   const sum = (key) => Math.round(sessions.reduce((n, s) => n + s[key], 0) * 1e6) / 1e6;
   const budgetUsd = sum('budgetUsd');
   if (budgetUsd > maxCostUsd) throw new Error(`Session budgets add up to ${usd(budgetUsd)}, above --max-cost-usd ${usd(maxCostUsd)}.`);
-  return { batchFile, sessions, maxSessions, maxCostUsd, timeoutMin, estimateUsd: sum('estimateUsd') };
+  return { batchFile, sessions, maxSessions, maxCostUsd, timeoutMin, estimateUsd: sum('estimateUsd'), approved };
 }
 
 export function planSummary(plan) {
@@ -264,6 +271,17 @@ export async function runBatch(plan, { env = process.env, log = console.log, onS
       halted = `${session.name} reported no cost, so the cap can no longer be enforced`;
       break;
     }
+    if (spentUsd > plan.maxCostUsd + 1e-6) {
+      halted = `the ${usd(plan.maxCostUsd)} cost cap is exceeded (${session.name} spent ${usd(result.total_cost_usd)}, total ${usd(spentUsd)})`;
+      break;
+    }
+    if (result.total_cost_usd > budget + 1e-6) {
+      halted =
+        spentUsd >= plan.maxCostUsd - 1e-6
+          ? `the ${usd(plan.maxCostUsd)} cost cap is used up (${session.name} exceeded its ${usd(budget)} per-session budget)`
+          : `${session.name} spent ${usd(result.total_cost_usd)}, exceeding its ${usd(budget)} per-session budget; refusing further sessions so the ${usd(plan.maxCostUsd)} cost cap cannot be exceeded`;
+      break;
+    }
   }
   const skipped = plan.sessions.length - started;
   if (halted) log(`Stopped: ${halted}. ${skipped} session(s) not started.`);
@@ -281,15 +299,20 @@ async function main(argv) {
   const plan = planBatch(args);
   console.log(planDetails(plan));
   if (mode === 'plan') return 0;
-  // An agent's shell has no terminal and is approved through the hook. A person at a terminal confirms here.
+  // Interactive TTY prompts unless --approved was passed; non-TTY runs MUST pass --approved explicitly.
   if (process.stdin.isTTY) {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const answer = await rl.question('Start these sessions? Type yes: ');
-    rl.close();
-    if (answer.trim().toLowerCase() !== 'yes') {
-      console.log('Nothing started.');
-      return 1;
+    if (!plan.approved) {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const answer = await rl.question('Start these sessions? Type yes: ');
+      rl.close();
+      if (answer.trim().toLowerCase() !== 'yes') {
+        console.log('Nothing started.');
+        return 1;
+      }
     }
+  } else if (!plan.approved) {
+    console.error('headless-batch: non-TTY `run` requires --approved (obtain explicit user approval first). Nothing started.');
+    return 2;
   }
   let current = null;
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {

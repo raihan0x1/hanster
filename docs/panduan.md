@@ -205,7 +205,7 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 
 - **[`rules/AGENTS.md`](../rules/AGENTS.md)** — aturan global ringkas: tangga perubahan paling kecil yang tuntas, konvensi utang `shortcut:`, debugging berbasis bukti, Stop Point, dan mode Unattended / AFK.
 - **[`scripts/codebase-map.mjs`](../scripts/codebase-map.mjs)** — peta ekspor kode `<2KB` tanpa dependensi yang dijalankan saat `SessionStart` agar agen memakai ulang kode yang sudah ada terlebih dahulu.
-- **[`hooks/`](../hooks/)** — guard hook *fail-open* lintas 4 agen: `deny` keras untuk baca secret/Keychain (`guard-secrets.mjs`) dan hapus root/home; `ask` interaktif di Claude Code (`deny` di Codex, Antigravity, OpenCode) untuk hapus file di luar workspace (`guard-delete-outside.mjs`), push langsung ke `main`/force-push (`guard-protected-push.mjs`), dan eksekusi agen headless (`guard-headless-agents.mjs`).
+- **[`hooks/`](../hooks/)** — guard hook deterministik lintas 4 agen: `deny` keras *fail-open* untuk baca secret/Keychain (`guard-secrets.mjs`) dan hapus root/home; `ask` interaktif di Claude Code (`deny` di Codex, Antigravity, OpenCode) untuk hapus file di luar workspace (`guard-delete-outside.mjs`), push langsung ke `main`/force-push (`guard-protected-push.mjs`), dan eksekusi agen headless (`guard-headless-agents.mjs`, *fail-closed* saat input rusak atau skrip tak terbaca).
 - **[Stack Guides](../skills/ask-hanster/references/stack-guides/)** — referensi on-demand (`typescript-react`, `python`, `postgres-supabase`, `rust`) yang hanya dibaca saat menyentuh stack terkait, tanpa menambah menu skill global.
 
 ---
