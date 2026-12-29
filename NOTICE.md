@@ -56,7 +56,7 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
   - **Synthesized concepts:** Claim-vs-raw-evidence check before writing the PR (`skills/launch/SKILL.md` and `skills/launch/references/release-templates.md`); rewritten in Hanster's words, not copied.
 - **`Neeeophytee/finding-unknowns-skills`** — https://github.com/Neeeophytee/finding-unknowns-skills
   - **Copyright:** `Copyright (c) 2026 Neeeophytee`
-  - **Synthesized concepts:** Impact summary grouped by goal plus changed behavior on untouched code paths for large diffs (`skills/launch/SKILL.md` and `skills/launch/references/release-templates.md`); rewritten in Hanster's words, not copied.
+  - **Synthesized concepts:** change-quiz: impact summary grouped by goal plus changed behavior on untouched code paths for large diffs (`skills/launch/SKILL.md` and `skills/launch/references/release-templates.md`); rewritten in Hanster's words, not copied. test-blindspots (https://github.com/Neeeophytee/finding-unknowns-skills/blob/e8cf24961c693e3a79f2410e99f0674a0e3c0338/skills/test-blindspots/SKILL.md): idea of looking for behavior that the code and the tests covering it both take for granted (a stub replacing the real dependency a claim relies on, a state change no test drives, or a caller expectation no assertion checks), probing the real component, turning each confirmed gap into a regression test, and not counting an imagined, unrun scenario as a finding (`skills/prove/SKILL.md` section 3 item 4); adapted and rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
 
 ### MIT Permission Notice (Applies to All MIT Works Listed in Section 2)
 
@@ -114,6 +114,12 @@ Any portions adapted from the Apache-2.0 repositories below remain governed by t
 - **Original work:** https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md
 - **License:** Apache-2.0 (`skills/skill-creator/LICENSE.txt`; the repository root has no LICENSE file)
 - **Scope & prominent modification notice (`skills/evolve/`):** the idea of testing a skill description with queries that should trigger it and near-miss queries that should not was adapted and rewritten in Hanster's own words in `skills/evolve/SKILL.md` section 3; no text copied. License checked 2026-12-29.
+
+### `sno-ai/agent-skills` (`agentic-walkthrough`)
+- **Copyright:** `Copyright Sno Agent Skills contributors.`
+- **Original work:** https://github.com/sno-ai/agent-skills/blob/59d760107edc2ac5898171008ba6047cb9b15b7f/plugins/sno-agent-skills-standalone/skills/agentic-walkthrough/SKILL.md
+- **License:** Apache-2.0
+- **Scope & prominent modification notice (`skills/prove/`):** the ideas of requiring proof of observable effect rather than a success report (modified rows, genuinely sent requests, before/after stored values), confirming downstream consumer visibility, and proving positive-case detection before treating empty results as findings were adapted and rewritten in Hanster's own words in `skills/prove/SKILL.md` section 1 item 3; no text copied. License checked 2026-12-29.
 
 No endorsement by any third-party author or project listed above is implied.
 
