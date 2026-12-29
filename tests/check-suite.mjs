@@ -284,6 +284,7 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/guard-secrets.mjs',
     'hooks/guard-delete-outside.mjs',
     'hooks/guard-protected-push.mjs',
+    'hooks/guard-wsl-disk.mjs',
     'hooks/session-context.mjs',
     'hooks/opencode-guards.mjs',
     'docs/adr/0001-self-contained-suite.md',
@@ -324,6 +325,13 @@ export function checkSuite(root = REPO_ROOT) {
     if (!agySecretsGroup || !String(agySecretsGroup.matcher || '').split('|').includes('grep_search')) {
       errors.push('hooks.json guard-secrets matcher must include grep_search.');
     }
+    const agyWslDiskGroup = (agyHooks['hanster-suite']?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
+    );
+    const agyWslMatchers = String(agyWslDiskGroup?.matcher || '').split('|');
+    if (!agyWslDiskGroup || !['run_command', 'write_file', 'edit_file'].every((t) => agyWslMatchers.includes(t))) {
+      errors.push('hooks.json guard-wsl-disk matcher must include run_command, write_file, and edit_file.');
+    }
   }
   if (ccHooks) {
     const raw = JSON.stringify(ccHooks);
@@ -337,6 +345,13 @@ export function checkSuite(root = REPO_ROOT) {
     );
     if (!ccSecretsGroup || !String(ccSecretsGroup.matcher || '').split('|').includes('Grep')) {
       errors.push('hooks/claude-codex-hooks.json guard-secrets matcher must include Grep.');
+    }
+    const ccWslDiskGroup = (ccHooks.hooks?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
+    );
+    const ccWslMatchers = String(ccWslDiskGroup?.matcher || '').split('|');
+    if (!ccWslDiskGroup || !['Bash', 'Write', 'Edit'].every((t) => ccWslMatchers.includes(t))) {
+      errors.push('hooks/claude-codex-hooks.json guard-wsl-disk matcher must include Bash, Write, and Edit.');
     }
   }
 

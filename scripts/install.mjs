@@ -109,7 +109,7 @@ function syncOpenCodePlugin(dest, repoRoot, { dryRun, uninstall, actions, backup
   writeFileSync(dest, next, 'utf8');
 }
 
-const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push)\.mjs\b/;
+const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push|guard-wsl-disk)\.mjs\b/;
 
 function quoteCmd(nodeBin, scriptPath, extra = '') {
   return `"${nodeBin}" "${scriptPath}"${extra ? ` ${extra}` : ''}`;

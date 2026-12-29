@@ -1,8 +1,9 @@
-// OpenCode 2.x plugin: runs the same three guards in-process. OpenCode plugins cannot ask for confirmation, but
+// OpenCode 2.x plugin: runs the same four guards in-process. OpenCode plugins cannot ask for confirmation, but
 // an error thrown from execute.before stops the tool call. Guard defects fail open, like the other hooks.
 import { checkDeleteOutsideEvent } from './guard-delete-outside.mjs';
 import { checkProtectedPushEvent } from './guard-protected-push.mjs';
 import { checkSecretsEvent } from './guard-secrets.mjs';
+import { checkWslDiskEvent } from './guard-wsl-disk.mjs';
 import { denyInsteadOfAsk } from './lib.mjs';
 
 export function checkOpenCodeTool(tool, input, directory, env = process.env) {
@@ -16,16 +17,28 @@ export function checkOpenCodeTool(tool, input, directory, env = process.env) {
     const deletion = checkDeleteOutsideEvent(ev, env);
     if (deletion) return deletion.action === 'deny' ? deletion.reason : denyInsteadOfAsk(deletion.reason);
     const push = checkProtectedPushEvent(ev, env);
-    return push ? denyInsteadOfAsk(push) : null;
+    if (push) return denyInsteadOfAsk(push);
+    const wslDisk = checkWslDiskEvent(ev, env);
+    return wslDisk ? denyInsteadOfAsk(wslDisk) : null;
   }
-  if (input.patchText) return checkSecretsEvent({ toolName: 'apply_patch', command: String(input.patchText), filePath: '', cwd: directory });
-  return checkSecretsEvent({
+  if (input.patchText) {
+    const ev = { toolName: 'apply_patch', command: String(input.patchText), filePath: '', cwd: directory };
+    const secret = checkSecretsEvent(ev);
+    if (secret) return secret;
+    const wslDisk = checkWslDiskEvent(ev, env);
+    return wslDisk ? denyInsteadOfAsk(wslDisk) : null;
+  }
+  const filePath = String(input.path || input.filePath || input.file_path || '');
+  const secret = checkSecretsEvent({
     toolName: 'Read',
     command: '',
-    filePath: String(input.path || input.filePath || ''),
+    filePath,
     globPattern: String(input.glob || input.include || ''),
     cwd: directory,
   });
+  if (secret) return secret;
+  const wslDisk = checkWslDiskEvent({ toolName: tool, command: '', filePath, cwd: directory }, env);
+  return wslDisk ? denyInsteadOfAsk(wslDisk) : null;
 }
 
 export default {
