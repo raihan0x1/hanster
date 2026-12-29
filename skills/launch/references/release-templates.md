@@ -78,9 +78,30 @@ Compare the **exposed cohort against the unexposed cohort over the same window**
 - **Flag cleanup target:** <date or follow-up ticket, if flag-gated>
 ```
 
+### Post-Deploy Web Canary
+
+For web apps, run a read-only before/after visual and console check using the browser tooling already available in the session:
+- **Pages:** cover the homepage plus key routes affected by the diff (or primary same-origin navigation pages, up to ~5). Never follow sign-out, delete, or mutating links.
+- **Capture:** take a pre-deploy baseline and a post-deploy pass for each page — full-page screenshot, console errors and uncaught page errors, load status, and visible content check. Never submit forms or mutate live data without explicit user consent.
+- **Compare:** diff each page against its pre-deploy baseline for new console errors, load failures, or visual/content regressions. Judge regressions relative to baseline rather than pre-existing noise, and re-check once to rule out a transient blip.
+- **Per-page status:** report one honest label per page:
+  - `proven` — loaded cleanly after deploy, screenshot inspected, and no new console errors or regressions against baseline.
+  - `unverified` — post-deploy check ran without a pre-deploy baseline or with partial coverage (state what was skipped).
+  - `blocked` — browser tooling unavailable, sign-in wall, or page failed to load (state the blocker; never substitute `curl` or unit tests to claim `proven`).
+- **Evidence location:** save before/after screenshots and a compact JSON or Markdown summary under `.scratch/launch-canary/<timestamp>/` (untracked — never commit `.scratch/`), and cite those paths in the rollout report.
+
 ## 3. Human-Step Interactive Wizard Rules
 
 When generating a bash wizard for human-only setup/cutover steps:
 - Put reusable helpers (`ask`, `ask_secret`, `upsert_env` with `chmod 600`, `open_url`, `confirm`) above a clear `STAGES` section and wrap execution in `run_wizard()` so bash parses the entire file before prompting.
 - Make reruns idempotent (show existing non-secret values as defaults; never overwrite populated values silently).
 - Validate statically with `bash -n <script>` before handing to the user.
+
+## 4. Stale-Docs Audit (Pre-Launch)
+
+Walk the branch diff commit by commit (plus any uncommitted edits) so small behavioral changes are not missed behind high-level commit titles:
+- **Surfaces to check:** `README` files, `CHANGELOG` (unreleased section only), `docs/`, `AGENTS.md` / `CLAUDE.md`, skill files, CLI/help text, config descriptions, and usage examples.
+- **Indirect drift:** check counts and lists, defaults and limits, absolutes (`only`, `always`, `not yet`, `required`), and runnable commands that break without sharing keywords with the diff.
+- **Code verification:** check every affected claim against the current code; flag sentences that cannot be verified as `unverified` rather than guessing.
+- **Do not touch:** already-released changelog entries, dated ADRs or posts, version bumps, and generated files (point to the generator's source file instead).
+- **Output format:** report each issue as a finding (`file:line` — what is stale or unverified — suggested fix) so doc edits are reviewed rather than rewritten silently.

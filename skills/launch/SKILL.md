@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Answer in the user's language. Turn verified work into a clear, low-risk release with visual evidence, a written rollback path, and zero silent pushes or deploys.
 
-Read [release-templates.md](./references/release-templates.md) for the PR body format, bash wizard library pattern, and rollout/rollback checklist.
+Read [release-templates.md](./references/release-templates.md) for the PR body format, stale-docs audit, bash wizard library pattern, and rollout/rollback checklist.
 
 ## 1. Pre-Launch Gate (Run Before Writing the PR)
 
@@ -16,6 +16,7 @@ Read [release-templates.md](./references/release-templates.md) for the PR body f
 2. Check active milestone or handoff pointers (`.recast/brief.md`, `docs/agents/tracker.md`, `docs/HANDOFF.md`) if present, and surface any remaining screens or slices before shipping.
 3. Check diff hygiene: ensure commits are logical and readable (if commit history is messy, propose a cleanup plan and ask before rewriting commits; verify identical tree hash before/after).
 4. Inspect `.github/pull_request_template.md` (if present) and respect repo conventions.
+5. Audit stale docs against the branch diff: scan `README`, `CHANGELOG`, `docs/`, `AGENTS.md`, skills, and CLI/help text for statements the change broke or claims that cannot be verified against the code. Report each as a finding (`file:line`, what is stale or unverified, suggested fix) rather than rewriting docs silently (see [release-templates.md](./references/release-templates.md#4-stale-docs-audit-pre-launch)).
 
 ## 2. Write a High-Signal PR Body
 
@@ -47,7 +48,7 @@ For any release affecting live users, databases, or production config, present a
 - **Rollback criteria:** list concrete abort triggers, who or what may pull the plug (anyone on call or an automated gate, which the user must approve together with the rollout plan, without waiting for the decision owner), and the target revert time. Rollback must be faster than rollout (for mobile apps, halting a phased release stops new installs while a server-side kill switch or feature flag provides fast rollback for already-installed versions) and confirmed possible (rehearsed or verified) before stage 1; after a rollback, fix forward on a new stage-1 start instead of resuming mid-ladder.
 - **Migration safety:** additive/expand–contract vs destructive (destructive changes require backup + explicit hold).
 - **Rollback steps:** exact command, commit, feature flag, or migration revert that restores the prior working state.
-- **Post-release verification:** exact live health check, error log/metric, or smoke test to watch right after deploy.
+- **Post-release verification:** exact live health check, error log/metric, or smoke test to watch right after deploy. For web apps, capture screenshots and console errors before and after deploy, compare per page using the browser tooling already available, and report an honest status per page (`proven`, `unverified`, or `blocked`) — see [release-templates.md](./references/release-templates.md#post-deploy-web-canary).
 
 ## Stop Point
 
