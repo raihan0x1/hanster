@@ -16,6 +16,20 @@
 - **Rollback:** <exact revert/flag/recovery step if production regresses>
 ```
 
+**Evidence check (before posting):** reconcile every figure, "passes" claim, and before/after delta against saved raw output (test logs, CLI output, screenshots, measurements) — standard rounding only, with no extra runs. Downgrade any claim without backing raw output to `unverified` and label it that way in the PR rather than guessing or rerunning.
+
+### Impact Summary (Large or Multi-Purpose Diffs Only)
+
+Skip for small, single-purpose diffs. Include in the pre-PR summary or PR body:
+
+```md
+### Impact by Goal
+- **<Goal / theme>:** <what changed and why, grouped by purpose rather than file>
+
+### Indirect Behavior Changes (Files Not in the Diff)
+- **<Caller / shared config / default / schema / hook>:** <how existing behavior now differs>
+```
+
 ## 2. Production Rollout & Rollback Gate
 
 Check every applicable item before deploying:
@@ -53,6 +67,7 @@ Compare the **exposed cohort against the unexposed cohort over the same window**
 | **Server errors (5xx / unhandled)** | <= +0.1 pp if baseline < 1%; <= 1.1x if baseline >= 1% | +0.1–0.5 pp if baseline < 1%; 1.1x–1.5x if baseline >= 1% | > +0.5 pp if baseline < 1%; > 1.5x if baseline >= 1%; or a new crash loop |
 | **Tail latency (p95 / p99)** | Within +15% of cohort/baseline | +15% to +35% | > +35% or timeout/pool saturation |
 | **Client / UI errors** | Zero new error signatures | New non-blocking error < 0.05% sessions | Blocking error or >= 0.05% sessions |
+| **Page check** | All key pages `proven` | `unverified` or `blocked` on a key page | Any `failed` page |
 | **Core product metric** | Flat, improved, or drop < 2% (within noise) | Drop 2–5% (check noise/segment) | Drop > 5% on primary conversion/success |
 | **Hard invariants** | Intact | — | Any data corruption, auth/security flaw, or billing error |
 
@@ -89,7 +104,7 @@ For web apps, run a read-only per-page before/after visual and console compariso
   - `failed` — confirmed regression after deploy (e.g., HTTP 4xx/5xx where the page returned 200 before, broken layout or content, or new console errors). Include evidence: HTTP status, before/after screenshot paths, and console error text.
   - `unverified` — post-deploy check ran without a pre-deploy baseline or with partial coverage (state what was skipped).
   - `blocked` — check could not run due to browser tooling unavailable, sign-in wall, or agent-side network failure (state the blocker; never substitute `curl` or unit tests to claim `proven`; a page returning an error status after deploy is `failed`, not `blocked`).
-- **Rollout decision:** feed per-page results into the Stage Decision Matrix above — a `failed` page is an abort/rollback signal; `unverified` or `blocked` on a key page means hold and do not promote further until resolved.
+- **Rollout decision:** feed per-page results into the Stage Decision Matrix's **Page check** row above — promote only when all key pages are `proven`; hold on `unverified` or `blocked` on a key page until resolved; abort and roll back on any `failed` page.
 - **Evidence location:** save before/after screenshots and a compact JSON or Markdown summary under `.scratch/launch-page-check/<timestamp>/` (untracked — never commit `.scratch/`), and cite those paths in the rollout report.
 
 ## 3. Human-Step Interactive Wizard Rules
