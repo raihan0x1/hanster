@@ -5,20 +5,29 @@ description: "Audit and improve an existing UI, originate a bespoke visual direc
 
 # Recast
 
-Audit the actual task, choose the shortest path to a working preview, refine it with the user, then prove the result in a browser.
+Use one flow for landing pages, apps and reading surfaces. The short briefs apply the same four steps directly. For existing UI, carry the decisions through the audit, direction, implementation and QA phases below.
 
 Work in the user's language. Honor explicit scope and format first. Audit-only and QA-only requests stop at findings. A prototype-only request stops at the tested prototype. Never claim app QA from a prototype.
 
 **Clarify surface and style before building when the request is open or vague.** First check `.recast/brief.md` and `DESIGN.md` so settled choices are never re-asked. Asking one short multiple-choice round beats guessing and rebuilding. Use the client's interactive multiple-choice tool when available, or short numbered options with a recommended default first. Skip anything the user already answered, settled with a reference or existing UI, or explicitly delegated ("just build it / you pick").
 
-**1. Group the request into one of four surfaces** (if vague — e.g. "build something for a coffee shop" — ask which surface first):
+## Four steps for every page or screen
 
-- **New landing page, launch or showcase (`Persuade` / `Experience`)** → read [landing pages](./references/persuade-pages.md) and work from it alone. Skip the phases, mockup folders and other references below unless it points to them. Lock one of its six styles first (ask one short multiple-choice question for style and primary visitor action when missing), then build directly. For an **existing** landing page or showcase, use Section 2 + Phases 1–4 and apply [landing pages](./references/persuade-pages.md) in Phase 2.
-- **App, dashboard, console or store tool (`Operate`)** → for a **new** app with no existing UI or settled design, ask one compact multiple-choice batch covering **style/density** (`daylight-cards` daylight editorial panels, `workbench` mineral-steel master-detail, or `telemetry` obsidian ops bento — defined in [creative synthesis](./references/creative-synthesis.md)), **theme** (`light`, `dark`, or `both`), and **primary task** when unclear. Then read [app screens](./references/app-screens.md) and work from it alone. Skip the phases and other references below unless it points to them. When the user approves the preview for a real codebase, continue at Phase 3. For an **existing** app redesign, audit first in Phase 1 and resolve open direction choices in Phase 2.
+1. **Check the library.** Read `.recast/references/` and `~/.recast/references/` via `INDEX.md` and its surface shortlist. If the library folder exists and is non-empty without a shortlist, use `INDEX.md` and triage it. Use [Jev triage](./references/audit-and-direction.md#6-reference-selection-and-comparison) (`ref-triage.mjs`) when available and approved, otherwise review locally.
+2. **Fill missing references.** Only when the private reference library folder is absent or empty, start with the product's own domain material and note in `.recast/brief.md` that no local reference library was present. Reuse supplied links or ask once for 3–5 sites in the clarification round. Capture user-named sites or HTML with `ref-capture.mjs`. Continue without examples if declined or delegated.
+3. **Build from evidence.** Open 2–3 shortlisted matches **live in a browser at desktop (1440) and mobile (390)**, or the available examples if fewer. Record each [live study](./references/motion-and-feel.md#study-references-live) in the brief with reasoning, structure, and detail and how to beat it, not copy it. Adapt skeleton, scale, typography and motion. Replace 100% of reference content with the product's own material. Never copy the look, branding, copy or code. Without references, choose a [skeleton](./references/patterns-skeletons.md), [type and space](./references/patterns-type-space.md) and [motion](./references/patterns-motion.md). Ban the default title-left/card-right hero and system fonts.
+4. **Prove the result.** Before saying done, when references exist, compare against references at 1440 and 390 with `compare-sheet.mjs` (skip `compare-sheet.mjs` when building without references and check the surface-specific criteria in Phase 4). [Verify in motion](./references/motion-and-feel.md#6-verify-it-in-motion) using `motion-capture.mjs` including reduced motion and a recording or frame sequence across scroll and key interactions on desktop and mobile. Match or beat each reference in layout boldness, scale, typography and motion feel. Check [slop traits](./references/slop-traits.md), write down in `.recast/brief.md` where it still looks like AI slop and where motion or UX still feels unconsidered or generic. Fix gaps and recapture or explicitly flag any remaining gaps as unresolved.
+
+## Choose the surface and build path
+
+**Group the request into one of four surfaces** (if vague — e.g. "build something for a coffee shop" — ask which surface first):
+
+- **New landing page, launch or showcase (`Persuade` / `Experience`)** → read [landing pages](./references/persuade-pages.md) and work from it alone. Lock a style and visitor action, then build directly. For an **existing** landing page or showcase, use the build path below and Phases 1–4 and apply [landing pages](./references/persuade-pages.md) in Phase 2.
+- **App, dashboard, console or store tool (`Operate`)** → for a **new** app with no existing UI or settled design, ask one compact multiple-choice batch covering **style/density** (`daylight-cards` daylight editorial panels, `workbench` mineral-steel master-detail, or `telemetry` obsidian ops bento — defined in [creative synthesis](./references/creative-synthesis.md)), **theme** (`light`, `dark`, or `both`), and **primary task** when unclear. Then read [app screens](./references/app-screens.md) and work from it alone. When the user approves the preview for a real codebase, continue at Phase 3. For an **existing** app redesign, audit first in Phase 1 and resolve open direction choices in Phase 2.
 - **Docs, editorial site or catalog (`Read`)** → when new, clarify reading vs browse/search/filter focus and theme; then follow Phases 1–4.
 - **Static brand asset (`Asset`)** → logos, banners, OG cards and repo headers → use [brand assets](./references/brand-assets.md) directly.
 
-**2. Choose the build path from the repo** (for existing UI, `Operate`, and `Read` surfaces; state the default and why):
+**Choose the build path from the repo** (for existing UI, `Operate`, and `Read` surfaces; state the default and why):
 
 - **Redesign** (the user asks for a redesign, or says the UI looks dated, ugly, generic or like AI) replaces the composition. Follow the [redesign flow](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns). The current look, including visual rules in `DESIGN.md`, is the *before*, not a limit. Keep behavior, content, brand name and the meaning of status colors, plus anything the user said they like. Leave the `DESIGN.md` file unchanged until the user approves the result.
 - **Polish only** keeps the layout and identity. Fix the affected frontend controls or states directly (skip surface/style questions).
@@ -27,7 +36,7 @@ Work in the user's language. Honor explicit scope and format first. Audit-only a
 
 ## Phase 1 — Audit the existing experience
 
-Read [audit and direction](./references/audit-and-direction.md). If `.recast/brief.md` exists, continue from it. Check for any existing user-saved references under `.recast/references/` (project-local) and `~/.recast/references/` (global personal library) when present, reading `INDEX.md` first if there is one — references are always optional. An empty library is the normal first run: work from the product and don't bring it up. Don't ask for references the brief, `DESIGN.md`, or saved library already covers. Recover the task, prior decisions and supplied references from the conversation. Inspect product docs, `DESIGN.md`, routes, live callers and shared controls. Open real project assets, fonts and rendered references. Keep sibling repos opt-in. Test responsive layout, keyboard, loading, empty, failure, success and interruption. Capture the starting screen privately at comparable sizes. Leave app files untouched and label source-only observations.
+Read [audit and direction](./references/audit-and-direction.md). If `.recast/brief.md` exists, continue from it. Recover the task, prior decisions and supplied references from the conversation. Inspect product docs, `DESIGN.md`, routes, live callers and shared controls. Open real project assets, fonts and rendered references. Keep sibling repos opt-in. Test responsive layout, keyboard, loading, empty, failure, success and interruption. Capture the starting screen privately at comparable sizes. Leave app files untouched and label source-only observations.
 
 For a new surface, establish the task, content, states and constraints. Skip checks for nonexistent source or routes. For existing UI, record wiring before edits.
 
@@ -43,7 +52,7 @@ This records wiring, never a visual baseline. Preserve handlers, routes, IDs, te
 
 ## Phase 2 — Recommend a direction and agree on scope
 
-1. Reuse the user's choices and any matching reference in `.recast/references/` (project) or `~/.recast/references/` (global) if present, then follow [find the working surface](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns). **Show directions as rendered screens, never as text options.** Recommend one. When the user is away or says to just build it, pick it yourself and continue. For polish or a settled design, preserve the agreed composition.
+1. Apply the brief and user choices, then follow [find the working surface](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns). **Show directions as rendered screens, never as text options.** Recommend one. When the user is away or says to just build it, pick it yourself and continue. For polish or a settled design, preserve the agreed composition.
 2. Ask only about a material unresolved trade-off, one decision at a time. Explain the alternatives on the user's screen and recommend one. Skip answered or delegated questions. Get approval of nontrivial scope before edits. Never infer approval from silence.
 3. Map changes to owners using [craft recipes](./references/senior-craft-recipes.md). Before editing, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes) covering each agreed flow and route. When redesigning an existing landing page also apply [landing pages](./references/persuade-pages.md). For app screens use the control and behaviour tables in [motion and feel](./references/motion-and-feel.md) (sections 4 and 5).
 
@@ -75,7 +84,7 @@ Long sessions lose earlier instructions. Reread this loop and the brief after a 
 
 **When the user names a library, link or asset**, even in passing, save it under Picks in `.recast/brief.md` with when to use it. Check Picks before choosing icons, avatars, fonts or images.
 
-**Save approved references (opt-in only).** When the user approves a design they love, ask permission before saving it as a reusable reference: offer **this project only** (`.recast/references/`, git-excluded), **global personal library** (`~/.recast/references/`, reusable across projects), or **don't save**. Save a clean capture/HTML snapshot plus a short note (surface, style, what worked, keep/avoid), and add one line for it to `INDEX.md` in that folder, creating the file on the first save; the user can move or promote references between project and global folders anytime.
+**Save approved references (opt-in only).** Ask permission before saving an approved design as a reusable example. Keep a clean capture and a short note about its role in the Git-excluded project library. Leave the global library read-only.
 
 **One screen per session.** Update `.recast/brief.md` after each approval. When a screen is approved and checked, recommend a new session for the next one and give its opening line, such as `/recast continue from .recast/brief.md`.
 
@@ -87,7 +96,7 @@ Keep the chosen anchor as the anti-drift reference. Carry only approved layouts,
 
 ## Phase 4 — QA and verdict
 
-Run [stateful QA](./references/stateful-qa-critic.md) on **every** `Operate`, `Read`, and existing-UI path (new standalone landing pages use `page-check.mjs --landing` per [landing pages](./references/persuade-pages.md), new standalone app previews use [app screens](./references/app-screens.md#5-check-last), and static assets use [brand assets](./references/brand-assets.md)). For existing UI, reuse the original source root and wiring snapshot.
+Run [stateful QA](./references/stateful-qa-critic.md) on **every** `Operate`, `Read`, and existing-UI path (new standalone landing pages use `page-check.mjs --landing` per [landing pages](./references/persuade-pages.md), new standalone app previews use [app screens](./references/app-screens.md#4-compare-and-verify), and static assets use [brand assets](./references/brand-assets.md)). For existing UI, reuse the original source root and wiring snapshot.
 
 ```sh
 node <skill-dir>/scripts/slop-scan.mjs <ui-root> --kept <snapshot> --json
@@ -96,7 +105,7 @@ node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route
 
 `page-check.mjs` probes both OS preferences, widths, words covered by art, touch and motion. `--landing` adds pacing, scroll response and press feedback for long pages. Inspect its reviews even on exit 0. Verify each supported theme in the app. On signed-in routes or when blocked, use `dom-audit.mjs --print` in the host browser and record any remaining coverage gaps.
 
-Review the rendered UI, resolve DOM and open-state reviews, and run 4-Pillar Validation against the full plan.
+Complete step 4, resolve DOM and open-state reviews, and run 4-Pillar Validation against the full plan. With no reference, check surface-specific criteria: for landing pages use [landing pages](./references/persuade-pages.md); for dashboards and app screens use [app screens](./references/app-screens.md) (primary task visible within 5 seconds, one distinctive trade shape doing a job, and clear empty, error, and loading states).
 
 Run `node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --snapshot <snapshot> --json` before each commit. Omit `--snapshot` when there is none. Later edits make the result stale, and `--kept` reports that. Fix in-scope failures and rerun affected checks and regressions. Report the target, latest verdict (PASS, FAIL, BLOCKED or UNVERIFIED), evidence and deferred scope. Work is never automatically uploaded or used to retrain models.
 

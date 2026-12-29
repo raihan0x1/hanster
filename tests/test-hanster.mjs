@@ -1262,6 +1262,30 @@ await test('check-suite enforces closing Next: handoffs and rejects unknown or m
     const brokenDocRes = checkSuite(dir);
     assert.equal(brokenDocRes.ok, false);
     assert.ok(brokenDocRes.errors.some((e) => e.includes('Broken relative link') && e.includes('does-not-exist.md')));
+
+    // 9. Recast cleanliness guard rejects JSON/JSONL/HTML/image files and any shots directory
+    writeFileSync(panduanPath, readFileSync(join(REPO_ROOT, 'docs/panduan.md'), 'utf8'));
+    for (const [rel, isDir] of [
+      ['skills/recast/sample.html', false],
+      ['skills/recast/references/preview.png', false],
+      ['skills/recast/references/hero.webp', false],
+      ['skills/recast/references/photo.jpeg', false],
+      ['skills/recast/references/thumb.jpg', false],
+      ['skills/recast/index.json', false],
+      ['skills/recast/scores.jsonl', false],
+      ['skills/recast/shots', true],
+    ]) {
+      const target = join(dir, rel);
+      if (isDir) mkdirSync(target, { recursive: true });
+      else writeFileSync(target, 'artifact\n');
+      const dirtyRes = checkSuite(dir);
+      assert.equal(dirtyRes.ok, false, `Expected checkSuite to reject ${rel}`);
+      assert.ok(
+        dirtyRes.errors.some((e) => e.includes('skills/recast/')),
+        `Expected skills/recast/ cleanliness error for ${rel}, got:\n${dirtyRes.errors.join('\n')}`
+      );
+      rmSync(target, { recursive: true, force: true });
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
