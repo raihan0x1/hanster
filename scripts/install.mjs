@@ -25,7 +25,7 @@ const SKILLS_ROOT = join(REPO_ROOT, 'skills');
 const GLOBAL_RULE_SRC = join(REPO_ROOT, 'rules', 'AGENTS.md');
 const ALL_AGENTS = ['claude-code', 'codex', 'antigravity', 'opencode'];
 
-function agentSkillDirs(home) {
+export function agentSkillDirs(home) {
   return {
     'claude-code': join(home, '.claude', 'skills'),
     codex: join(home, '.agents', 'skills'),
@@ -34,7 +34,7 @@ function agentSkillDirs(home) {
   };
 }
 
-function agentGlobalRuleTargets(home) {
+export function agentGlobalRuleTargets(home) {
   return {
     'claude-code': join(home, '.claude', 'rules', 'hanster-AGENTS.md'),
     codex: join(home, '.codex', 'AGENTS.md'),
@@ -43,7 +43,7 @@ function agentGlobalRuleTargets(home) {
   };
 }
 
-function agentHookTargets(home) {
+export function agentHookTargets(home) {
   return {
     antigravity: join(home, '.gemini', 'config', 'hooks.json'),
     'claude-code': join(home, '.claude', 'settings.json'),

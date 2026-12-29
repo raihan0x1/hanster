@@ -15,7 +15,8 @@ import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hook
 import { scanPrivateData } from './private-data.mjs';
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
-import { runInstall } from '../scripts/install.mjs';
+import { proveInstallIsolation } from './lib/install-regression.mjs';
+import { createInstallRunner } from './lib/install-test-runner.mjs';
 import { detectTools, formatReport, readCodexQuota, recommend } from '../scripts/model-router.mjs';
 import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 
@@ -1111,8 +1112,11 @@ await test('session-context emits valid Antigravity and Claude/Codex payloads', 
   assert.match(cc.hookSpecificOutput?.additionalContext, /Codebase map/);
 });
 
+await test('install runner isolates inherited Claude profiles and rejects symlink escapes', proveInstallIsolation);
+
 await test('install.mjs roundtrip links all 4 agents, backs up existing files, preserves Tool Skills, and cleanly uninstalls', () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), 'hanster-home-'));
+  const runner = createInstallRunner();
+  const { home: fakeHome } = runner;
   try {
     // Seed an external Tool Skill (ardia), an existing copied recast dir, and an existing global AGENTS.md
     const extSkillDir = join(fakeHome, '.agents/skills/ardia');
@@ -1137,12 +1141,12 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     );
 
     // Dry-run changes nothing
-    const dry = runInstall({ home: fakeHome, dryRun: true, withGlobalRule: true, withHooks: true });
+    const dry = runner.runInstall({ dryRun: true, withGlobalRule: true, withHooks: true });
     assert.equal(dry.skills.length, 15);
     assert.equal(existsSync(join(fakeHome, '.claude/skills/ask-hanster')), false);
 
     // Real install across all 4 agents + global rule + hooks
-    const installed = runInstall({ home: fakeHome, withGlobalRule: true, withHooks: true });
+    const installed = runner.runInstall({ withGlobalRule: true, withHooks: true });
     for (const p of [
       '.claude/skills/ask-hanster',
       '.claude/skills/setup-hanster',
@@ -1178,11 +1182,11 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     assert.ok(recastBackup && existsSync(join(recastBackup, 'SKILL.md')), 'Old recast dir must be backed up outside skills dir');
 
     // Idempotent second run reports 'ok'
-    const rerun = runInstall({ home: fakeHome, withGlobalRule: true, withHooks: true });
+    const rerun = runner.runInstall({ withGlobalRule: true, withHooks: true });
     assert.ok(rerun.actions.every((a) => a.op === 'ok'), 'Second install run should converge with no changes');
 
     // Uninstall removes only Hanster symlinks & hooks and leaves ardia, rtk, and orca-status untouched
-    runInstall({ home: fakeHome, uninstall: true, withGlobalRule: true, withHooks: true });
+    runner.runInstall({ uninstall: true, withGlobalRule: true, withHooks: true });
     assert.equal(existsSync(join(fakeHome, '.claude/skills/ask-hanster')), false);
     assert.equal(existsSync(join(fakeHome, '.agents/skills/ask-hanster')), false);
     assert.equal(existsSync(join(fakeHome, '.agents/skills/ardia/SKILL.md')), true, 'External Tool Skill ardia must stay untouched');
@@ -1194,14 +1198,15 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     assert.equal(existsSync(openCodePlugin), false, 'Uninstall must remove the OpenCode guard plugin');
     assert.equal(existsSync(join(fakeHome, '.claude/rules/hanster-AGENTS.md')), false);
   } finally {
-    rmSync(fakeHome, { recursive: true, force: true });
+    runner.cleanup();
   }
 });
 
 // Windows needs elevated rights for file symlinks, and this wiring only exists on machines that have them.
 if (process.platform !== 'win32') {
   await test('install.mjs does not load the global rule twice when it is already wired, and removes the dead legacy link', () => {
-    const home = mkdtempSync(join(tmpdir(), 'hanster-wired-'));
+    const runner = createInstallRunner();
+    const { home } = runner;
     try {
       const rule = join(REPO_ROOT, 'rules/AGENTS.md');
       const hub = join(home, '.agents/AGENTS.md');
@@ -1211,7 +1216,7 @@ if (process.platform !== 'win32') {
       writeFileSync(join(home, '.claude/CLAUDE.md'), '@~/.agents/AGENTS.md\n@RTK.md\n');
       symlinkSync(rule, join(home, '.claude/hanster-AGENTS.md'));
 
-      const { actions } = runInstall({ home, withGlobalRule: true });
+      const { actions } = runner.runInstall({ withGlobalRule: true });
       assert.deepEqual(
         actions.filter((a) => !a.dest.includes('skills/')).map((a) => a.op).sort(),
         ['ok', 'ok', 'ok', 'ok', 'unlink']
@@ -1219,7 +1224,7 @@ if (process.platform !== 'win32') {
       assert.equal(existsSync(join(home, '.claude/rules/hanster-AGENTS.md')), false);
       assert.equal(existsSync(join(home, '.gemini/config/rules/hanster-AGENTS.md')), false);
     } finally {
-      rmSync(home, { recursive: true, force: true });
+      runner.cleanup();
     }
   });
 }
@@ -1933,9 +1938,10 @@ await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detecti
   );
 
   // 6 & 7. install.mjs derives hook matchers from manifests, passes --client claude, and cleans copied rules on win32
-  const fakeHome = mkdtempSync(join(tmpdir(), 'hanster-parity-'));
+  const runner = createInstallRunner();
+  const { home: fakeHome } = runner;
   try {
-    runInstall({ home: fakeHome, withGlobalRule: true, withHooks: true });
+    runner.runInstall({ withGlobalRule: true, withHooks: true });
     const ccHooksManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks/claude-codex-hooks.json'), 'utf8')).hooks;
     const agyHooksManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks.json'), 'utf8'))['hanster-suite'];
     const claudeInstalled = JSON.parse(readFileSync(join(fakeHome, '.claude/settings.json'), 'utf8')).hooks;
@@ -1959,18 +1965,19 @@ await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detecti
     );
 
     // Windows copy-fallback uninstall (simulated via platform override)
-    const winHome = mkdtempSync(join(tmpdir(), 'hanster-win-rule-'));
+    const winRunner = createInstallRunner();
+    const { home: winHome } = winRunner;
     try {
       const ruleDest = join(winHome, '.codex/AGENTS.md');
       mkdirSync(join(winHome, '.codex'), { recursive: true });
       writeFileSync(ruleDest, readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8'));
-      runInstall({ home: winHome, agents: ['codex'], uninstall: true, withGlobalRule: true, platform: 'win32' });
+      winRunner.runInstall({ agents: ['codex'], uninstall: true, withGlobalRule: true, platform: 'win32' });
       assert.equal(existsSync(ruleDest), false, 'win32 uninstall must remove copied global rule matching rules/AGENTS.md');
     } finally {
-      rmSync(winHome, { recursive: true, force: true });
+      winRunner.cleanup();
     }
   } finally {
-    rmSync(fakeHome, { recursive: true, force: true });
+    runner.cleanup();
   }
 
   // 8. codebase-map defends against non-numeric or invalid budget values
