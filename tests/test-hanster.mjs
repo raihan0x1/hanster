@@ -1109,6 +1109,20 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(multiAttemptLine, /score each attempt against each criterion/i, 'Forge step 4 must require scoring each attempt against each criterion');
   assert.doesNotMatch(multiAttemptLine, /judge|another model/i, 'Forge step 4 must not require a judge from another model');
 
+  const verdictSkill = readFileSync(join(REPO_ROOT, 'skills/verdict/SKILL.md'), 'utf8');
+  const missingTestLine = verdictSkill.split(/\r?\n/).find((line) => line.startsWith('4. **Missing Test:**'));
+  assert.ok(missingTestLine, 'verdict/SKILL.md must define Axis A item 4 (Missing Test)');
+  assert.match(missingTestLine, /checks the diff made weaker/i, 'Verdict item 4 must check for weakened tests or checks');
+  assert.match(missingTestLine, /git diff <base>\.\.\.HEAD/, 'Verdict item 4 must instruct reading plain git diff <base>...HEAD');
+  assert.match(missingTestLine, /tests, CI config, snapshots, timeouts, retries or skips/i, 'Verdict item 4 must enumerate weakened test and check targets');
+  assert.match(missingTestLine, /lint or type suppressions.*eslint-disable.*@ts-ignore.*noqa.*\.skip.*xfail/i, 'Verdict item 4 must enumerate lint and type suppressions');
+  assert.match(missingTestLine, /report each weakening as a finding unless a behavior change in the same diff explains it/i, 'Verdict item 4 must report unexplained weakenings as findings');
+
+  const noticeDoc = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
+  const mitNoticeSection = noticeDoc.match(/## 2\. Third-Party Material Under MIT[\s\S]*?(?=^## 3\.)/m)?.[0] || '';
+  assert.match(mitNoticeSection, /\*\*`garrytan\/gstack`\*\* — https:\/\/github\.com\/garrytan\/gstack/, 'NOTICE.md Section 2 must credit garrytan/gstack');
+  assert.match(mitNoticeSection, /Copyright \(c\) 2026 Garry Tan/, 'NOTICE.md Section 2 must preserve Garry Tan copyright for garrytan/gstack');
+
   const evolveSkill = readFileSync(join(REPO_ROOT, 'skills/evolve/SKILL.md'), 'utf8');
   const personalModeMatch = evolveSkill.match(/## Personal Working-Style Mode \(`<handle>-mode`\)[\s\S]*$/);
   assert.ok(personalModeMatch, 'evolve/SKILL.md must define a Personal Working-Style Mode (`<handle>-mode`) section');
