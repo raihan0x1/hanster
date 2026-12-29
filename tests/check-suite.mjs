@@ -81,7 +81,7 @@ function checkRecastCleanliness(recastDir, errors) {
   walk(recastDir);
 }
 
-function checkRelativeLinks(filePath, errors, docRel) {
+function checkRelativeLinks(filePath, errors) {
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
   for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
@@ -89,7 +89,7 @@ function checkRelativeLinks(filePath, errors, docRel) {
     if (!target || /^(https?:|mailto:|#)/.test(target)) continue;
     const resolved = resolve(dir, target);
     if (!existsSync(resolved)) {
-      errors.push(`Broken relative link in ${docRel}: "${target}"`);
+      errors.push(`Broken relative link in ${filePath}: "${target}"`);
     }
   }
 }
@@ -306,7 +306,7 @@ export function checkSuite(root = REPO_ROOT) {
   // Check relative links in root and user-facing docs
   for (const docRel of ['README.md', 'NOTICE.md', 'docs/panduan.md', 'docs/installation.md']) {
     const docPath = join(root, docRel);
-    if (existsSync(docPath)) checkRelativeLinks(docPath, errors, docRel);
+    if (existsSync(docPath)) checkRelativeLinks(docPath, errors);
   }
 
   if (agyHooks) {
