@@ -1101,6 +1101,13 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(idempotentLine, /leftovers.*earlier run.*stale/i, 'Idempotent rule must require earlier-run leftovers to be recognizable as stale');
   assert.match(idempotentLine, /temp file.*rename/i, 'Idempotent rule must write to a temp file then rename');
   assert.match(idempotentLine, /runs twice or crashes at each point/i, 'Idempotent rule must ask what happens if it runs twice or crashes at each point');
+
+  const forgeSkill = readFileSync(join(REPO_ROOT, 'skills/forge/SKILL.md'), 'utf8');
+  const multiAttemptLine = forgeSkill.split(/\r?\n/).find((line) => line.startsWith('4. ') && line.includes('more than one approach'));
+  assert.ok(multiAttemptLine, 'forge/SKILL.md must define step 4 for competing approaches');
+  assert.match(multiAttemptLine, /before trying.*three to six criteria you can score/i, 'Forge step 4 must require three to six scorable criteria before trying');
+  assert.match(multiAttemptLine, /score each attempt against each criterion/i, 'Forge step 4 must require scoring each attempt against each criterion');
+  assert.doesNotMatch(multiAttemptLine, /judge|another model/i, 'Forge step 4 must not require a judge from another model');
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);
