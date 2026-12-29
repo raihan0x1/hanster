@@ -357,6 +357,7 @@ export function checkSuite(root = REPO_ROOT) {
   const agyPlugin = readJson('plugin.json', errors, root);
   const agyHooks = readJson('hooks.json', errors, root);
   const ccHooks = readJson('hooks/claude-codex-hooks.json', errors, root);
+  const codexHooks = readJson('hooks/codex-hooks.json', errors, root);
 
   if (claudePlugin && codexPlugin && claudePlugin.version !== codexPlugin.version) {
     errors.push(`Plugin version mismatch: .claude-plugin (${claudePlugin.version}) vs .codex-plugin (${codexPlugin.version}).`);
@@ -372,6 +373,10 @@ export function checkSuite(root = REPO_ROOT) {
     }
   } else if (claudePlugin) {
     errors.push('.claude-plugin/plugin.json must declare a skills array.');
+  }
+
+  if (codexPlugin && codexPlugin.hooks !== './hooks/codex-hooks.json') {
+    errors.push(`.codex-plugin/plugin.json hooks must point to "./hooks/codex-hooks.json" (got "${codexPlugin.hooks}").`);
   }
 
   if (agyPlugin && !agyPlugin.name) {
@@ -402,6 +407,7 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/guard-install-isolation.mjs',
     'hooks/session-context.mjs',
     'hooks/opencode-guards.mjs',
+    'hooks/codex-hooks.json',
     'docs/adr/0001-self-contained-suite.md',
     'docs/adr/0002-three-tier-architecture.md',
     'docs/adr/0003-flow-map-and-design-reference.md',
@@ -441,24 +447,43 @@ export function checkSuite(root = REPO_ROOT) {
       errors.push('hooks.json guard-secrets matcher must include grep_search.');
     }
   }
-  if (ccHooks) {
-    const raw = JSON.stringify(ccHooks);
+  for (const [manifestRel, manifestObj] of [
+    ['hooks/claude-codex-hooks.json', ccHooks],
+    ['hooks/codex-hooks.json', codexHooks],
+  ]) {
+    if (!manifestObj) continue;
+    const raw = JSON.stringify(manifestObj);
     for (const m of raw.matchAll(/hooks\/([a-z0-9-]+\.mjs)/g)) {
       if (!existsSync(join(root, 'hooks', m[1]))) {
-        errors.push(`hooks/claude-codex-hooks.json references missing hook script: hooks/${m[1]}`);
+        errors.push(`${manifestRel} references missing hook script: hooks/${m[1]}`);
       }
     }
-    const ccSecretsGroup = (ccHooks.hooks?.PreToolUse || []).find((g) =>
+    const secretsGroup = (manifestObj.hooks?.PreToolUse || []).find((g) =>
       (g.hooks || []).some((h) => String(h.command || '').includes('guard-secrets.mjs'))
     );
-    if (!ccSecretsGroup || !String(ccSecretsGroup.matcher || '').split('|').includes('Grep')) {
-      errors.push('hooks/claude-codex-hooks.json guard-secrets matcher must include Grep.');
+    if (!secretsGroup || !String(secretsGroup.matcher || '').split('|').includes('Grep')) {
+      errors.push(`${manifestRel} guard-secrets matcher must include Grep.`);
     }
-    for (const group of ccHooks.hooks?.PreToolUse || []) {
+    for (const group of manifestObj.hooks?.PreToolUse || []) {
       const matchers = String(group.matcher || '').split('|').filter(Boolean);
       if (matchers.includes('Bash') && !matchers.includes('PowerShell')) {
-        errors.push(`hooks/claude-codex-hooks.json PreToolUse matcher "${group.matcher}" includes Bash without PowerShell.`);
+        errors.push(`${manifestRel} PreToolUse matcher "${group.matcher}" includes Bash without PowerShell.`);
       }
+      if (manifestRel === 'hooks/codex-hooks.json') {
+        for (const h of group.hooks || []) {
+          const cmd = String(h.command || '');
+          if (/hooks\/guard-[a-z0-9-]+\.mjs/.test(cmd) && !/--client\s+codex\b/.test(cmd)) {
+            errors.push(`${manifestRel} guard hook command must pass "--client codex": ${cmd}`);
+          }
+        }
+      }
+    }
+  }
+  if (ccHooks && codexHooks) {
+    const ccMatchers = (ccHooks.hooks?.PreToolUse || []).map((g) => g.matcher);
+    const codexMatchers = (codexHooks.hooks?.PreToolUse || []).map((g) => g.matcher);
+    if (JSON.stringify(ccMatchers) !== JSON.stringify(codexMatchers)) {
+      errors.push(`hooks/codex-hooks.json PreToolUse matchers [${codexMatchers.join(', ')}] do not match hooks/claude-codex-hooks.json [${ccMatchers.join(', ')}].`);
     }
   }
 

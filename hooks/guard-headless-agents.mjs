@@ -294,12 +294,30 @@ function checkCodeArgv(rawBin, rawArgs, ctx) {
   return null;
 }
 
+function codeCallOptions(runtime = '', filePath = '', content = '') {
+  const rt = String(runtime || '').toLowerCase();
+  const ext = String(filePath || '').toLowerCase();
+  const isRuby = rt === 'ruby' || /\.rb$/.test(ext) || /^#![^\n]*\bruby\b/.test(content);
+  const isPerl = rt === 'perl' || /\.pl$/.test(ext) || /^#![^\n]*\bperl\b/.test(content);
+  return {
+    allowBacktickExec: isRuby || isPerl,
+    allowPercentX: isRuby,
+  };
+}
+
 function scanCodeText(code, ctx) {
   if (!code) return null;
   if (ctx.depth > MAX_DEPTH) return reasonForDepthExceeded(ctx.sourceLabel);
-  for (const { name, body } of extractCodeCalls(code)) {
+  for (const { name, body } of extractCodeCalls(code, ctx.codeOpts)) {
     if (/\bprobe-live-guards\.mjs\b/.test(body)) {
       return reasonForProbe(ctx.sourceLabel);
+    }
+    if (name === 'backtick' || name === 'percentX') {
+      if (body) {
+        const hit = checkCommandText(body, { ...ctx, depth: ctx.depth + 1 });
+        if (hit) return hit;
+      }
+      continue;
     }
     if (name === 'exec' || name === 'execSync' || name === 'system' || name === 'popen') {
       const allStrs = extractStringLiterals(body);
@@ -420,6 +438,7 @@ function checkCommandText(command, ctx) {
         cwd: seg.cwd,
         sourceLabel: seg.sourceLabel,
         depth: seg.depth + 1,
+        codeOpts: codeCallOptions(seg.inlineCode.runtime, '', seg.inlineCode.code),
       });
       if (hit) return hit;
     }
@@ -432,6 +451,7 @@ function checkCommandText(command, ctx) {
           scriptDir: dirname(script.path),
           sourceLabel: script.rawPath,
           depth: script.depth + 1,
+          codeOpts: codeCallOptions(seg.cmd, script.path, script.content),
         });
         if (hit) return hit;
       }
@@ -445,6 +465,7 @@ function checkCommandText(command, ctx) {
         cwd: ctx.cwd,
         sourceLabel: hd.targetFile || 'heredoc',
         depth: hd.depth + 1,
+        codeOpts: codeCallOptions(hd.cmd, hd.targetFile, hd.body),
       });
       if (hit) return hit;
     }

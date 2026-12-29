@@ -93,7 +93,7 @@ async function test(name, fn) {
   }
 }
 
-function runHook(scriptRel, payload, envExtra = {}) {
+function runHook(scriptRel, payload, envExtra = {}, extraArgs = []) {
   const env = { ...process.env };
   // Keep hook tests hermetic with respect to inherited USERPROFILE.
   if (process.platform === 'win32') env.USERPROFILE = userInfo().homedir;
@@ -102,7 +102,7 @@ function runHook(scriptRel, payload, envExtra = {}) {
     if (v === undefined) delete env[k];
     else env[k] = v;
   }
-  const out = execFileSync(process.execPath, [join(REPO_ROOT, scriptRel)], {
+  const out = execFileSync(process.execPath, [join(REPO_ROOT, scriptRel), ...extraArgs], {
     input: typeof payload === 'string' ? payload : JSON.stringify(payload),
     encoding: 'utf8',
     env,
@@ -3463,6 +3463,212 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents unwraps cmd start/call and env -S/--split-string on both Bash and PowerShell', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-start-env-'));
+  try {
+    const subDir = join(scratch, 'sub');
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(join(subDir, 'launch.sh'), '#!/usr/bin/env bash\nclaude -p hi\n');
+
+    const guarded = [
+      // Item 1: cmd start / bare start / start flags & quoted title / call
+      'cmd /c start claude -p hi',
+      'cmd /c start /b claude -p hi',
+      'start "" claude -p hi',
+      'start claude -p hi',
+      'cmd /c call claude -p hi',
+      'cmd /c start /b /min /max /wait /i "Window Title" claude -p hi',
+      `cmd /c start /d "${subDir}" ./launch.sh`,
+      'start /b "" codex exec hi',
+      'cmd.exe /c "start /b claude -p hi"',
+      `start -FilePath claude -ArgumentList '-p','hi'`,
+      // Item 2: env -S and env --split-string
+      "env -S 'claude -p hi'",
+      "env --split-string='claude -p hi'",
+      "env --split-string 'claude -p hi'",
+      "env -iS 'FOO=1 claude -p hi'",
+      `env -S 'bash -c "claude -p hi"'`,
+      "env --split-string='codex exec hi'",
+    ];
+
+    for (const cmd of guarded) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const cc = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.equal(
+          cc.hookSpecificOutput?.permissionDecision,
+          'ask',
+          `Expected Claude ask on ${toolName} for: ${cmd}`
+        );
+
+        const codex = runHook(
+          'hooks/guard-headless-agents.mjs',
+          { cwd: scratch, tool_name: toolName, tool_input: { command: cmd } },
+          {},
+          ['--client', 'codex']
+        );
+        assert.equal(
+          codex.hookSpecificOutput?.permissionDecision,
+          'deny',
+          `Expected Codex deny on ${toolName} for: ${cmd}`
+        );
+      }
+
+      const agy = runHook('hooks/guard-headless-agents.mjs', {
+        conversationId: 'c-start-env',
+        cwd: scratch,
+        toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+      });
+      assert.equal(agy.decision, 'deny', `Expected Antigravity deny for: ${cmd}`);
+    }
+
+    const allowed = [
+      'cmd /c start "" notepad.exe',
+      'cmd /c dir',
+      'cmd /c start /b /min /wait "" notepad.exe',
+      'cmd /c start /?',
+      'cmd /c call :subroutine',
+      "env -S 'ls -la'",
+      "env --split-string='FOO=1 ls -la'",
+    ];
+    for (const cmd of allowed) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const res = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.deepEqual(res, {}, `Expected allow on ${toolName} for: ${cmd}`);
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents catches paren-free perl/ruby exec, ruby backticks, and ruby %x(...) on both Bash and PowerShell', () => {
+  const guarded = [
+    `perl -e 'exec "claude -p hi"'`,
+    "ruby -e '`claude -p hi`'",
+    `ruby -e 'exec "claude -p hi"'`,
+    `ruby -e '%x(claude -p hi)'`,
+    `ruby -e '%x{claude -p hi}'`,
+    "perl -e '`claude -p hi`'",
+  ];
+
+  for (const cmd of guarded) {
+    for (const toolName of ['Bash', 'PowerShell']) {
+      const cc = runHook('hooks/guard-headless-agents.mjs', {
+        cwd: REPO_ROOT,
+        tool_name: toolName,
+        tool_input: { command: cmd },
+      });
+      assert.equal(
+        cc.hookSpecificOutput?.permissionDecision,
+        'ask',
+        `Expected Claude ask on ${toolName} for: ${cmd}`
+      );
+
+      const codex = runHook(
+        'hooks/guard-headless-agents.mjs',
+        { cwd: REPO_ROOT, tool_name: toolName, tool_input: { command: cmd } },
+        {},
+        ['--client', 'codex']
+      );
+      assert.equal(
+        codex.hookSpecificOutput?.permissionDecision,
+        'deny',
+        `Expected Codex deny on ${toolName} for: ${cmd}`
+      );
+    }
+  }
+
+  const allowed = [
+    `perl -e 'exec "ls -la"'`,
+    "ruby -e '`ls -la`'",
+    `ruby -e 'exec "ls -la"'`,
+    `ruby -e '%x(ls -la)'`,
+    "node -e 'console.log(`claude -p hi`)'",
+  ];
+  for (const cmd of allowed) {
+    for (const toolName of ['Bash', 'PowerShell']) {
+      const res = runHook('hooks/guard-headless-agents.mjs', {
+        cwd: REPO_ROOT,
+        tool_name: toolName,
+        tool_input: { command: cmd },
+      });
+      assert.deepEqual(res, {}, `Expected allow on ${toolName} for: ${cmd}`);
+    }
+  }
+});
+
+await test('codex plugin hooks manifest passes --client codex and check-suite validates hooks/codex-hooks.json', () => {
+  const codexPlugin = JSON.parse(readFileSync(join(REPO_ROOT, '.codex-plugin/plugin.json'), 'utf8'));
+  assert.equal(codexPlugin.hooks, './hooks/codex-hooks.json');
+
+  const codexHooks = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks/codex-hooks.json'), 'utf8'));
+  const preCmds = codexHooks.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
+  assert.ok(preCmds.length >= 5, 'Expected all PreToolUse guard hooks in hooks/codex-hooks.json');
+  for (const cmd of preCmds) {
+    assert.match(cmd, /--client codex\b/, `Expected --client codex in Codex plugin hook: ${cmd}`);
+  }
+
+  // Simulating Codex plugin hook invocation (--client codex, no env vars): must emit deny (never ask) on headless & malformed stdin
+  for (const bad of ['', '{broken json', 'null']) {
+    const res = runHook('hooks/guard-headless-agents.mjs', bad, {}, ['--client', 'codex']);
+    assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected Codex deny on malformed input "${bad}"`);
+    assert.equal(res.decision, undefined, `Expected pure Codex PreToolUse shape on "${bad}"`);
+  }
+
+  // install.mjs --agents codex --with-hooks matches hooks/codex-hooks.json
+  const runner = createInstallRunner();
+  try {
+    runner.runInstall({ agents: ['codex'], withHooks: true });
+    const installed = JSON.parse(readFileSync(join(runner.home, '.codex/hooks.json'), 'utf8')).hooks;
+    assert.deepEqual(
+      installed.PreToolUse.map((g) => g.matcher),
+      codexHooks.hooks.PreToolUse.map((g) => g.matcher)
+    );
+    const installedCmds = installed.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
+    assert.ok(installedCmds.every((c) => c.includes('--client codex')));
+  } finally {
+    runner.cleanup();
+  }
+
+  // check-suite rejects hooks/codex-hooks.json missing --client codex or missing PowerShell matcher
+  const fixture = mkdtempSync(join(tmpdir(), 'hanster-codex-hooks-'));
+  try {
+    for (const rel of [
+      'skills', 'rules', 'scripts', 'docs', 'hooks', '.claude-plugin', '.codex-plugin', '.agents',
+      'plugin.json', 'hooks.json', 'LICENSE', 'NOTICE.md', 'GLOSSARY.md', 'README.md',
+    ]) {
+      cpSync(join(REPO_ROOT, rel), join(fixture, rel), { recursive: true });
+    }
+    const codexHooksPath = join(fixture, 'hooks/codex-hooks.json');
+    const orig = readFileSync(codexHooksPath, 'utf8');
+    writeFileSync(codexHooksPath, orig.replace(' --client codex', ''));
+    const missingClient = checkSuite(fixture);
+    assert.equal(missingClient.ok, false);
+    assert.ok(
+      missingClient.errors.some((e) => e.includes('hooks/codex-hooks.json guard hook command must pass "--client codex"')),
+      `Expected missing --client codex error, got:\n${missingClient.errors.join('\n')}`
+    );
+
+    writeFileSync(codexHooksPath, orig.replaceAll('Bash|PowerShell', 'Bash'));
+    const missingPs = checkSuite(fixture);
+    assert.equal(missingPs.ok, false);
+    assert.ok(
+      missingPs.errors.some((e) => e.includes('hooks/codex-hooks.json PreToolUse matcher') && e.includes('without PowerShell')),
+      `Expected missing PowerShell matcher error for hooks/codex-hooks.json, got:\n${missingPs.errors.join('\n')}`
+    );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
   }
 });
 

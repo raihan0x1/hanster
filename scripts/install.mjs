@@ -173,7 +173,8 @@ function syncAgentHooks(agent, dest, repoRoot, { dryRun, uninstall, actions, bac
     const ss = stripHanster(hooksObj.SessionStart);
     const pre = stripHanster(hooksObj.PreToolUse);
     if (!uninstall) {
-      const manifest = loadHookManifest(repoRoot, join('hooks', 'claude-codex-hooks.json'), nodeBin, clientFlag);
+      const manifestRel = agent === 'codex' ? join('hooks', 'codex-hooks.json') : join('hooks', 'claude-codex-hooks.json');
+      const manifest = loadHookManifest(repoRoot, manifestRel, nodeBin, clientFlag);
       ss.push(...(manifest.SessionStart || []));
       pre.push(...(manifest.PreToolUse || []));
     }

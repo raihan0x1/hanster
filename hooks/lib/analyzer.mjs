@@ -15,13 +15,13 @@ const ANALYZER_POWERSHELL_BINS = new Set(['pwsh', 'powershell']);
 const ANALYZER_CODE_RUNTIMES = new Set(['node', 'bun', 'deno', 'tsx', 'python', 'python3', 'ruby', 'perl']);
 const ANALYZER_NPX_BINS = new Set(['npx', 'bunx', 'pnpx']);
 const ANALYZER_TRANSPARENT_WRAPPERS = new Set([
-  'sudo', 'doas', 'env', 'command', 'exec', 'time', 'timeout', 'nice', 'nohup', 'xargs', 'parallel', 'setsid', 'chrt',
+  'sudo', 'doas', 'command', 'exec', 'time', 'timeout', 'nice', 'nohup', 'xargs', 'parallel', 'setsid', 'chrt',
 ]);
 const ANALYZER_SHELL_KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!']);
 const ANALYZER_RTK_PASSTHROUGH_SUBCOMMANDS = new Set(['bypass', 'proxy', 'err', 'summary']);
 const ANALYZER_SHELL_LONG_OPT_WITH_VALUE = new Set(['--rcfile', '--init-file']);
 const ANALYZER_WRAPPER_OPT_WITH_VALUE =
-  /^-[A-Za-z]*[uUgCsIa]$|^--(?:unset|chdir|split-string|user|group|signal|kill-after|max-args|max-procs|replace)$/;
+  /^-[A-Za-z]*[uUgCIa]$|^--(?:unset|chdir|user|group|signal|kill-after|max-args|max-procs|replace)$/;
 const ANALYZER_NPX_VALUE_FLAGS = new Set(['-p', '--package', '--node-arg', '--cache', '--userconfig', '--prefix']);
 const ANALYZER_RUNTIME_VALUE_FLAGS = new Set([
   '-r', '--require', '--preload', '--import', '--conditions', '--input-type', '--loader', '--experimental-loader',
@@ -40,6 +40,14 @@ const ANALYZER_START_PROCESS_VALUE_FLAGS = new Set([
   '-credential', '-cred', '-domain', '-redirectstandarderror', '-rse', '-redirectstandardinput', '-rsi',
   '-redirectstandardoutput', '-rso', '-verb', '-windowstyle', '-ws', '-environment', '-username',
 ]);
+const ANALYZER_CMD_START_BOOL_FLAGS = new Set([
+  '/b', '/i', '/min', '/max', '/wait', '/w', '/separate', '/shared',
+  '/low', '/normal', '/high', '/realtime', '/abovenormal', '/belownormal',
+]);
+const ANALYZER_CMD_START_VALUE_FLAGS = new Set(['/d', '/node', '/affinity', '/machine']);
+const ANALYZER_PS_START_FLAG_RE =
+  /^-(?:fp|filepath|args|argumentlist|wd|workdir|workingdirectory|nonewwindow|wait|passthru|windowstyle|ws|verb|credential|cred|redirectstandard(?:error|input|output)|rse|rsi|rso)(?:[:=]|$)/i;
+const ANALYZER_PAREN_FREE_SPAWN_NAMES = new Set(['exec', 'system']);
 const ANALYZER_NON_EXEC_HEREDOC_CMDS = new Set([
   'git', 'gh', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'jq', 'sort', 'wc', 'diff',
   'tr', 'cut', 'head', 'tail', 'pgrep', 'pkill', 'echo', 'printf',
@@ -625,8 +633,9 @@ function unwrapPackageRunner(rawArgs, wrappers) {
 // timeout, nice, nohup, xargs, parallel, setsid, stdbuf, script, ionice, chrt, taskset, flock, busybox, su, runuser,
 // rtk, npx/bunx/pnpx/pnpm dlx/yarn dlx/npm exec) from clean words.
 export function unwrapSegment(cleanWords, assignmentsOut = null) {
-  const rawTokens = cleanWords;
+  let rawTokens = cleanWords;
   const wrappers = [];
+  let envSplitCount = 0;
   let i = 0;
   while (i < rawTokens.length) {
     const rawTok = rawTokens[i];
@@ -911,6 +920,67 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
         continue;
       }
       return null;
+    }
+
+    if (tok === 'env') {
+      wrappers.push('env');
+      let j = i + 1;
+      let splitUsed = false;
+      while (j < rawTokens.length) {
+        const rawArg = rawTokens[j];
+        const a = unquoteShellWord(rawArg);
+        if (a === '--') {
+          j++;
+          break;
+        }
+        if (a === '-') {
+          j++;
+          continue;
+        }
+        let splitStr = null;
+        let afterSplitIdx = j + 1;
+        if (a === '--split-string' && rawTokens[j + 1] !== undefined) {
+          splitStr = unquoteShellWord(rawTokens[j + 1]);
+          afterSplitIdx = j + 2;
+        } else if (a.startsWith('--split-string=')) {
+          splitStr = a.slice('--split-string='.length);
+          afterSplitIdx = j + 1;
+        } else if (/^-[iv0]*S/.test(a)) {
+          const sIdx = a.indexOf('S');
+          if (sIdx === a.length - 1) {
+            if (rawTokens[j + 1] !== undefined) {
+              splitStr = unquoteShellWord(rawTokens[j + 1]);
+              afterSplitIdx = j + 2;
+            }
+          } else {
+            splitStr = a.slice(sIdx + 1);
+            afterSplitIdx = j + 1;
+          }
+        }
+        if (splitStr !== null && envSplitCount < 4) {
+          envSplitCount++;
+          const splitTokens = tokenizeBalancedWords(splitStr);
+          rawTokens = [...splitTokens, ...rawTokens.slice(afterSplitIdx)];
+          j = 0;
+          splitUsed = true;
+          continue;
+        }
+        if (
+          /^-[uCPa]$/.test(a) ||
+          /^--(?:unset|chdir|argv0|default-signal|ignore-signal|block-signal)$/.test(a)
+        ) {
+          j += 2;
+          continue;
+        }
+        if (a.startsWith('-')) {
+          j++;
+          continue;
+        }
+        break;
+      }
+      i = j;
+      if (splitUsed && i >= rawTokens.length) return null;
+      continue;
     }
 
     if (ANALYZER_TRANSPARENT_WRAPPERS.has(tok)) {
@@ -1500,6 +1570,81 @@ function parseStartProcessArgs(rawArgs) {
   return { filePath, argTokens, workingDir };
 }
 
+function isQuotedShellToken(raw) {
+  return (
+    raw.length >= 2 &&
+    ((raw[0] === '"' && raw[raw.length - 1] === '"') || (raw[0] === "'" && raw[raw.length - 1] === "'"))
+  );
+}
+
+function parseCmdStartArgs(rawArgs) {
+  // In PowerShell, `start` is an alias for `Start-Process`; delegate if PowerShell named flags are used.
+  if (rawArgs.some((r) => ANALYZER_PS_START_FLAG_RE.test(unquoteShellWord(r)))) {
+    const sp = parseStartProcessArgs(rawArgs);
+    return { cmdTokens: sp.filePath ? [sp.filePath, ...sp.argTokens] : [], workingDir: sp.workingDir };
+  }
+
+  let workingDir = '';
+  let skippedTitle = false;
+  let i = 0;
+  while (i < rawArgs.length) {
+    const raw = rawArgs[i];
+    const a = unquoteShellWord(raw);
+    const lower = a.toLowerCase();
+    if (lower === '/?' || lower === '--help' || lower === '-h') {
+      return { cmdTokens: [], workingDir };
+    }
+    if (lower === '/d') {
+      if (rawArgs[i + 1] !== undefined) workingDir = unquotePathWord(rawArgs[++i]);
+      i++;
+      continue;
+    }
+    if (/^\/d[:=]/i.test(a)) {
+      workingDir = unquotePathWord(raw.slice(3));
+      i++;
+      continue;
+    }
+    if (ANALYZER_CMD_START_VALUE_FLAGS.has(lower)) {
+      if (rawArgs[i + 1] !== undefined) i++;
+      i++;
+      continue;
+    }
+    if (ANALYZER_CMD_START_BOOL_FLAGS.has(lower)) {
+      i++;
+      continue;
+    }
+    // Windows `start` treats the first quoted argument before the command as the window title
+    // (e.g. `start "" claude -p hi` or `start "My Title" /b claude -p hi`).
+    if (!skippedTitle && isQuotedShellToken(raw)) {
+      if (a === '') {
+        skippedTitle = true;
+        i++;
+        continue;
+      }
+      let look = i + 1;
+      while (look < rawArgs.length) {
+        const la = unquoteShellWord(rawArgs[look]).toLowerCase();
+        if (ANALYZER_CMD_START_VALUE_FLAGS.has(la)) {
+          look += 2;
+          continue;
+        }
+        if (ANALYZER_CMD_START_BOOL_FLAGS.has(la) || /^\/d[:=]/i.test(la)) {
+          look++;
+          continue;
+        }
+        break;
+      }
+      if (look < rawArgs.length && !unquoteShellWord(rawArgs[look]).startsWith('-')) {
+        skippedTitle = true;
+        i++;
+        continue;
+      }
+    }
+    break;
+  }
+  return { cmdTokens: rawArgs.slice(i), workingDir };
+}
+
 function addWrittenPath(rawPath, currentDir, writtenPaths) {
   if (!rawPath || !writtenPaths) return;
   const expanded = expandHomePath(unquotePathWord(rawPath));
@@ -1710,7 +1855,9 @@ export function resolveScriptFile(
 }
 
 // Extracts top-level (non-string, non-comment) process-spawn/exec call argument lists from JS/TS/Python/Ruby/Perl source.
-export function extractCodeCalls(code) {
+// When `allowBacktickExec` / `allowPercentX` are set (Ruby/Perl), also extracts backtick and `%x(...)` shell executions.
+export function extractCodeCalls(code, options = {}) {
+  const { allowBacktickExec = false, allowPercentX = false } = options;
   const calls = [];
   let inSingle = false;
   let inDouble = false;
@@ -1760,8 +1907,58 @@ export function extractCodeCalls(code) {
       continue;
     }
     if (ch === '`') {
+      if (allowBacktickExec) {
+        let m = i + 1;
+        let esc = false;
+        const limit = Math.min(code.length, i + 2000);
+        for (; m < limit; m++) {
+          const c = code[m];
+          if (esc) {
+            esc = false;
+            continue;
+          }
+          if (c === '\\') {
+            esc = true;
+            continue;
+          }
+          if (c === '`') break;
+        }
+        if (m < limit && code[m] === '`') {
+          calls.push({ name: 'backtick', body: code.slice(i + 1, m) });
+          i = m;
+          continue;
+        }
+      }
       inTemplate = true;
       continue;
+    }
+    if (allowPercentX && ch === '%' && next === 'x' && i + 2 < code.length && !/[A-Za-z0-9_\s]/.test(code[i + 2])) {
+      const open = code[i + 2];
+      const pairs = { '(': ')', '[': ']', '{': '}', '<': '>' };
+      const close = pairs[open] || open;
+      const paired = Boolean(pairs[open]);
+      let m = i + 3;
+      let depth = 1;
+      let esc = false;
+      const limit = Math.min(code.length, i + 2000);
+      for (; m < limit && depth > 0; m++) {
+        const c = code[m];
+        if (esc) {
+          esc = false;
+          continue;
+        }
+        if (c === '\\') {
+          esc = true;
+          continue;
+        }
+        if (paired && c === open) depth++;
+        else if (c === close) depth--;
+      }
+      if (depth === 0) {
+        calls.push({ name: 'percentX', body: code.slice(i + 3, m - 1) });
+        i = m - 1;
+        continue;
+      }
     }
     if (/[A-Za-z_$]/.test(ch)) {
       let j = i + 1;
@@ -1803,6 +2000,40 @@ export function extractCodeCalls(code) {
           if (depth === 0) {
             calls.push({ name: ident, body: code.slice(k + 1, m - 1) });
           }
+        } else if (
+          ANALYZER_PAREN_FREE_SPAWN_NAMES.has(ident) &&
+          k > j &&
+          k < code.length &&
+          (code[k] === '"' || code[k] === "'")
+        ) {
+          let m = k;
+          let s1 = false;
+          let s2 = false;
+          let esc = false;
+          const limit = Math.min(code.length, k + 2000);
+          for (; m < limit; m++) {
+            const c = code[m];
+            if (esc) {
+              esc = false;
+              continue;
+            }
+            if (s1 || s2) {
+              if (c === '\\') {
+                esc = true;
+                continue;
+              }
+              if (s1 && c === "'") s1 = false;
+              else if (s2 && c === '"') s2 = false;
+              continue;
+            }
+            if (c === "'") s1 = true;
+            else if (c === '"') s2 = true;
+            else if (c === ';' || c === '\n' || c === ')' || c === '}') break;
+          }
+          const body = code.slice(k, m).trim();
+          if (body) calls.push({ name: ident, body });
+          i = Math.max(j - 1, m - 1);
+          continue;
         }
       }
       i = j - 1;
@@ -2333,6 +2564,49 @@ export function analyzeShellCommand(command, options = {}) {
           stageDepth + 1,
           stageFromEvalOrC
         );
+      }
+      return nextCwd;
+    }
+
+    if (cmd === 'start' && !rawCmd.includes('/') && !rawCmd.includes('\\')) {
+      const st = parseCmdStartArgs(rawArgs);
+      const effectiveDir = st.workingDir
+        ? resolve(currentDir, expandHomePath(st.workingDir))
+        : currentDir;
+      if (st.cmdTokens.length) {
+        analyzeStageWords(
+          st.cmdTokens,
+          '',
+          effectiveDir,
+          0,
+          0,
+          1,
+          [],
+          stageSourceLabel || cmd,
+          stageDepth + 1,
+          stageFromEvalOrC
+        );
+      }
+      return nextCwd;
+    }
+
+    if (cmd === 'call' && !rawCmd.includes('/') && !rawCmd.includes('\\')) {
+      if (rawArgs.length) {
+        const first = unquoteShellWord(rawArgs[0]);
+        if (first && first !== '/?' && !first.startsWith(':')) {
+          analyzeStageWords(
+            rawArgs,
+            '',
+            currentDir,
+            0,
+            0,
+            1,
+            [],
+            stageSourceLabel || cmd,
+            stageDepth + 1,
+            stageFromEvalOrC
+          );
+        }
       }
       return nextCwd;
     }
