@@ -49,14 +49,17 @@ Seed only the blocks matching the detected stack. Never duplicate rules already 
 
 ## 3. `CONSTRAINTS.md` (Only When Real Gates Exist)
 
+Pair every standard with the exact runnable command that checks it. An `enforced` check command must fail (non-zero exit) when the standard is violated; a command that only prints a number is not enforcement. If a standard has no runnable failing check, mark **Status** as `unverified / judgement-only` — never present it as `enforced`. See [constraints-example.md](./constraints-example.md) for a filled-in example.
+
 ```md
 # Project Constraints
 
-Do not add lint/type suppressions, skip tests, weaken assertions, or leave stubs to reach green.
+Do not add lint/type suppressions, skip tests, weaken assertions, or lower thresholds to reach green.
 
-| Constraint | Reason | Enforcement |
-|---|---|---|
-| <observable threshold or invariant> | <what breaks if lowered> | `<exact command or check>` |
+| Standard | Reason | Check command | Status |
+|---|---|---|---|
+| <observable threshold or invariant> | <what breaks if lowered> | `<exact runnable command>` | `enforced` |
+| <judgement-only standard without a check> | <what breaks if ignored> | `none (review only)` | `unverified / judgement-only` |
 ```
 
 ## 4. `DESIGN.md` (UI Repos Only)
