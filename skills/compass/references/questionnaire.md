@@ -1,6 +1,8 @@
-# External Questionnaire Example
+# External Questionnaire Examples
 
-Use this shape when a **What I need from you** item or open decision requires an answer from someone other than the user. Write one message per recipient so the user can copy-paste and send it as is.
+Use these shapes when a **What I need from you** item or open decision requires an answer from someone other than the user. Write one message per recipient so the user can copy-paste and send it as is.
+
+## Fog-mode example (with Decision Map)
 
 ```md
 **For:** Finance Ops Lead
@@ -17,4 +19,19 @@ We are adding automated monthly invoices to the customer portal so renewals no l
 2. **Tax ID placement on PDF receipts** *(unblocks Decision Map: Tax receipt format)*
    Please reply with the exact legal entity line and tax registration number format required on customer receipts (text string or sample header).
    - **Recommendation:** Use the same header currently printed on manual quarterly statements so both templates stay consistent.
+```
+
+## One-shot example (no map)
+
+```md
+**For:** Platform Security Lead
+**Needed by:** Tuesday noon — unblocks **Webhook signing secret** before we wire the payment callback.
+
+We are connecting Stripe webhooks to the checkout service. One external prerequisite needs Security sign-off before we configure staging.
+
+1. **Staging webhook signing secret** *(unblocks What I need from you: Webhook signing secret)*
+   Should we use a shared staging secret from Vault or generate a per-environment secret? Reply with **A**, **B**, or the Vault path.
+   - **A.** Shared staging secret from Vault
+   - **B.** Dedicated per-environment secret
+   - **Recommendation:** **B (dedicated secret)** — keeps staging rotation independent from other environments.
 ```

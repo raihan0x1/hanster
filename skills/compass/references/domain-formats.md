@@ -63,4 +63,4 @@ Keep the map as a concise index (1 line per decision), stored in the project tra
   - <Explicit exclusion>
 ```
 
-When a **What I need from you** item or open decision requires an answer from another person, draft one copy-pasteable questionnaire per recipient (see [questionnaire.md](./questionnaire.md)) and route returned answers back into this map.
+When one of this map's **What I need from you** items or open decisions needs another person's answer, turn it into a copy-pasteable questionnaire per recipient (see [questionnaire.md](./questionnaire.md)) and route returned answers back into this map.
