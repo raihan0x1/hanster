@@ -1837,21 +1837,21 @@ await test('forge documents pre-work drift check and reversible deviation loggin
   );
   assert.match(
     groundSection,
-    /drifted[\s\S]*plan[\s\S]*agreed behavior[\s\S]*log[\s\S]*\/slice/i,
-    'forge section 1 must direct a logged small plan update keeping agreed behavior, or returning to /slice when the decision changes'
+    /drifted[\s\S]*plan[\s\S]*agreed behavior[\s\S]*log[\s\S]*\.scratch\/<task>\/decisions\.md[^\n]*creat[^\n]*append-only[\s\S]*\/slice/i,
+    'forge section 1 must direct a logged small plan update keeping agreed behavior (creating .scratch/<task>/decisions.md if needed and keeping it append-only), or returning to /slice when the decision changes'
   );
 
   const closeOutSection = forgeMd.match(/## 5\. Close Out([\s\S]*)$/)?.[1] || '';
   assert.ok(closeOutSection, 'forge SKILL.md must contain section 5 (Close Out)');
   assert.match(
     closeOutSection,
-    /\.scratch\/<task>\/decisions\.md[\s\S]*ticket said X, did Y, why, how to revisit/i,
-    'forge section 5 must log ticket deviations in .scratch/<task>/decisions.md using "ticket said X, did Y, why, how to revisit"'
+    /\.scratch\/<task>\/decisions\.md[^\n]*creat[^\n]*append-only[\s\S]*ticket said X, did Y, why, how to revisit/i,
+    'forge section 5 must log ticket deviations in .scratch/<task>/decisions.md (creating it if needed and keeping it append-only) using "ticket said X, did Y, why, how to revisit"'
   );
   assert.match(
     closeOutSection,
     /reversible[\s\S]*Stop Point/i,
-    'forge section 5 must pick the most reversible option for uncovered choices while keeping irreversible/scope-changing choices at the Stop Point'
+    'forge section 5 must pick the most reversible path for uncovered decisions while pausing one-way or scope-altering calls at the Stop Point'
   );
   assert.match(
     closeOutSection,
@@ -1863,12 +1863,12 @@ await test('forge documents pre-work drift check and reversible deviation loggin
   assert.ok(mitSection, 'NOTICE.md must contain Section 2 (Third-Party Material Under MIT)');
   assert.match(
     mitSection,
-    /\*\*`Neeeophytee\/finding-unknowns-skills`\*\* — https:\/\/github\.com\/Neeeophytee\/finding-unknowns-skills\n\s+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Neeeophytee`\n\s+- \*\*Synthesized concepts:\*\*[^\n]*`implementation-notes`/m,
+    /^- \*\*`Neeeophytee\/finding-unknowns-skills`[^\n]*\*\* — https:\/\/github\.com\/Neeeophytee\/finding-unknowns-skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Neeeophytee`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?implementation-notes`?/m,
     'NOTICE.md Section 2 must credit Neeeophytee/finding-unknowns-skills (MIT, implementation-notes)'
   );
   assert.match(
     mitSection,
-    /\*\*`coleam00\/skills`\*\* — https:\/\/github\.com\/coleam00\/skills\n\s+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`\n\s+- \*\*Synthesized concepts:\*\*[^\n]*`piv-implement-issue`/m,
+    /^- \*\*`coleam00\/skills`[^\n]*\*\* — https:\/\/github\.com\/coleam00\/skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?piv-implement-issue`?/m,
     'NOTICE.md Section 2 must credit coleam00/skills (MIT, piv-implement-issue)'
   );
 });
