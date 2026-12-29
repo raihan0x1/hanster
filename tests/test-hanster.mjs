@@ -2423,8 +2423,8 @@ await test('model-router docs cover routing table, single-subscription rows, mid
 });
 
 await test('forge documents pre-work drift check and reversible deviation logging with matching MIT NOTICE entries', () => {
-  const forgeMd = readFileSync(join(REPO_ROOT, 'skills/forge/SKILL.md'), 'utf8');
-  const noticeMd = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
+  const forgeMd = readFileSync(join(REPO_ROOT, 'skills/forge/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const noticeMd = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8').replace(/\r\n/g, '\n');
 
   const groundSection = forgeMd.match(/## 1\. Ground before writing([\s\S]*?)## 2\./)?.[1] || '';
   assert.ok(groundSection, 'forge SKILL.md must contain section 1 (Ground before writing)');
