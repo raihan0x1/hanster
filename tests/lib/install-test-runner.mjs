@@ -5,7 +5,11 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { agentGlobalRuleTargets, agentHookTargets, agentSkillDirs, runInstall } from '../../scripts/install.mjs';
 
-const originalHomes = [userInfo().homedir, process.env.HOME, process.env.USERPROFILE].filter(Boolean);
+const originalHomes = [
+  userInfo().homedir,
+  process.env.HOME,
+  process.platform === 'win32' ? process.env.USERPROFILE : undefined,
+].filter(Boolean);
 const repoRule = realpathSync(resolve(import.meta.dirname, '../../rules/AGENTS.md'));
 
 function inside(root, path) {
@@ -68,6 +72,11 @@ export function createInstallRunner({ realHome } = {}) {
     }
   }
 
+  // Pre- and post-validate all installer targets before and after every call.
+  // Limitation: this runner provides env scrubbing and pre/post canonical-path verification,
+  // not an OS filesystem sandbox — a single child command that both creates an escaping symlink
+  // (e.g. `.agents -> /outside`) and writes through it in the same invocation writes before
+  // the post-check throws.
   function guarded(fn) {
     verify();
     try {

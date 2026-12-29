@@ -84,15 +84,27 @@ export function proveInstallIsolation() {
 
     const trapped = createInstallRunner({ realHome: victim });
     try {
-      // A child that creates an escaping ancestor must fail the post-check.
-      const makeLink = "require('node:fs').symlinkSync(process.argv[1], '.claude', process.argv[2])";
-      assert.throws(() => trapped.exec(process.execPath, ['-e', makeLink, profile, directoryLink]), /Install isolation: unsafe target/);
+      // A child that creates an escaping ancestor must fail the post-check, and subsequent calls fail the pre-check.
+      const makeLink = "require('node:fs').symlinkSync(process.argv[1], process.argv[2], process.argv[3])";
+      assert.throws(() => trapped.exec(process.execPath, ['-e', makeLink, profile, '.claude', directoryLink]), /Install isolation: unsafe target/);
       assert.throws(() => trapped.runInstall(), /Install isolation: unsafe target/);
       assert.throws(() => trapped.exec(process.execPath, [join(repo, 'scripts/install.mjs')]), /Install isolation: unsafe target/);
       assert.deepEqual(snapshot(victim), damaged);
-      console.log('  PROOF escaping profile link rejected before either installer ran');
+      console.log('  PROOF escaping .claude profile link rejected before either installer ran');
     } finally {
       trapped.cleanup();
+    }
+
+    const trappedAgents = createInstallRunner({ realHome: victim });
+    try {
+      const makeLink = "require('node:fs').symlinkSync(process.argv[1], process.argv[2], process.argv[3])";
+      assert.throws(() => trappedAgents.exec(process.execPath, ['-e', makeLink, profile, '.agents', directoryLink]), /Install isolation: unsafe target/);
+      assert.throws(() => trappedAgents.runInstall(), /Install isolation: unsafe target/);
+      assert.throws(() => trappedAgents.exec(process.execPath, [join(repo, 'scripts/install.mjs')]), /Install isolation: unsafe target/);
+      assert.deepEqual(snapshot(victim), damaged);
+      console.log('  PROOF escaping .agents link rejected before either installer ran');
+    } finally {
+      trappedAgents.cleanup();
     }
   } finally {
     for (const [key, value] of previous) {
