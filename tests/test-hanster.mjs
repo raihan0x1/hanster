@@ -1705,6 +1705,11 @@ await test('compass defines external questionnaires (fog-mode and one-shot) and 
     /When answers return:[^\n]*Outside fog mode[^\n]*Stop Point settled-decisions summary/i,
     'compass SKILL.md must record returned one-shot answers in the Stop Point settled-decisions summary'
   );
+  assert.match(
+    skillMd,
+    /When answers return:[^\n]*after the session has ended[^.\n]*next compass session[^.\n]*resumes/i,
+    'compass SKILL.md must record late returned answers in the next compass session Stop Point summary when it resumes'
+  );
 
   // Both examples in questionnaire.md: fog-mode (with Decision Map) and one-shot (without Decision Map)
   const exampleMd = readFileSync(examplePath, 'utf8');
