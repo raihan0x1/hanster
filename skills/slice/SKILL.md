@@ -30,6 +30,8 @@ Write a tight spec covering:
 4. **Five Likely Failure / Edge Inputs** (concrete empty, boundary, concurrent, malformed, or interrupted cases the build must test).
 5. **Out of Scope** (explicitly prevents scope creep during build).
 
+**Plan-vs-code check:** Before finalizing the spec, verify the draft against the live codebase for gaps: legacy or on-disk data users already have, concurrent runs, sibling callers sharing the same state, mid-flight failures, parity with comparable features, and every input variant the code accepts. Fold each gap into a test at the agreed seam, listing it in **Five Likely Failure / Edge Inputs** and the matching slice acceptance checks. Reject a design that hurts existing users unless the user approves it.
+
 For a small single-session task (1 slice), skip Step 4 and hand off cleanly to `forge` (or `recast` for UI) once approved.
 
 ## 4. Cut into Tracer-Bullet Vertical Slices
@@ -44,6 +46,8 @@ For multi-step features or risky migrations, slice the spec into small end-to-en
 - **Keep each slice self-contained:** title, behavioral goal, acceptance checks, edge cases, and pointers to the parent spec/ADRs.
 
 ## 5. Stop Point — Approve before publishing
+
+**Builder check:** Before showing the spec and slices for approval, have a fresh subagent read the draft spec and tickets from an implementer's perspective and flag every detail it would still need to guess (if no subagent is available, run that pass yourself). Resolve any item already settled by the codebase or prior decisions (`GLOSSARY.md`, `docs/adr/`, the decision map, `/compass` output) and fold those answers directly into the spec and tickets. Bring only genuinely open user decisions back in one consolidated round, pairing each question with a recommendation. Verify every ticket against the **Brief contract** in `rules/AGENTS.md` before presenting it.
 
 Show the spec summary and slice dependency list (size, order, blocking edges, and any user prerequisites) and ask the user to confirm, merge, or split any slice **before** creating tracker issues or files.
 

@@ -29,10 +29,10 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
   - **Synthesized concepts:** Written quality contracts (`CONSTRAINTS.md`) and production rollout/rollback readiness framing.
 - **`obra/superpowers`** — https://github.com/obra/superpowers
   - **Copyright:** `Copyright (c) Jesse Vincent`
-  - **Synthesized concepts:** Fresh-output claim gate (`verification-before-completion`) and enumerating five likely failure/edge inputs during spec planning (`writing-plans`).
+  - **Synthesized concepts:** Fresh-output claim gate (`verification-before-completion`), enumerating five likely failure/edge inputs during spec planning (`writing-plans`), and a pre-approval builder check where a fresh reviewer reads the draft spec and tickets as the implementer to surface open questions (`brainstorming`, rewritten in Hanster's words, not copied).
 - **`garrytan/gstack`** — https://github.com/garrytan/gstack
   - **Copyright:** `Copyright (c) 2026 Garry Tan`
-  - **Synthesized concepts:** Reviewing a diff for tests or checks that were weakened without a matching behavior change (`review`).
+  - **Synthesized concepts:** Reviewing a diff for tests or checks that were weakened without a matching behavior change (`review`), and checking a draft plan against the codebase for overlooked cases (existing data, concurrent runs, other callers, half-failed steps, similar features, and all input kinds) (`plan-eng-review`); both rewritten in Hanster's words, not copied.
 - **`emilkowalski/skills`** — https://github.com/emilkowalski/skills
   - **Copyright:** `Copyright (c) 2026 Emil Kowalski`
   - **Verified reuse/adaptation (`skills/recast/`):** Custom CSS easing curves (`--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)`, `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` — originally noted upstream from Ionic Framework), `clip-path: inset(0 100% 0 0)` mask reveal, `[data-instant]` tooltips, 30% interruption rule, `learn-taste` Taste Capture concept, and Break-It stress-test strings (`Aleksandra Wisniewska-Kowalczyk`, `bartholomew.fitzgerald@northwind-industries-holdings.example.com`) in `references/senior-craft-recipes.md`, `references/audit-and-direction.md`, and `references/stateful-qa-critic.md`.
