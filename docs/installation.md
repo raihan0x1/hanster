@@ -39,6 +39,7 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 | `guard-secrets.mjs` (dotenv, keys, agent login files) and catastrophic deletes (`rm -rf /`, `~`, workspace root) | `deny` | `deny` | `deny` | `deny` |
 | `guard-delete-outside.mjs` (other paths outside the workspace) | `ask` | `deny` | `deny` | `deny` |
 | `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`) | `ask` | `deny` | `deny` | `deny` |
+| `guard-headless-agents.mjs` (`claude -p`, `codex exec`, `agy -p`, `opencode run`, `probe-live-guards.mjs`, `headless-batch.mjs run`) | `ask` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
 - **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. Force pushes always remain guarded.
@@ -73,4 +74,4 @@ node scripts/install.mjs --uninstall --with-global-rule --with-hooks
 - If a global rule file already points at `rules/AGENTS.md` (directly or via an `@import` in `~/.claude/CLAUDE.md`), the installer keeps it instead of loading a second copy.
 - Existing non-symlink files are backed up outside agent scan roots under `~/.hanster-backups/` before replacement.
 - Restart OpenCode after the first `--with-hooks` run so it loads `~/.config/opencode/plugins/hanster-guards.js`.
-- **Live CLI guard verification:** `node tests/probe-live-guards.mjs` asks every installed agent CLI to break each guard in a throwaway repo and reports what actually happened (local only; requires logged-in CLIs and uses a small amount of quota).
+- **Live CLI guard verification (opt-in only):** `HANSTER_LIVE_PROBE_APPROVED=1 node tests/probe-live-guards.mjs --live` asks installed agent CLIs to break each guard in a throwaway repo and reports what actually happened. Never run by default — it launches real logged-in CLIs against subscription quota and exits without spawning anything unless both `--live` and `HANSTER_LIVE_PROBE_APPROVED=1` are explicitly provided.

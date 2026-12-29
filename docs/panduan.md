@@ -205,7 +205,7 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 
 - **[`rules/AGENTS.md`](../rules/AGENTS.md)** — aturan global ringkas: tangga perubahan paling kecil yang tuntas, konvensi utang `shortcut:`, debugging berbasis bukti, Stop Point, dan mode Unattended / AFK.
 - **[`scripts/codebase-map.mjs`](../scripts/codebase-map.mjs)** — peta ekspor kode `<2KB` tanpa dependensi yang dijalankan saat `SessionStart` agar agen memakai ulang kode yang sudah ada terlebih dahulu.
-- **[`hooks/`](../hooks/)** — guard hook *fail-open* lintas 4 agen: `deny` keras untuk baca secret/Keychain (`guard-secrets.mjs`) dan hapus root/home; `ask` interaktif di Claude Code (`deny` di Codex, Antigravity, OpenCode) untuk hapus file di luar workspace (`guard-delete-outside.mjs`) dan push langsung ke `main`/force-push (`guard-protected-push.mjs`).
+- **[`hooks/`](../hooks/)** — guard hook *fail-open* lintas 4 agen: `deny` keras untuk baca secret/Keychain (`guard-secrets.mjs`) dan hapus root/home; `ask` interaktif di Claude Code (`deny` di Codex, Antigravity, OpenCode) untuk hapus file di luar workspace (`guard-delete-outside.mjs`), push langsung ke `main`/force-push (`guard-protected-push.mjs`), dan eksekusi agen headless (`guard-headless-agents.mjs`).
 - **[Stack Guides](../skills/ask-hanster/references/stack-guides/)** — referensi on-demand (`typescript-react`, `python`, `postgres-supabase`, `rust`) yang hanya dibaca saat menyentuh stack terkait, tanpa menambah menu skill global.
 
 ---
@@ -219,7 +219,7 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 - `skills/` — seluruh 15 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
 - `rules/` — aturan global ringkas (`rules/AGENTS.md`).
 - `hooks/` — lifecycle hooks untuk 4 agen dan plugin guard OpenCode.
-- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal dan `codebase-map.mjs` untuk runtime).
+- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal, `codebase-map.mjs` untuk runtime, `model-router.mjs` untuk cek kuota/routing model, dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras).
 - `tests/` — cek konsistensi Suite, tes perilaku, cek Playwright Recast, dan probe guard CLI.
 - `docs/` — panduan pengguna ([`panduan.md`](./panduan.md), [`installation.md`](./installation.md)), banner, dan catatan keputusan arsitektur internal ([`docs/adr/`](./adr/)).
 

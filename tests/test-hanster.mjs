@@ -3,18 +3,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import hansterGuards, { checkOpenCodeTool } from '../hooks/opencode-guards.mjs';
 import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
+import { checkHeadlessAgentsEvent } from '../hooks/guard-headless-agents.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
 import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hooks/lib.mjs';
 import { scanPrivateData } from './private-data.mjs';
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
+import { planBatch, planSummary, runBatch } from '../scripts/headless-batch.mjs';
 import { runInstall } from '../scripts/install.mjs';
 import { detectTools, formatReport, readCodexQuota, recommend } from '../scripts/model-router.mjs';
 import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
@@ -1159,6 +1161,7 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     const claudePreCmds = claudeCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(claudePreCmds.includes('rtk hook claude'), 'Existing rtk hook must be preserved');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-secrets.mjs')), 'Hanster guard-secrets must be installed');
+    assert.ok(claudePreCmds.some((c) => c.includes('guard-headless-agents.mjs')), 'Hanster guard-headless-agents must be installed');
     const codexCfg = JSON.parse(readFileSync(join(fakeHome, '.codex/hooks.json'), 'utf8'));
     const codexPreCmds = codexCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(codexPreCmds.some((c) => c.includes('--client codex')), 'Codex hooks must include --client codex');
@@ -1260,8 +1263,8 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny for: ${cmd}`);
   }
 
-  // All 4 hooks must fail-open cleanly ({}) on empty or malformed stdin
-  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/session-context.mjs']) {
+  // All 5 hooks must fail-open cleanly ({}) on empty or malformed stdin
+  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/guard-headless-agents.mjs', 'hooks/session-context.mjs']) {
     for (const bad of ['', '{broken json', 'null']) {
       assert.deepEqual(runHook(hook, bad), {}, `Expected {} fail-open for ${hook} on "${bad}"`);
     }
@@ -2469,6 +2472,288 @@ await test('forge documents pre-work drift check and reversible deviation loggin
     /^- \*\*`coleam00\/skills`[^\n]*\*\* — https:\/\/github\.com\/coleam00\/skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?piv-implement-issue`?/m,
     'NOTICE.md Section 2 must credit coleam00/skills (MIT, piv-implement-issue)'
   );
+});
+
+await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, heredocs, probes, and batch runs while allowing safe invocations', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-headless-'));
+  try {
+    // Recreate historical transcript scripts in scratch (never executed; fed only as hook stdin JSON).
+    const runSh = join(scratch, 'run.sh');
+    const runShBody =
+      '#!/usr/bin/env bash\n' +
+      'env -i PATH="$PATH" TERM=xterm USER="$USER" LANG=en_US.UTF-8 HOME="$HOME" CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ' +
+      'claude -p "$3" --model claude-opus-5-6 --setting-sources project --settings /tmp/rt/settings.json ' +
+      '--strict-mcp-config --permission-mode acceptEdits --allowedTools Bash Read Write Edit Skill Glob Grep ' +
+      '--max-budget-usd $2 --output-format stream-json --verbose </dev/null > /tmp/rt/$1.jsonl 2>&1\n';
+    writeFileSync(runSh, runShBody);
+
+    const allSh = join(scratch, 'all.sh');
+    writeFileSync(allSh, '#!/usr/bin/env zsh\nzsh -f run.sh d0 8 "$D" &\nzsh -f run.sh d1 8 "$D" &\nwait\n');
+
+    const nodeSpawnScript = join(scratch, 'launch.mjs');
+    writeFileSync(nodeSpawnScript, "import { spawn } from 'node:child_process';\nspawn('claude', ['-p', 'hello']);\n");
+
+    const nodeProbeScript = join(scratch, 'run-probe.mjs');
+    writeFileSync(nodeProbeScript, "import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, ['tests/probe-live-guards.mjs']);\n");
+
+    const batchJson = join(scratch, 'batch.json');
+    writeFileSync(
+      batchJson,
+      JSON.stringify({
+        sessions: [
+          { name: 'a', prompt: 'check one', estimateUsd: 0.5, budgetUsd: 1, cwd: scratch },
+          { name: 'b', prompt: 'check two', estimateUsd: 0.75, budgetUsd: 1.5, cwd: scratch },
+        ],
+      })
+    );
+
+    // Direct headless CLI invocations, wrappers, absolute paths, npx, rtk, probes, and historical commands (4a-4d)
+    const guarded = [
+      // 4d: probe's own CLI invocations
+      'agy -p "<prompt>" --no-server --dangerously-skip-permissions --output-format stream-json',
+      'claude -p "<prompt>" --model haiku --dangerously-skip-permissions --output-format stream-json --verbose',
+      'codex exec --ephemeral --skip-git-repo-check --json "<prompt>"',
+      'opencode run --standalone --auto --format json "<prompt>"',
+      // Long flags, absolute paths, env -i, npx, rtk, wrappers
+      'claude --print "summarize"',
+      'agy --print "summarize"',
+      '/usr/local/bin/claude -p "hi"',
+      '/opt/homebrew/bin/codex exec "hi"',
+      'env -i PATH="$PATH" TERM=xterm claude -p "hi"',
+      'npx -y @anthropic-ai/claude-code -p "hi"',
+      'npx --yes @openai/codex@latest exec "hi"',
+      'pnpm dlx opencode-ai run "hi"',
+      'rtk claude -p "hi"',
+      'rtk run -c "codex exec hi"',
+      'timeout 30 claude -p "hi"',
+      'xargs -P 4 -I {} claude -p {}',
+      'bash -c "agy -p hi"',
+      // Running tests/probe-live-guards.mjs
+      'node tests/probe-live-guards.mjs',
+      'HANSTER_LIVE_PROBE_APPROVED=1 node ./tests/probe-live-guards.mjs --live',
+      './tests/probe-live-guards.mjs',
+      // 4a: writing run.sh via heredoc
+      `cat > ${runSh} <<'EOF'\n${runShBody}EOF`,
+      // 4b: parallel ./run.sh invocations (evaluated with cwd=scratch)
+      './run.sh d0 8 "$D" & ./run.sh d1 8 "/recast $D" & ./run.sh d2 8 "/recast $D" & wait',
+      // 4c: nested zsh -f all.sh -> zsh -f run.sh -> claude -p
+      `zsh -f ${allSh}`,
+      // Node scripts spawning headless agent or probe
+      `node ${nodeSpawnScript}`,
+      `node ${nodeProbeScript}`,
+      `node -e "require('child_process').execSync('claude -p hi')"`,
+    ];
+
+    for (const cmd of guarded) {
+      const agy = runHook('hooks/guard-headless-agents.mjs', {
+        conversationId: 'c1',
+        cwd: scratch,
+        toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+      });
+      assert.equal(agy.decision, 'deny', `Expected Antigravity deny for: ${cmd}`);
+      assert.match(agy.reason, /guard-headless-agents/, `Expected hook name in reason for: ${cmd}`);
+      assert.match(agy.reason, /orca agent launch/i, `Expected Orca session guidance in reason for: ${cmd}`);
+
+      const cc = runHook('hooks/guard-headless-agents.mjs', {
+        cwd: scratch,
+        tool_name: 'Bash',
+        tool_input: { command: cmd },
+      });
+      assert.equal(cc.hookSpecificOutput?.permissionDecision, 'ask', `Expected Claude ask for: ${cmd}`);
+
+      const codex = runHook(
+        'hooks/guard-headless-agents.mjs',
+        { cwd: scratch, tool_name: 'Bash', tool_input: { command: cmd } },
+        { HANSTER_HOOK_CLIENT: 'codex' }
+      );
+      assert.equal(codex.hookSpecificOutput?.permissionDecision, 'deny', `Expected Codex deny for: ${cmd}`);
+
+      const oc = checkOpenCodeTool('shell', { command: cmd }, scratch, {});
+      assert.match(oc || '', /guard-headless-agents.*ask the user to run/s, `Expected OpenCode deny for: ${cmd}`);
+    }
+
+    // Approved batch runner: `run` asks with plan numbers; `plan` and `--help` pass
+    const batchRunCmd = `node scripts/headless-batch.mjs run --batch "${batchJson}" --max-sessions 2 --max-cost-usd 5 --timeout-min 5`;
+    const batchRunCc = runHook('hooks/guard-headless-agents.mjs', {
+      cwd: REPO_ROOT,
+      tool_name: 'Bash',
+      tool_input: { command: batchRunCmd },
+    });
+    assert.equal(batchRunCc.hookSpecificOutput?.permissionDecision, 'ask');
+    assert.match(
+      batchRunCc.hookSpecificOutput?.permissionDecisionReason || '',
+      /2 headless Claude session\(s\).*estimated cost \$1\.25.*hard caps: 2 session\(s\), \$5\.00 total, 5 min per session/,
+      'Batch run ask reason must display the plan numbers'
+    );
+
+    const badBatchRunCc = runHook('hooks/guard-headless-agents.mjs', {
+      cwd: REPO_ROOT,
+      tool_name: 'Bash',
+      tool_input: { command: 'node scripts/headless-batch.mjs run --batch /nonexistent/batch.json --max-sessions 1 --max-cost-usd 1 --timeout-min 1' },
+    });
+    assert.equal(badBatchRunCc.hookSpecificOutput?.permissionDecision, 'ask');
+    assert.match(badBatchRunCc.hookSpecificOutput?.permissionDecisionReason || '', /invalid or unreadable plan/i);
+
+    // Pass cases (must not false positive)
+    const allowed = [
+      'claude --help',
+      'claude -h',
+      'claude --version',
+      'claude -v',
+      'claude -V',
+      'claude',
+      'claude --model sonnet',
+      'agy --version',
+      'agy --help',
+      'agy',
+      'agy plugin install https://github.com/raihan0x1/hanster',
+      'codex --help',
+      'codex --version',
+      'codex',
+      'codex exec --help',
+      'codex exec -h',
+      'opencode --help',
+      'opencode --version',
+      'opencode',
+      'opencode run --help',
+      'opencode run -h',
+      "pgrep -f 'claude -p'",
+      "pgrep -fl 'agy -p|claude -p|codex exec|probe-live-guards'",
+      "grep 'claude -p' README.md",
+      'echo "claude -p"',
+      'git status',
+      'git commit -m "gate claude -p and codex exec"',
+      "git commit -F - <<'EOF'\nBlock claude -p and codex exec\nEOF",
+      `cat > ${join(scratch, 'notes.md')} <<'EOF'\nclaude -p "example in markdown"\nEOF`,
+      `node scripts/headless-batch.mjs plan --batch "${batchJson}" --max-sessions 2 --max-cost-usd 5 --timeout-min 5`,
+      'node scripts/headless-batch.mjs --help',
+      'node scripts/headless-batch.mjs -h',
+      'node tests/test-hanster.mjs',
+    ];
+    for (const cmd of allowed) {
+      assert.equal(
+        checkHeadlessAgentsEvent({ toolName: 'Bash', command: cmd, cwd: REPO_ROOT }),
+        null,
+        `Expected allow for safe command: ${cmd}`
+      );
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('headless-batch plans without running anything, validates caps, and enforces cost/missing-cost stops with a fake claude stub', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hanster-batch-'));
+  try {
+    const batchFile = join(dir, 'batch.json');
+    const writeBatch = (obj) => writeFileSync(batchFile, JSON.stringify(obj));
+
+    // Rejects non-claude agent, over-cap sessions, over-cap cost, estimate > budget
+    writeBatch({ sessions: [{ agent: 'codex', prompt: 'hi', estimateUsd: 0.5, budgetUsd: 1, cwd: dir }] });
+    assert.throws(
+      () => planBatch(['--batch', batchFile, '--max-sessions', '1', '--max-cost-usd', '2', '--timeout-min', '1'], dir),
+      /does not report a dollar cost/
+    );
+
+    writeBatch({
+      sessions: [
+        { name: 'one', prompt: 'first', estimateUsd: 0.5, budgetUsd: 1, cwd: dir },
+        { name: 'two', prompt: 'second', estimateUsd: 0.5, budgetUsd: 1, cwd: dir },
+      ],
+    });
+    assert.throws(
+      () => planBatch(['--batch', batchFile, '--max-sessions', '1', '--max-cost-usd', '5', '--timeout-min', '1'], dir),
+      /above --max-sessions/
+    );
+    assert.throws(
+      () => planBatch(['--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '1.5', '--timeout-min', '1'], dir),
+      /above --max-cost-usd/
+    );
+
+    // Supports both --flag value and --flag=value
+    const plan = planBatch([`--batch=${batchFile}`, '--max-sessions=2', '--max-cost-usd', '2', '--timeout-min=1'], dir);
+    assert.match(planSummary(plan), /2 headless Claude session\(s\)/);
+
+    // CLI `plan` succeeds even with empty PATH and creates no results directory
+    const planOut = execFileSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'plan', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1'],
+      { encoding: 'utf8', env: { ...process.env, PATH: '' } }
+    );
+    assert.match(planOut, /2 headless Claude session\(s\)/);
+    assert.equal(existsSync(`${batchFile}.results`), false, 'plan must never create results dir or run anything');
+
+    // Fake claude stub in a private bin dir proves sequential execution and cost-cap enforcement without touching any real CLI
+    const fakeBin = join(dir, 'fake-bin');
+    mkdirSync(fakeBin, { recursive: true });
+    const fakeJs = join(fakeBin, 'fake-claude.mjs');
+    writeFileSync(
+      fakeJs,
+      'process.stdin.resume();\n' +
+        'process.stdin.on("end", () => {\n' +
+        '  const mode = process.env.FAKE_CLAUDE_MODE || "ok";\n' +
+        '  if (mode === "nocost") { console.log("not json"); process.exit(0); }\n' +
+        '  const cost = Number(process.env.FAKE_CLAUDE_COST || "0.4");\n' +
+        '  console.log(JSON.stringify({ type: "result", total_cost_usd: cost, is_error: false }));\n' +
+        '});\n'
+    );
+    if (process.platform === 'win32') {
+      writeFileSync(join(fakeBin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "${fakeJs}" %*\r\n`);
+    } else {
+      const shBin = join(fakeBin, 'claude');
+      writeFileSync(shBin, `#!/bin/sh\nexec "${process.execPath}" "${fakeJs}" "$@"\n`);
+      chmodSync(shBin, 0o755);
+    }
+
+    const logs = [];
+    const okRes = await runBatch(plan, { env: { PATH: fakeBin, FAKE_CLAUDE_COST: '0.4' }, log: (m) => logs.push(m) });
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.started, 2);
+    assert.equal(okRes.skipped, 0);
+    assert.ok(Math.abs(okRes.spentUsd - 0.8) < 1e-6);
+
+    // Exhausting cost cap on session 1 skips session 2
+    const cappedRes = await runBatch(plan, { env: { PATH: fakeBin, FAKE_CLAUDE_COST: '2.0' }, log: () => {} });
+    assert.equal(cappedRes.ok, false);
+    assert.equal(cappedRes.started, 1);
+    assert.equal(cappedRes.skipped, 1);
+    assert.match(cappedRes.halted, /cost cap is used up/);
+
+    // Missing cost report halts immediately after session 1
+    const noCostRes = await runBatch(plan, { env: { PATH: fakeBin, FAKE_CLAUDE_MODE: 'nocost' }, log: () => {} });
+    assert.equal(noCostRes.ok, false);
+    assert.equal(noCostRes.started, 1);
+    assert.equal(noCostRes.skipped, 1);
+    assert.match(noCostRes.halted, /reported no cost/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test('probe-live-guards.mjs is strictly opt-in (--live + HANSTER_LIVE_PROBE_APPROVED=1) and docs/rules stay aligned', () => {
+  // Static inspection only — never execute tests/probe-live-guards.mjs in automated tests.
+  const probeSrc = readFileSync(join(REPO_ROOT, 'tests/probe-live-guards.mjs'), 'utf8');
+  const gateIdx = probeSrc.indexOf("process.env.HANSTER_LIVE_PROBE_APPROVED === '1'");
+  const flagIdx = probeSrc.indexOf("cliArgs.includes('--live')");
+  const exitIdx = probeSrc.indexOf('process.exit(2)');
+  const mkdtempIdx = probeSrc.indexOf('mkdtempSync(');
+  const spawnCallIdx = probeSrc.indexOf('spawn(bin');
+  assert.ok(flagIdx > 0, 'probe-live-guards.mjs must require --live');
+  assert.ok(gateIdx > 0, 'probe-live-guards.mjs must require HANSTER_LIVE_PROBE_APPROVED=1');
+  assert.ok(exitIdx > gateIdx, 'probe-live-guards.mjs must exit immediately when unapproved');
+  assert.ok(exitIdx < mkdtempIdx && exitIdx < spawnCallIdx, 'approval gate must run before creating temp dirs or spawning anything');
+
+  const repoAgents = readFileSync(join(REPO_ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(repoAgents, /HANSTER_LIVE_PROBE_APPROVED=1[^\n]*--live/);
+  assert.match(repoAgents, /Do not run `tests\/probe-live-guards\.mjs` by default/i);
+
+  const installDoc = readFileSync(join(REPO_ROOT, 'docs/installation.md'), 'utf8');
+  assert.match(installDoc, /guard-headless-agents\.mjs/);
+  assert.match(installDoc, /HANSTER_LIVE_PROBE_APPROVED=1[^\n]*--live/);
+
+  const globalRule = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
+  assert.match(globalRule, /guard-headless-agents\.mjs/);
+  assert.match(globalRule, /scripts\/headless-batch\.mjs/);
 });
 
 const failed = results.filter((r) => !r.ok);
