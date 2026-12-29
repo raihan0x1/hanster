@@ -298,12 +298,18 @@ export async function runWorkflowTests(browser, probe) {
     writeFileSync(join(root, 'invalid'), '{}');
     assert.notEqual(scan('--kept', join(root, 'invalid')).status, 0);
 
+    const isolatedHome = join(root, 'isolated-home');
+    mkdirSync(isolatedHome, { recursive: true });
     const report = (plan, verdict) => {
       const baseline = join(root, 'plan.json');
       const evidence = join(root, 'qa.json');
       writeFileSync(baseline, JSON.stringify(plan));
       writeFileSync(evidence, JSON.stringify(verdict));
-      const result = run('privacy-gate', 'check-quality', '--plan', baseline, '--evidence', evidence, '--json');
+      const result = spawnSync(
+        process.execPath,
+        [join(scripts, 'privacy-gate.mjs'), 'check-quality', '--plan', baseline, '--evidence', evidence, '--json'],
+        { cwd: root, encoding: 'utf8', env: { ...process.env, CI: 'true', HOME: isolatedHome, USERPROFILE: isolatedHome } },
+      );
       const summary = JSON.parse(result.stdout);
       assert.equal(result.status, summary.eligible ? 0 : 1);
       assert.equal(summary.target, plan.target);

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// Zero-dep self-reported QA verdict checker and heuristic privacy/secret pattern
-// pre-screen for `recast`. Pure Node built-ins only -- zero network, zero child_process,
-// zero env reads, zero automatic uploads.
+// Zero-dep self-reported QA verdict checker, coverage manifest enforcer, and heuristic
+// privacy/secret pattern pre-screen for `recast`. Pure Node built-ins only -- zero network,
+// zero child_process, zero automatic uploads. Reads HOME/USERPROFILE only to discover ~/.recast/references/.
 //
 // Usage:
-//   node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--snapshot <wiring.json>] [--json]
+//   node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--manifest <manifest.json>] [--dir <lib>]... [--exhaustive | --partial --reason "<text>"] [--snapshot <wiring.json>] [--json]
 //     --snapshot saves the verdict beside the slop-scan snapshot, so --kept can report missing or stale QA.
+//     Always includes non-empty default libraries (.recast/references, ~/.recast/references); --dir adds to them.
+//     Exhaustive coverage is the default; partial audits require --partial --reason "<text>".
+//   node privacy-gate.mjs check-coverage [--manifest <manifest.json>] [--dir <lib>]... [--include-defaults] [--exhaustive | --partial --reason "<text>"] [--require-opened] [--json]
 //   node privacy-gate.mjs check-privacy <file-or-dir> [--strict-public] [--json]
 //   node privacy-gate.mjs --self-test
 //
@@ -16,9 +19,9 @@
 //     independently verify builds, DOM/a11y/responsive/performance checks, and flows.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isCliEntry, validateCoverage } from './coverage-manifest.mjs';
 import { scanDir } from './slop-scan.mjs';
 
 export const PRIVACY_DISCLAIMER =
@@ -146,8 +149,9 @@ function qaUrl(value, target) {
 /**
  * @param {Record<string, unknown>} [evidence]
  * @param {Record<string, unknown>} [plan]
+ * @param {{ coverage?: Record<string, any> | null }} [options]
  */
-export function evaluateQualityGate(evidence = {}, plan = {}) {
+export function evaluateQualityGate(evidence = {}, plan = {}, { coverage = null } = {}) {
   const passed = [];
   const failed = [];
   let defect = false;
@@ -234,9 +238,37 @@ export function evaluateQualityGate(evidence = {}, plan = {}) {
   for (const id of ['blocked', 'unverified']) {
     if (id in data) check(id, Array.isArray(data[id]) && data[id].length === 0);
   }
+
+  let coverageSummary = null;
+  if (coverage && typeof coverage === 'object') {
+    const covIssues = Array.isArray(coverage.issues) ? coverage.issues : [];
+    if (coverage.applicable) {
+      const integrityIssues = covIssues.filter(
+        (i) => i.code !== 'no_opened_references' && i.code !== 'incomplete_exhaustive_audit' && i.code !== 'zero_checked_items',
+      );
+      check('coverage_manifest', integrityIssues.length === 0, integrityIssues.length > 0);
+      const noOpened = covIssues.some((i) => i.code === 'no_opened_references');
+      check('references_opened', !noOpened, noOpened);
+      const incomplete = covIssues.some((i) => i.code === 'incomplete_exhaustive_audit' || i.code === 'zero_checked_items');
+      if (coverage.exhaustive || incomplete) {
+        check('exhaustive_coverage', !incomplete, incomplete);
+      }
+    }
+    coverageSummary = {
+      applicable: Boolean(coverage.applicable),
+      exhaustive: Boolean(coverage.exhaustive),
+      partial: Boolean(coverage.partial),
+      partial_reason: coverage.partial_reason ?? null,
+      libraries: coverage.libraries ?? [],
+      counts: coverage.counts ?? { total: 0, checked: 0, skipped: 0, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+      warnings: Array.isArray(coverage.warnings) ? coverage.warnings : [],
+      issues: covIssues,
+    };
+  }
+
   const blocked = Array.isArray(data.blocked) && data.blocked.some(text);
   const verdict = defect ? 'FAIL' : blocked ? 'BLOCKED' : failed.length ? 'UNVERIFIED' : 'PASS';
-  return {
+  const result = {
     verdict,
     target,
     eligible: verdict === 'PASS',
@@ -245,11 +277,25 @@ export function evaluateQualityGate(evidence = {}, plan = {}) {
     passed_criteria: passed,
     failed_criteria: failed,
   };
+  if (coverageSummary) result.coverage = coverageSummary;
+  return result;
 }
 
 function getFlag(args, flag, fallback = '') {
   const i = args.indexOf(flag);
   return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fallback;
+}
+
+function getFlags(args, flag) {
+  const values = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== flag) continue;
+    const next = args[i + 1];
+    if (!next || next.startsWith('--')) return null;
+    values.push(next);
+    i++;
+  }
+  return values;
 }
 
 function runSelfTest() {
@@ -271,6 +317,21 @@ function runSelfTest() {
     theme_surfaces: { light: 'light' }, keyboard: { selects: [], dialogs: [] },
     accessibility_pass: true, responsive_pass: true, performance_pass: true,
   };
+  const covMissing = {
+    applicable: true, ok: false, exhaustive: false, libraries: [],
+    counts: { total: 5, checked: 0, skipped: 5, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+    issues: [{ code: 'missing_manifest', message: 'Missing manifest.' }],
+  };
+  const covNoOpen = {
+    applicable: true, ok: false, exhaustive: false, libraries: [],
+    counts: { total: 5, checked: 1, skipped: 4, explicitly_skipped: 0, shortlisted: 1, opened: 0 },
+    issues: [{ code: 'no_opened_references', message: 'No opened references.' }],
+  };
+  const covComplete = {
+    applicable: true, ok: true, exhaustive: true, libraries: [],
+    counts: { total: 5, checked: 5, skipped: 0, explicitly_skipped: 0, shortlisted: 2, opened: 2 },
+    issues: [],
+  };
   const checks = [
     ['clean text passes strictPublic', clean.ok && clean.heuristic_only],
     ['leaky text catches secret/path/stitch/email/IP', !leaky.ok && leaky.blocking.length >= 5],
@@ -278,6 +339,9 @@ function runSelfTest() {
     ['failing flow returns FAIL', evaluateQualityGate({ ...goodEv, flows: [{ ...goodEv.flows[0], pass: false }] }, plan).verdict === 'FAIL'],
     ['blocked list returns BLOCKED', evaluateQualityGate({ ...goodEv, blocked: ['OS menu'] }, plan).verdict === 'BLOCKED'],
     ['unresolved review returns UNVERIFIED', evaluateQualityGate({ ...goodEv, unresolved_reviews_count: 1 }, plan).verdict === 'UNVERIFIED'],
+    ['missing coverage manifest returns FAIL', evaluateQualityGate(goodEv, plan, { coverage: covMissing }).verdict === 'FAIL'],
+    ['no opened references returns FAIL', evaluateQualityGate(goodEv, plan, { coverage: covNoOpen }).verdict === 'FAIL'],
+    ['complete coverage returns PASS', evaluateQualityGate(goodEv, plan, { coverage: covComplete }).verdict === 'PASS'],
   ];
   let pass = true;
   for (const [label, ok] of checks) {
@@ -287,7 +351,7 @@ function runSelfTest() {
   process.exit(pass ? 0 : 1);
 }
 
-const isCli = process.argv[1] && existsSync(process.argv[1]) && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url;
+const isCli = isCliEntry(import.meta.url);
 if (isCli) {
   const args = process.argv.slice(2);
   if (args.includes('--self-test')) {
@@ -309,13 +373,65 @@ if (isCli) {
         for (const f of [...res.blocking, ...res.warnings]) console.log('  [' + f.id + '] ' + f.source + ': ' + f.msg);
       }
       process.exit(res.ok ? 0 : 1);
+    } else if (cmd === 'check-coverage') {
+      const manifestPath = getFlag(args, '--manifest');
+      const dirs = getFlags(args, '--dir');
+      const includeDefaults = args.includes('--include-defaults');
+      const exhaustive = args.includes('--exhaustive');
+      const partial = args.includes('--partial');
+      const partialReason = getFlag(args, '--reason').trim();
+      const requireOpened = args.includes('--require-opened');
+      if (dirs === null || (args.includes('--manifest') && !manifestPath) ||
+          (partial && exhaustive) || (partial && !partialReason) ||
+          (!partial && args.includes('--reason'))) {
+        console.error('Usage: node privacy-gate.mjs check-coverage [--manifest <manifest.json>] [--dir <lib>]... [--include-defaults] [--exhaustive | --partial --reason "<text>"] [--require-opened] [--json]');
+        process.exit(2);
+      }
+      const cov = validateCoverage({
+        manifestPath,
+        dirs,
+        includeDefaultLibraries: dirs.length === 0 || includeDefaults,
+        exhaustive,
+        partial,
+        partialReason,
+        requireOpened,
+      });
+      const output = {
+        verdict: cov.verdict,
+        eligible: cov.ok,
+        applicable: cov.applicable,
+        exhaustive: cov.exhaustive,
+        partial: cov.partial,
+        partial_reason: cov.partial_reason,
+        libraries: cov.libraries,
+        counts: cov.counts,
+        warnings: cov.warnings,
+        issues: cov.issues,
+      };
+      if (asJson) console.log(JSON.stringify(output, null, 2));
+      else {
+        console.log(`Coverage check (${cov.partial ? 'partial' : 'exhaustive'}): ${cov.verdict}`);
+        console.log(`  Counts: total=${cov.counts.total} checked=${cov.counts.checked} skipped=${cov.counts.skipped} shortlisted=${cov.counts.shortlisted} opened=${cov.counts.opened}`);
+        if (cov.partial_reason) console.log(`  Partial reason: ${cov.partial_reason}`);
+        for (const w of cov.warnings) console.log(`  Warning: ${w}`);
+        for (const issue of cov.issues) console.log(`  - [${issue.code}] ${issue.message}`);
+      }
+      process.exit(cov.ok ? 0 : 1);
     } else if (cmd === 'check-quality') {
       const planPath = getFlag(args, '--plan');
       const evPath = getFlag(args, '--evidence');
       const snapshot = getFlag(args, '--snapshot');
+      const manifestPath = getFlag(args, '--manifest');
+      const dirs = getFlags(args, '--dir');
+      const exhaustive = args.includes('--exhaustive');
+      const partial = args.includes('--partial');
+      const partialReason = getFlag(args, '--reason').trim();
       const isFile = (p) => Boolean(p) && existsSync(p) && statSync(p).isFile();
-      if (!isFile(planPath) || !isFile(evPath) || (args.includes('--snapshot') && !isFile(snapshot))) {
-        console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--snapshot <wiring.json>] [--json]');
+      if (!isFile(planPath) || !isFile(evPath) || (args.includes('--snapshot') && !isFile(snapshot)) ||
+          dirs === null || (args.includes('--manifest') && !manifestPath) ||
+          (partial && exhaustive) || (partial && !partialReason) ||
+          (!partial && args.includes('--reason'))) {
+        console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--manifest <manifest.json>] [--dir <lib>]... [--exhaustive | --partial --reason "<text>"] [--snapshot <wiring.json>] [--json]');
         process.exit(2);
       }
       let plan, evidence;
@@ -326,7 +442,16 @@ if (isCli) {
         console.error('Expected readable JSON for both the plan and evidence.');
         process.exit(2);
       }
-      const res = evaluateQualityGate(evidence, plan);
+      const coverage = validateCoverage({
+        manifestPath,
+        dirs,
+        includeDefaultLibraries: true,
+        exhaustive,
+        partial,
+        partialReason,
+        requireOpenedIfNonEmpty: true,
+      });
+      const res = evaluateQualityGate(evidence, plan, { coverage });
       if (snapshot) {
         const snapRaw = readFileSync(snapshot, 'utf8');
         const snapshot_hash = createHash('sha256').update(snapRaw).digest('hex');
@@ -347,11 +472,19 @@ if (isCli) {
       else {
         console.log('Quality threshold check (' + (res.target ?? 'unknown target') + ', self-reported): ' + res.verdict);
         console.log('  Note: ' + res.note);
+        if (res.coverage) {
+          const c = res.coverage.counts;
+          const modeLabel = !res.coverage.applicable ? 'none' : res.coverage.partial ? 'partial' : 'exhaustive';
+          console.log(`  Coverage (${modeLabel}): total=${c.total} checked=${c.checked} skipped=${c.skipped} shortlisted=${c.shortlisted} opened=${c.opened}`);
+          if (res.coverage.partial_reason) console.log(`  Partial reason: ${res.coverage.partial_reason}`);
+          for (const w of res.coverage.warnings) console.log(`  Warning: ${w}`);
+          for (const issue of res.coverage.issues) console.log(`  - [${issue.code}] ${issue.message}`);
+        }
         for (const f of res.failed_criteria) console.log('  - ' + f);
       }
       process.exit(res.eligible ? 0 : 1);
     } else {
-      console.error('Usage: node privacy-gate.mjs check-quality|check-privacy|--self-test');
+      console.error('Usage: node privacy-gate.mjs check-quality|check-coverage|check-privacy|--self-test');
       process.exit(2);
     }
   }
