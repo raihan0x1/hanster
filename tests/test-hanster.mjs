@@ -13,6 +13,28 @@ import { checkHeadlessAgentsEvent } from '../hooks/guard-headless-agents.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
 import {
+  analyzeShellCommand as directAnalyzeShellCommand,
+  analyzeWordExpansion as directAnalyzeWordExpansion,
+  extractCodeCalls as directExtractCodeCalls,
+  extractHeredocs as directExtractHeredocs,
+  extractRedirections as directExtractRedirections,
+  findRuntimeScriptArg as directFindRuntimeScriptArg,
+  normalizeBinName as directNormalizeBinName,
+  resolveScriptFile as directResolveScriptFile,
+  splitPipeline as directSplitPipeline,
+  splitStatements as directSplitStatements,
+  tokenizeBalancedWords as directTokenizeBalancedWords,
+  unwrapSegment as directUnwrapSegment,
+} from '../hooks/lib/analyzer.mjs';
+import {
+  detectExplicitClient as directDetectExplicitClient,
+  isMainModule as directIsMainModule,
+} from '../hooks/lib/io.mjs';
+import {
+  findShellCArg as directFindShellCArg,
+  unquotePathWord as directUnquotePathWord,
+} from '../hooks/lib/legacy-tokenizer.mjs';
+import {
   analyzeShellCommand,
   analyzeWordExpansion,
   extractCodeCalls,
@@ -1290,13 +1312,23 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     }
   }
   for (const bad of ['', '{broken json', 'null']) {
-    const ccBad = runHook('hooks/guard-headless-agents.mjs', bad);
-    assert.equal(ccBad.hookSpecificOutput?.permissionDecision, 'ask', `Expected ask fail-closed for guard-headless-agents.mjs on "${bad}"`);
+    // Ambiguous client (no client flag/env and unparseable stdin): emit dual-client response so Antigravity
+    // honors `decision: "deny"` (instead of failing open on Claude-only JSON) while Claude Code sees `ask`.
+    const unknownBad = runHook('hooks/guard-headless-agents.mjs', bad);
+    assert.equal(unknownBad.decision, 'deny', `Expected Antigravity-safe deny on unknown client for "${bad}"`);
+    assert.equal(unknownBad.hookSpecificOutput?.permissionDecision, 'ask', `Expected Claude ask on unknown client for "${bad}"`);
+    const ccBad = runHook('hooks/guard-headless-agents.mjs', bad, { HANSTER_HOOK_CLIENT: 'claude' });
+    assert.equal(ccBad.hookSpecificOutput?.permissionDecision, 'ask', `Expected Claude ask fail-closed for guard-headless-agents.mjs on "${bad}"`);
+    assert.equal(ccBad.decision, undefined, `Expected pure Claude shape when client is explicitly claude on "${bad}"`);
     const codexBad = runHook('hooks/guard-headless-agents.mjs', bad, { HANSTER_HOOK_CLIENT: 'codex' });
     assert.equal(codexBad.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny fail-closed for guard-headless-agents.mjs (codex) on "${bad}"`);
+    const agyExplicitBad = runHook('hooks/guard-headless-agents.mjs', bad, { HANSTER_HOOK_CLIENT: 'antigravity' });
+    assert.equal(agyExplicitBad.decision, 'deny', `Expected Antigravity deny fail-closed on explicit antigravity client for "${bad}"`);
+    assert.equal(agyExplicitBad.hookSpecificOutput, undefined, `Expected pure Antigravity shape when client is explicitly antigravity on "${bad}"`);
   }
   const agyBad = runHook('hooks/guard-headless-agents.mjs', '{"toolCall":{"name":"run_command"');
   assert.equal(agyBad.decision, 'deny', 'Expected Antigravity deny fail-closed on truncated toolCall JSON');
+  assert.equal(agyBad.hookSpecificOutput, undefined, 'Expected pure Antigravity shape on truncated toolCall JSON');
 
   // Safe ~/.ssh/config and echo text mentioning ~/.ssh/config remain allowed
   for (const cmd of [
@@ -2630,7 +2662,7 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       `node ${nodeSpawnScript}`,
       `node ${nodeProbeScript}`,
       `node -e "require('child_process').execSync('claude -p hi')"`,
-      // PowerShell -File, -Command, -EncodedCommand, pipes, and stdin redirects
+      // PowerShell -File, -Command, -EncodedCommand, iex, Start-Process, pipes, and stdin redirects
       `pwsh -File ${runSh}`,
       `powershell -File ${runSh}`,
       `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${runSh}`,
@@ -2641,14 +2673,57 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       'pwsh -Command "claude -p hi"',
       'powershell -Command "codex exec hi"',
       'powershell -NoProfile -c "& claude -p hi"',
+      'powershell -Command "& (Get-Command claude) -p hi"',
       'pwsh -Command:"agy --prompt hi"',
       `pwsh -Command "pwsh -File ${runSh}"`,
       'pwsh -Command "$(cat run.sh)"',
+      `pwsh -c "iex 'claude -p hi'"`,
+      `pwsh -Command "Invoke-Expression 'claude -p hi'"`,
+      `powershell -Command "Invoke-Expression -Command 'codex exec hi'"`,
+      `pwsh -c 'iex $payload'`,
+      `pwsh -c "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('Y2xhdWRlIC1wIGhp')))"`,
+      `powershell -Command "Start-Process claude -ArgumentList '-p','hi'"`,
+      `powershell -Command "Start-Process -FilePath claude -ArgumentList '-p', 'hi'"`,
+      `pwsh -c "Start-Process claude -ArgumentList '-p hi'"`,
+      `pwsh -c "saps codex -ArgumentList 'exec','hi'"`,
       `pwsh -EncodedCommand ${Buffer.from('claude -p hi', 'utf16le').toString('base64')}`,
+      `pwsh -EncodedCommand ${Buffer.from("iex 'claude -p hi'", 'utf16le').toString('base64')}`,
       'pwsh -EncodedCommand "$PAYLOAD"',
+      'pwsh -EncodedCommand "!!!not-base64!!!"',
+      `pwsh -EncodedCommand ${Buffer.from('claude -p hi', 'utf8').toString('base64')}`,
       'echo "claude -p hi" | pwsh',
       'pwsh <<< "claude -p hi"',
       `pwsh < ${runSh}`,
+      // Windows cmd / cmd.exe shells (/c, /k, /s /c)
+      'cmd /c claude -p hi',
+      'cmd.exe /c "claude -p hi"',
+      'cmd /k claude -p hi',
+      'cmd.exe /s /c "claude -p hi"',
+      'cmd.exe /C "codex exec hi"',
+      `cmd /c "pwsh -c \\"iex 'claude -p hi'\\""`,
+      // Additional launchers and inline runtimes
+      'ionice -c 3 claude -p hi',
+      'ionice -c idle -n 7 codex exec hi',
+      'doas claude -p hi',
+      'doas -u root claude -p hi',
+      'flock /tmp/lock claude -p hi',
+      'flock -n /tmp/lock -c "claude -p hi"',
+      'chrt -f 10 claude -p hi',
+      'taskset -c 0-3 claude -p hi',
+      'taskset 0x1 claude -p hi',
+      'busybox sh -c "claude -p hi"',
+      'fish -c "claude -p hi"',
+      'su -c "claude -p hi"',
+      'su - root -c "claude -p hi"',
+      'runuser -c "claude -p hi"',
+      'runuser -u app -- claude -p hi',
+      'echo hi | xargs claude -p',
+      `perl -e 'system("claude -p hi")'`,
+      `perl -e 'system("claude", "-p", "hi")'`,
+      `ruby -e 'system("claude -p hi")'`,
+      `ruby -e 'exec("claude", "-p", "hi")'`,
+      `bun -e "Bun.spawn(['claude', '-p', 'hi'])"`,
+      `deno eval "new Deno.Command('claude', { args: ['-p', 'hi'] }).outputSync()"`,
     ];
 
     for (const cmd of guarded) {
@@ -2744,11 +2819,17 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       // Optional 6: print-only quoted heredoc (no file redirect, not piped) stays allowed
       "cat <<'EOF'\nclaude -p \"example printed only\"\nEOF",
       `bash ${safeSh}`,
+      `fish ${safeSh}`,
       `pwsh -File ${safeSh}`,
       `powershell -File ${safeSh}`,
       'pwsh -Command "Write-Output hello"',
+      `pwsh -c "iex 'Write-Output hello'"`,
+      `powershell -Command "Start-Process notepad.exe -ArgumentList 'notes.txt'"`,
       'powershell -NoProfile -Command "Get-Date"',
       'pwsh --help',
+      'cmd /c echo hello',
+      'cmd.exe /c "dir"',
+      'cmd /s /c "echo ok"',
       `node scripts/headless-batch.mjs plan --batch "${batchJson}" --max-sessions 2 --max-cost-usd 5 --timeout-min 5`,
       'node scripts/headless-batch.mjs --help',
       'node scripts/headless-batch.mjs -h',
@@ -2801,6 +2882,79 @@ await test('guard-headless-agents executes properly when invoked through a symli
     assert.deepEqual(safe, {}, 'Symlinked hook must still allow safe commands');
   } finally {
     rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('scripts/install.mjs executes CLI properly when invoked through a symlink', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-install-link-'));
+  try {
+    const linkPath = join(scratch, 'install-link.mjs');
+    symlinkSync(join(REPO_ROOT, 'scripts/install.mjs'), linkPath);
+    const res = spawnSync(process.execPath, [linkPath, '--help'], { encoding: 'utf8' });
+    assert.equal(res.status, 0, `Symlinked install.mjs --help should exit 0:\n${res.stderr}`);
+    assert.match(res.stdout, /Usage: node scripts\/install\.mjs/, 'Symlinked install.mjs must run CLI rather than silently no-op');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('hooks/lib split modules export direct analyzer, io, and legacy-tokenizer public functions', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-lib-split-'));
+  try {
+    assert.equal(directNormalizeBinName('C:\\Windows\\System32\\cmd.exe'), 'cmd');
+    assert.deepEqual(directAnalyzeWordExpansion('$CMD'), { hasCmdSubst: false, hasVarExp: true });
+    assert.deepEqual(directSplitStatements('cmd /c echo a && echo b'), ['cmd /c echo a', 'echo b']);
+    assert.deepEqual(directSplitPipeline('echo a | cat'), ['echo a', 'cat']);
+    assert.deepEqual(directTokenizeBalancedWords('pwsh -c "iex \'echo hi\'"'), ['pwsh', '-c', `"iex 'echo hi'"`]);
+    assert.deepEqual(directExtractRedirections(['sh', '<', 'a.sh']).inputFiles, ['a.sh']);
+    assert.equal(directExtractHeredocs("cat <<'EOF'\nhi\nEOF").heredocs[0].body, 'hi');
+    assert.equal(directFindRuntimeScriptArg('deno', ['eval', '"1+1"']).kind, 'eval');
+    assert.equal(directExtractCodeCalls("new Deno.Command('claude', { args: ['-p'] })")[0].name, 'Command');
+
+    const uw = directUnwrapSegment(['ionice', '-c', '3', 'taskset', '-c', '0-1', 'doas', '-u', 'root', 'mytool', '--x']);
+    assert.equal(uw.cmd, 'mytool');
+    assert.deepEqual(uw.wrappers, ['ionice', 'taskset', 'doas']);
+
+    const cmdAnalysis = directAnalyzeShellCommand('cmd.exe /s /c "mytool --win"', { cwd: scratch });
+    assert.ok(cmdAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--win')));
+
+    const iexAnalysis = directAnalyzeShellCommand(`pwsh -c "iex 'mytool --iex'"`, { cwd: scratch });
+    assert.ok(iexAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--iex')));
+
+    const spAnalysis = directAnalyzeShellCommand(`powershell -Command "Start-Process mytool -ArgumentList '--sp','1'"`, { cwd: scratch });
+    assert.ok(spAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args[0] === '--sp' && s.args[1] === '1'));
+
+    const missingFile = directResolveScriptFile('no-such-file.sh', { cwd: scratch });
+    assert.equal(missingFile.status, 'missing');
+
+    // io.mjs & legacy-tokenizer.mjs direct exports
+    assert.equal(directDetectExplicitClient({ HANSTER_HOOK_CLIENT: 'antigravity' }, []), 'antigravity');
+    assert.equal(directDetectExplicitClient({}, []), null);
+    assert.equal(directIsMainModule(import.meta.url, import.meta.filename), true);
+    assert.equal(directFindShellCArg(['-c', 'echo hi']), 'echo hi');
+    assert.equal(directUnquotePathWord('C:\\Tools\\run.cmd', 'darwin'), 'C:\\Tools\\run.cmd');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents documents deferred shell-expansion and launcher gaps as visible TODOs', () => {
+  const deferred = [
+    ['shell-expansion', 'ANSI-C quoting', "$'claude' -p hi"],
+    ['shell-expansion', 'brace expansion', '{claude,-p} hi'],
+    ['shell-expansion', 'IFS word splitting', 'claude${IFS}-p hi'],
+    ['launcher', 'systemd-run', 'systemd-run --user claude -p hi'],
+    ['launcher', 'unshare', 'unshare -r claude -p hi'],
+    ['launcher', 'watch', 'watch -n 5 claude -p hi'],
+    ['launcher', 'coproc', 'coproc claude -p hi'],
+    ['launcher', 'tmux new -d', 'tmux new -d "claude -p hi"'],
+    ['launcher', 'alias', 'alias c=claude; c -p hi'],
+  ];
+  for (const [category, label, cmd] of deferred) {
+    const verdict = checkHeadlessAgentsEvent({ toolName: 'Bash', command: cmd, cwd: REPO_ROOT });
+    if (verdict === null) {
+      console.log(`  TODO  [deferred: ${category}] ${label}: ${cmd}`);
+    }
   }
 });
 
@@ -3065,7 +3219,8 @@ await test('headless-batch plans without running anything, validates caps, and e
         '  const mode = process.env.FAKE_CLAUDE_MODE || "ok";\n' +
         '  if (mode === "nocost") { console.log("not json"); process.exit(0); }\n' +
         '  const cost = Number(process.env.FAKE_CLAUDE_COST || "0.4");\n' +
-        '  console.log(JSON.stringify({ type: "result", total_cost_usd: cost, is_error: false }));\n' +
+        '  const subtype = process.env.FAKE_CLAUDE_SUBTYPE || undefined;\n' +
+        '  console.log(JSON.stringify({ type: "result", total_cost_usd: cost, is_error: false, ...(subtype ? { subtype } : {}) }));\n' +
         '});\n'
     );
     if (process.platform === 'win32') {
@@ -3134,6 +3289,33 @@ await test('headless-batch plans without running anything, validates caps, and e
     );
     assert.equal(approvedRun.status, 0, `Approved non-TTY run should succeed:\n${approvedRun.stderr}\n${approvedRun.stdout}`);
     assert.equal(existsSync(`${batchFile}.results`), true, 'Approved non-TTY run should write results');
+
+    // Batch stopped by total cost cap (--max-cost-usd) must exit non-zero
+    const totalCapRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1', '--approved'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '2.0' } }
+    );
+    assert.equal(totalCapRun.status, 1, `Batch stopped by total cost cap must exit 1:\n${totalCapRun.stdout}\n${totalCapRun.stderr}`);
+    assert.match(totalCapRun.stdout, /Stopped:.*cost cap is used up/);
+
+    // Batch stopped by per-session budgetUsd overrun must exit non-zero
+    const sessionBudgetRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1', '--approved'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '1.2' } }
+    );
+    assert.equal(sessionBudgetRun.status, 1, `Batch stopped by per-session budget must exit 1:\n${sessionBudgetRun.stdout}\n${sessionBudgetRun.stderr}`);
+    assert.match(sessionBudgetRun.stdout, /Stopped:.*per-session budget/);
+
+    // Session stopped by Claude --max-budget-usd (subtype: error_max_budget_usd, is_error: false, exit 0) must exit non-zero
+    const maxBudgetSubtypeRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1', '--approved'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '0.95', FAKE_CLAUDE_SUBTYPE: 'error_max_budget_usd' } }
+    );
+    assert.equal(maxBudgetSubtypeRun.status, 1, `Batch with error_max_budget_usd subtype must exit 1:\n${maxBudgetSubtypeRun.stdout}\n${maxBudgetSubtypeRun.stderr}`);
+    assert.match(maxBudgetSubtypeRun.stdout, /FAILED \(error_max_budget_usd\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -7,13 +7,16 @@ import { basename, dirname } from 'node:path';
 import { planBatch, planSummary } from '../scripts/headless-batch.mjs';
 import {
   analyzeShellCommand,
+  denyInsteadOfAsk,
+  detectExplicitClient,
   emitAllow,
   emitAsk,
+  emitDeny,
+  emitFailClosedUnknownClient,
   extractCodeCalls,
   extractStringLiterals,
   findRuntimeScriptArg,
   findShellCArg,
-  isCodexClient,
   isMainModule,
   isShellTool,
   normalizeBinName,
@@ -27,7 +30,8 @@ const MAX_SCRIPT_BYTES = 256 * 1024;
 const MAX_DEPTH = 3;
 
 const AGENT_CLIS = new Set(['claude', 'codex', 'agy', 'opencode']);
-const SHELL_BINS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+const SHELL_BINS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
+const CMD_BINS = new Set(['cmd']);
 const POWERSHELL_BINS = new Set(['pwsh', 'powershell']);
 const CODE_RUNTIMES = new Set(['node', 'bun', 'deno', 'tsx', 'python', 'python3', 'ruby', 'perl']);
 
@@ -283,7 +287,7 @@ function checkCodeArgv(rawBin, rawArgs, ctx) {
     const cArg = findShellCArg(args);
     if (cArg) return checkCommandText(cArg, { ...ctx, fromEvalOrC: true, depth: ctx.depth + 1 });
   }
-  if (POWERSHELL_BINS.has(cmd)) {
+  if (POWERSHELL_BINS.has(cmd) || CMD_BINS.has(cmd)) {
     const joined = [rawBin, ...rawArgs].join(' ');
     return checkCommandText(joined, { ...ctx, depth: ctx.depth + 1 });
   }
@@ -298,6 +302,11 @@ function scanCodeText(code, ctx) {
       return reasonForProbe(ctx.sourceLabel);
     }
     if (name === 'exec' || name === 'execSync' || name === 'system' || name === 'popen') {
+      const allStrs = extractStringLiterals(body);
+      if (allStrs.length >= 2 && (name === 'system' || name === 'exec')) {
+        const hit = checkCodeArgv(allStrs[0], allStrs.slice(1), ctx);
+        if (hit) return hit;
+      }
       const firstStr = body.match(/^\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`)/);
       const cmdStr = firstStr ? (firstStr[1] ?? firstStr[2] ?? firstStr[3] ?? '') : '';
       if (cmdStr) {
@@ -305,6 +314,16 @@ function scanCodeText(code, ctx) {
         if (hit) return hit;
       }
       continue;
+    }
+    if (name === 'Command') {
+      const denoCmd = body.match(/^\s*(?:'([^']+)'|"([^"]+)"|`([^`]+)`)\s*,\s*\{[\s\S]*?\bargs\s*:\s*\[([^\]]*)\]/);
+      if (denoCmd) {
+        const bin = denoCmd[1] ?? denoCmd[2] ?? denoCmd[3] ?? '';
+        const argList = extractStringLiterals(denoCmd[4]);
+        const hit = checkCodeArgv(bin, argList, ctx);
+        if (hit) return hit;
+        continue;
+      }
     }
     const arrayArg = body.match(/^\s*\[([^\]]*)\]/);
     if (arrayArg) {
@@ -451,6 +470,27 @@ export function checkHeadlessAgentsEvent(ev, _env = process.env, depth = 0) {
   });
 }
 
+function emitFailClosed(raw, reason) {
+  const explicit = detectExplicitClient();
+  const rawLooksAgy = /"(?:toolCall|conversationId|workspacePaths|artifactDirectoryPath)"/.test(raw);
+  const rawLooksCodex =
+    /"codex_thread_id"/.test(raw) || /"transcript_path"\s*:\s*"[^"]*[\\/]\.codex[\\/]/.test(raw);
+
+  if (explicit === 'antigravity' || (!explicit && rawLooksAgy)) {
+    emitDeny(true, denyInsteadOfAsk(reason));
+    return;
+  }
+  if (explicit === 'codex' || (!explicit && rawLooksCodex)) {
+    emitDeny(false, denyInsteadOfAsk(reason));
+    return;
+  }
+  if (explicit === 'claude') {
+    emitAsk({ isAntigravity: false, isCodex: false }, reason);
+    return;
+  }
+  emitFailClosedUnknownClient(reason);
+}
+
 if (isMainModule(import.meta.url)) {
   let raw = '';
   try {
@@ -458,14 +498,10 @@ if (isMainModule(import.meta.url)) {
   } catch {
     raw = '';
   }
-  const fallbackClient = {
-    isAntigravity: /"(?:toolCall|conversationId|workspacePaths)"/.test(raw),
-    isCodex: isCodexClient(null),
-  };
   try {
     const trimmed = raw.trim();
     if (!trimmed) {
-      emitAsk(fallbackClient, reasonForMalformedInput('empty stdin'));
+      emitFailClosed(raw, reasonForMalformedInput('empty stdin'));
     } else {
       let payload;
       try {
@@ -474,11 +510,11 @@ if (isMainModule(import.meta.url)) {
         payload = null;
       }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-        emitAsk(fallbackClient, reasonForMalformedInput('invalid JSON payload'));
+        emitFailClosed(raw, reasonForMalformedInput('invalid JSON payload'));
       } else {
         const ev = parseEvent(payload);
         if (!ev) {
-          emitAsk(fallbackClient, reasonForMalformedInput('unrecognized event payload'));
+          emitFailClosed(raw, reasonForMalformedInput('unrecognized event payload'));
         } else {
           const reason = checkHeadlessAgentsEvent(ev);
           if (reason) emitAsk(ev, reason);
@@ -487,6 +523,6 @@ if (isMainModule(import.meta.url)) {
       }
     }
   } catch (err) {
-    emitAsk(fallbackClient, reasonForMalformedInput(`internal error: ${err?.message || 'unknown'}`));
+    emitFailClosed(raw, reasonForMalformedInput(`internal error: ${err?.message || 'unknown'}`));
   }
 }

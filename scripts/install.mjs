@@ -19,6 +19,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isMainModule } from '../hooks/lib.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const SKILLS_ROOT = join(REPO_ROOT, 'skills');
@@ -420,7 +421,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+const isCli = isMainModule(import.meta.url);
 if (isCli) {
   const res = runInstall(parseArgs(process.argv.slice(2)));
   const mode = res.uninstall ? 'uninstall' : 'install';

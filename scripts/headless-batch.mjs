@@ -262,7 +262,8 @@ export async function runBatch(plan, { env = process.env, log = console.log, onS
     }
     writeFileSync(join(outDir, `${String(i + 1).padStart(2, '0')}-${session.name}.json`), res.stdout);
     const result = parseResult(res.stdout);
-    const ok = Boolean(result) && !res.stopped && res.code === 0 && !result.is_error;
+    const subtypeFailed = typeof result?.subtype === 'string' && result.subtype !== 'success';
+    const ok = Boolean(result) && !res.stopped && res.code === 0 && !result.is_error && !subtypeFailed;
     if (!ok) failed++;
     if (result) spentUsd += result.total_cost_usd;
     const state = ok ? 'done' : `FAILED (${res.stopped || result?.subtype || `exit ${res.code}`})`;
