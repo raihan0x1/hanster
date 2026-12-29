@@ -36,6 +36,8 @@
 - **Spec:** <spec link or path>
 - **Blocked by:** <none | ticket titles>
 - **Needs from you:** <external key, account, service, hardware, or human decision (with free/local option) | none>
+- **Evidence to show:** <real command output, test run, before/after number, or live capture proving done>
+- **Constraints:** <hard limits — e.g., zero behavior change outside this slice, expand–contract wave, or security/a11y>
 
 ## Behavioral Goal
 <One thin vertical slice working end-to-end.>
@@ -44,6 +46,6 @@
 - [ ] <Observable behavior proved by test at agreed seam>
 - [ ] <Edge/failure input verified>
 
-## Notes & Constraints
-- <Domain terms, expand–contract wave note, or security/a11y constraint>
+## Notes
+- <Domain terms, known symptoms, or pointers to related callers/ADRs>
 ```
