@@ -7,12 +7,11 @@
 //   --landing also reviews pacing (empty areas, one ground, no picture), scroll response, and press feedback
 // Exit: 0 no detected defects (check reviews), 1 problems found, 2 blocked (no Playwright or no browser)
 
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runDomAuditInBrowser } from './dom-audit.mjs';
+import { launchChromium } from './playwright-env.mjs';
 
 const WIDTHS = [320, 375, 390, 768, 1024, 1280, 1440, 1920];
 const IDLE_MS = 5200; // WCAG 2.2.2: motion that starts by itself and lasts over 5 s needs a way to stop it
@@ -53,26 +52,9 @@ if (isWeb) {
   url = pathToFileURL(resolve(target)).href;
 }
 
-function findChromium() {
-  const npx = join(homedir(), '.npm/_npx');
-  const roots = [process.cwd(), import.meta.dirname, ...(existsSync(npx) ? readdirSync(npx).map((d) => join(npx, d)) : [])];
-  for (const root of roots) {
-    for (const name of ['playwright', 'playwright-core']) {
-      try {
-        return createRequire(join(root, 'noop.js'))(name).chromium;
-      } catch {
-        // try the next place
-      }
-    }
-  }
-  return null;
-}
-
 let browser;
 try {
-  // Headless Chromium on macOS draws on the CPU unless told otherwise, which makes scenes look slow.
-  const args = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : [];
-  browser = await findChromium().launch({ args });
+  browser = await launchChromium();
 } catch {
   console.error('BLOCKED: no Playwright browser found. Run `npm i --no-save playwright && npx playwright install chromium`,');
   console.error('or paste the output of `dom-audit.mjs --print` into a browser console. Report these checks as UNVERIFIED until then.');

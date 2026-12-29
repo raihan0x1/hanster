@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { evaluateQualityGate, scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
+import { evaluateQualityGate, scanPathPrivacy, scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 import { defaultSnapshotPath, diffKept, scanDir, summarizeKept } from '../skills/recast/scripts/slop-scan.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -196,9 +196,51 @@ export async function runRecastCoreTests() {
   assert.match(qa, /Native OS menus can be absent from DOM and page captures/);
   assert.match(qa, /4-Pillar Validation/i);
   assert.match(qa, /anti-drift fidelity/i);
-  // User-owned reference library: no bundled personal examples shipped inside skills/recast/
+  // User-owned reference library: no bundled personal examples or private-library artifacts inside skills/recast/
   assert.equal(existsSync(join(ROOT, 'skills/recast/examples')), false, 'skills/recast/examples must not ship bundled example pages');
+  const forbiddenExtRe = /\.(?:jsonl?|html|jpe?g|png|webp)$/i;
+  const forbiddenDirs = new Set(['shots']);
+  const walkRecastClean = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      const rel = full.slice(ROOT.length + 1).replace(/\\/g, '/');
+      if (ent.isDirectory()) {
+        assert.equal(forbiddenDirs.has(ent.name.toLowerCase()), false, `private-library directory must not exist in public repo: ${rel}`);
+        walkRecastClean(full);
+      } else if (ent.isFile()) {
+        assert.equal(forbiddenExtRe.test(ent.name), false, `data/HTML/image artifact must not exist under skills/recast/: ${rel}`);
+      }
+    }
+  };
+  walkRecastClean(join(ROOT, 'skills/recast'));
+
   const skillDoc = guide('SKILL.md');
+  const patternDocs = ['patterns-skeletons', 'patterns-type-space', 'patterns-motion', 'slop-traits'];
+  const captureTools = ['ref-capture', 'motion-capture', 'compare-sheet', 'ref-triage'];
+  for (const name of captureTools) {
+    const script = join(SCRIPTS_DIR, name + '.mjs');
+    runNode('--check', script);
+    assert.ok(runNode(script, '--help').includes(name + '.mjs'));
+  }
+  const skillScan = scanPathPrivacy(join(ROOT, 'skills/recast'), { strictPublic: true });
+  assert.deepEqual(skillScan.blocking, [], 'all shipped Recast files must pass strict privacy checks');
+  for (const doc of [skillDoc, guide('references/app-screens.md'), guide('references/persuade-pages.md')]) {
+    for (const name of captureTools) assert.ok(doc.includes(name + '.mjs'), name);
+    assert.match(doc, /layout boldness, scale, typography and motion feel/);
+  }
+  for (const doc of [skillDoc, ...['app-screens', 'persuade-pages', 'motion-and-feel', 'audit-and-direction', 'design-before-code']
+    .map(name => guide('references/' + name + '.md'))]) {
+    for (const name of patternDocs) assert.ok(doc.includes(name + '.md'), name);
+  }
+  const outlines = guide('references/patterns-skeletons.md');
+  for (const [prefix, count] of [['LP', 10], ['DB', 7]]) {
+    for (let i = 1; i <= count; i++) assert.ok(outlines.includes('### ' + prefix + '-' + String(i).padStart(2, '0')));
+  }
+  assert.equal(outlines.match(/^```text$/gm).length, 17);
+  assert.equal(guide('references/slop-traits.md').match(/^\| \d+ \|/gm).length, 12);
+  assert.match(guide('references/patterns-type-space.md'), /clamp\(/);
+  assert.match(guide('references/patterns-motion.md'), /cubic-bezier\([^]*prefers-reduced-motion: reduce/);
+  assert.equal(scanPrivacy('JEV_API_KEY=' + 'x'.repeat(24)).ok, false);
   assert.match(skillDoc, /Clarify surface and style before building/);
   assert.match(skillDoc, /interactive multiple-choice/i);
   assert.match(skillDoc, /numbered options/i);
@@ -218,6 +260,138 @@ export async function runRecastCoreTests() {
   assert.match(persuade, /~\/\.recast\/references\//);
   assert.match(auditDoc, /\.recast\/references\//);
   assert.match(auditDoc, /~\/\.recast\/references\//);
+
+  // Private reference-library learning contract across main flow and standalone landing/app fast paths
+  for (const rel of ['SKILL.md', 'references/persuade-pages.md', 'references/app-screens.md', 'references/audit-and-direction.md']) {
+    const txt = guide(rel);
+    assert.match(txt, /\.recast\/references\//, `${rel} must check project-local .recast/references/`);
+    assert.match(txt, /~\/\.recast\/references\//, `${rel} must check private reference library ~/.recast/references/`);
+    assert.match(txt, /INDEX\.md/, `${rel} must read INDEX.md in the reference library`);
+    assert.match(txt, /shortlist/i, `${rel} must consult the library shortlist before building`);
+    assert.match(txt, /2[–-]3\s+shortlisted/i, `${rel} must open 2-3 shortlisted references matching the surface`);
+    assert.match(
+      txt,
+      /library folder exists and is non-empty without a shortlist[^.\n]*`INDEX\.md`[^.\n]*triage/i,
+      `${rel} must use INDEX.md and triage when the library folder exists and is non-empty without a shortlist`,
+    );
+    assert.match(
+      txt,
+      /only when the private reference library folder is absent or empty[^.\n]*product's own domain material[^.\n]*\.recast\/brief\.md[^.\n]*no local reference library/i,
+      `${rel} must restrict no-reference fallback strictly to when the private reference library folder is absent or empty`,
+    );
+    assert.doesNotMatch(
+      txt,
+      /library or shortlist (?:is absent|present)/i,
+      `${rel} must not fall back to no-reference merely because a shortlist is absent`,
+    );
+    assert.match(txt, /\.recast\/brief\.md/, `${rel} must write reference notes to .recast/brief.md`);
+    assert.match(txt, /reasoning,\s*structure,\s*and\s*detail/i, `${rel} must record reasoning, structure, and detail per reference`);
+    assert.match(
+      txt,
+      /(?:never|not)[^.\n]*look[^.\n]*brand(?:ing)?[^.\n]*copy[^.\n]*code/i,
+      `${rel} must forbid copying visual look, branding, copy, or code from references`,
+    );
+    assert.match(
+      txt,
+      /before saying done[^.\n]*compare[^.\n]*references/i,
+      `${rel} must compare the built result against the chosen references before saying done`,
+    );
+    assert.match(
+      txt,
+      /write down[^.\n]*\.recast\/brief\.md[^.\n]*where (?:it|the result) still looks like AI slop/i,
+      `${rel} must write down where the result still looks like AI slop`,
+    );
+    assert.match(
+      txt,
+      /fix[^.\n]*gaps[^.\n]*explicitly flag any remaining/i,
+      `${rel} must fix AI-slop gaps or explicitly flag remaining ones before finishing`,
+    );
+  }
+  // Standalone fast paths must require writing reference notes to .recast/brief.md before building
+  for (const rel of ['references/persuade-pages.md', 'references/app-screens.md']) {
+    assert.match(guide(rel), /record in `\.recast\/brief\.md` before building/i, `${rel} must require .recast/brief.md reference notes before building`);
+  }
+  // audit-and-direction.md must preserve the triage-first rule when a shortlist is for a different surface or >= 10 items lack a surface-matched shortlist
+  assert.match(
+    auditDoc,
+    /shortlist was scored for a different surface[^.\n]*>= 10` items without a surface-matched shortlist[^.\n]*triage the collection first before picking 2[–-]3 matches/i,
+    'audit-and-direction.md must require triaging first when a shortlist was scored for a different surface or >= 10 items lack a surface-matched shortlist',
+  );
+  // Landing no-reference criteria belong only in persuade-pages.md; app screens and shared docs use surface-appropriate criteria
+  const landingNoRefSentence =
+    'With no reference, count in your frames: the shape in five jobs, a trade-made focal scene, six distinct compositions, and a strong closing screen.';
+  assert.ok(
+    guide('references/persuade-pages.md').includes(landingNoRefSentence),
+    'references/persuade-pages.md must include the landing no-reference criteria sentence',
+  );
+  for (const rel of ['SKILL.md', 'references/app-screens.md', 'references/design-before-code.md']) {
+    assert.equal(
+      guide(rel).includes(landingNoRefSentence),
+      false,
+      `${rel} must not copy the landing-page no-reference sentence`,
+    );
+  }
+  assert.match(
+    guide('references/app-screens.md'),
+    /With no reference,[^.\n]*primary task[^.\n]*within 5 seconds[^.\n]*one distinctive[^.\n]*shape[^.\n]*job[^.\n]*empty,\s*error,\s*and loading states/i,
+    'references/app-screens.md must state app-screen no-reference criteria (primary task visible within 5 seconds, one distinctive shape doing a job, clear empty/error/loading states)',
+  );
+  assert.match(
+    guide('SKILL.md'),
+    /With no reference,[^.\n]*landing pages[^.\n]*\.\/references\/persuade-pages\.md\)[^.\n]*(?:dashboards|app screens)[^.\n]*\.\/references\/app-screens\.md\)\s*\([^.\n]*primary task[^.\n]*within 5 seconds[^.\n]*one distinctive[^.\n]*shape[^.\n]*job[^.\n]*empty,\s*error,\s*and loading states[^.\n]*\)/i,
+    'SKILL.md must route no-reference checks to ./references/persuade-pages.md for landing pages and ./references/app-screens.md (with app-screen criteria) for dashboards/app screens',
+  );
+  assert.match(
+    guide('references/design-before-code.md'),
+    /With no reference,[^.\n]*\.\/persuade-pages\.md\)[^.\n]*for landing pages[^.\n]*\.\/app-screens\.md\)[^.\n]*for app screens/i,
+    'references/design-before-code.md must route no-reference checks to ./persuade-pages.md for landing pages and ./app-screens.md for app screens',
+  );
+  // audit-and-direction.md .recast/brief.md template must include dedicated reference-learning and post-build AI-slop sections
+  assert.match(auditDoc, /# \.recast\/brief\.md/, 'audit-and-direction.md must provide a .recast/brief.md template');
+  assert.match(auditDoc, /## References Used \(Reasoning, Structure, Detail/, 'audit-and-direction.md brief template must include a References Used section');
+  assert.match(auditDoc, /## Post-Build Comparison & AI-Slop Check/, 'audit-and-direction.md brief template must include a Post-Build AI-Slop Check section');
+  assert.match(dbc, /Compare `r01` against the shortlisted references recorded in `\.recast\/brief\.md`[^\n]*where it still looks like AI slop/i, 'design-before-code.md must compare r01 against brief references and note AI slop');
+  // References are studied live and in motion, then beaten; the build is verified in motion. motion-and-feel.md owns the checklist.
+  const motionDoc = guide('references/motion-and-feel.md');
+  const section = (heading) => {
+    const start = motionDoc.indexOf(`\n${heading}\n`);
+    assert.ok(start >= 0, `motion-and-feel.md must keep the "${heading}" section other files link to`);
+    const end = motionDoc.indexOf('\n## ', start + 1);
+    return motionDoc.slice(start, end < 0 ? undefined : end);
+  };
+  const study = section('## Study references live');
+  const verify = section('## 6. Verify it in motion');
+  const briefTemplate = auditDoc.slice(auditDoc.indexOf('# .recast/brief.md\n'), auditDoc.indexOf('# DESIGN.md\n'));
+  assert.match(study, /live in a browser\*\*[^.\n]*both desktop \(1440\) and mobile \(390\)/i, 'motion-and-feel.md must study references live at both viewports');
+  assert.match(study, /HTML source or viewing a static screenshot is not enough/i);
+  assert.match(study, /Record per reference in `\.recast\/brief\.md`/);
+  for (const field of ['Entrance animations', 'Scroll behavior', 'Hover states', 'Transitions', 'Micro-interactions', 'Timing and easing', 'Interaction flows', 'Mobile feel']) {
+    assert.ok(study.includes(`| **${field}** |`), `motion-and-feel.md live study must cover ${field}`);
+    assert.ok(briefTemplate.includes(`- **${field}:**`), `the .recast/brief.md template must record ${field}`);
+  }
+  assert.match(study, /Pinning, parallax, reveal, scroll-linked/i);
+  assert.match(study, /durations and curves/i);
+  assert.match(study, /choosing, ordering, or acting/i);
+  assert.match(study, /\*\*Mobile feel\*\*[^\n]*Touch response[^\n]*reduced motion/i);
+  assert.match(study, /Beat the reference, not copy it[^\n]*floor to outdo, never a template/i);
+  assert.match(briefTemplate, /beat it, not copy it:\*\*[^\n]*floor to outdo/i, 'the .recast/brief.md template must say how the build beats each reference');
+  assert.match(verify, /Before claiming done[^\n]*both desktop \(1440\) and mobile \(390\)[^\n]*recording or a sequence of frames across scroll and key interactions/i);
+  assert.match(verify, /page-check\.mjs/);
+  assert.match(verify, /Compare the frames or recordings against the references' motion and UX notes in `\.recast\/brief\.md`/);
+  assert.match(verify, /Write in `\.recast\/brief\.md` where motion or UX still feels unconsidered or generic[^\n]*Fix those gaps[^\n]*explicitly flag any remaining/);
+  assert.match(briefTemplate, /In-motion comparison:\*\*[^\n]*desktop \+ mobile/);
+  assert.match(briefTemplate, /Where motion or UX still feels unconsidered or generic:\*\*/);
+  for (const rel of ['SKILL.md', 'references/persuade-pages.md', 'references/app-screens.md', 'references/audit-and-direction.md', 'references/design-before-code.md']) {
+    const txt = guide(rel);
+    assert.match(txt, /motion-and-feel\.md#study-references-live\)/, `${rel} must link the live reference study`);
+    assert.match(txt, /motion-and-feel\.md#6-verify-it-in-motion\)/, `${rel} must link the in-motion verification`);
+    assert.match(txt, /live in a browser at (?:both )?desktop \(1440\) and mobile \(390\)/i, `${rel} must open references live at both viewports`);
+    assert.match(txt, /beat (?:it|them|the reference), not copy (?:it|them)/i, `${rel} must beat references, not copy them`);
+    assert.match(txt, /where motion or UX still feels unconsidered or generic/i, `${rel} must log unconsidered or generic motion`);
+  }
+  for (const rel of ['SKILL.md', 'references/persuade-pages.md', 'references/app-screens.md', 'references/design-before-code.md']) {
+    assert.match(guide(rel), /recording or frame sequence across scroll and key interactions on (?:both )?desktop and mobile/i, `${rel} must capture the build in motion at both viewports`);
+  }
   for (const style of ['object', 'poster', 'editorial', 'studio', 'utility', 'product']) assert.match(persuade, new RegExp(`\\*\\*\`${style}\`\\*\\*`), `persuade-pages must define style ${style}`);
   assert.match(persuade, /ask \*\*one short question\*\* offering the six styles/i);
   for (const need of [/scene table/, /One choice, every listener/, /If the page has this, it needs that/, /still-page/, /dead-press/, /reduced motion/i, /sticky footer/i, /Toggle back to the default state in one click/i, /horizontal stepper/i, /without strikethrough/i]) assert.match(guide('references/motion-and-feel.md'), need);

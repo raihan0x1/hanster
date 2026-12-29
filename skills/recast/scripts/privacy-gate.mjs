@@ -39,7 +39,7 @@ const SECRET_RULES = [
   { id: 'url-basic-auth', re: /https?:\/\/[^/\s:@]+:[^/\s@]+@[a-zA-Z0-9.-]+/g, msg: 'URL with embedded credentials detected' },
   {
     id: 'env-secret-assignment',
-    re: /\b(?:RECAST_VISION_API_KEY|TYPESAFE_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|DATABASE_URL|API_SECRET|ACCESS_TOKEN)\s*[:=]\s*[\x22\x27]?(?!<|YOUR_|REDACTED|EXAMPLE|\*+|\x24\x7b)[A-Za-z0-9._:/@-]{12,}/gi,
+    re: /\b(?:RECAST_VISION_API_KEY|JEV_API_KEY|TYPESAFE_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|DATABASE_URL|API_SECRET|ACCESS_TOKEN)\s*[:=]\s*[\x22\x27]?(?!<|YOUR_|REDACTED|EXAMPLE|\*+|\x24\x7b)[A-Za-z0-9._:/@-]{12,}/gi,
     msg: 'Hardcoded environment secret assignment detected',
   },
 ];
@@ -254,7 +254,14 @@ function getFlag(args, flag, fallback = '') {
 
 function runSelfTest() {
   const clean = scanPrivacy('Synthetic contact test@sub.example.com uses oklch(0.14 0.008 250).', { strictPublic: true });
-  const leaky = scanPrivacy('sk-proj-1234567890abcdefghijklmno /Users/alice/work stitch_secret_pack ceo@acme-corp.io 10.0.4.21', { strictPublic: true });
+  // Build synthetic violations at runtime so the scanner can also inspect its own source.
+  const leaky = scanPrivacy([
+    'sk-proj-' + 'x'.repeat(25),
+    ['', 'Users', 'sample', 'work'].join('/'),
+    ['stitch', 'sample', 'pack'].join('_'),
+    ['sample', 'invalid.test'].join('@'),
+    [10, 0, 4, 21].join('.'),
+  ].join(' '), { strictPublic: true });
   const url = 'http://localhost:3000/settings';
   const plan = { target: 'app', flows: [{ id: 'save', url, action: 'Save and reload', expected: 'Updated' }] };
   const goodEv = {

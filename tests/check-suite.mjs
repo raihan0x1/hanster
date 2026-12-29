@@ -60,6 +60,26 @@ function readJson(relPath, errors, root = REPO_ROOT) {
 
 const BUILTIN_NEXT_SLASH = new Set(['clear', 'compact']);
 
+const FORBIDDEN_RECAST_EXT_RE = /\.(?:jsonl?|html|jpe?g|png|webp)$/i;
+const FORBIDDEN_RECAST_DIRS = new Set(['shots']);
+
+function checkRecastCleanliness(recastDir, errors) {
+  if (!existsSync(recastDir)) return;
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      const rel = full.slice(recastDir.length + 1).replace(/\\/g, '/');
+      if (ent.isDirectory() && FORBIDDEN_RECAST_DIRS.has(ent.name.toLowerCase())) {
+        errors.push(`Forbidden private-library directory under skills/recast/: ${rel}`);
+      } else if (ent.isFile() && FORBIDDEN_RECAST_EXT_RE.test(ent.name)) {
+        errors.push(`Forbidden data/HTML/image file under skills/recast/: ${rel}`);
+      }
+      if (ent.isDirectory()) walk(full);
+    }
+  };
+  walk(recastDir);
+}
+
 function checkRelativeLinks(filePath, errors) {
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
@@ -278,6 +298,7 @@ export function checkSuite(root = REPO_ROOT) {
       errors.push(`Per-skill license/notice file must not exist (use root LICENSE and NOTICE.md): ${forbidden}`);
     }
   }
+  checkRecastCleanliness(join(root, 'skills', 'recast'), errors);
 
   // Check relative links in root and user-facing docs
   for (const docRel of ['README.md', 'NOTICE.md', 'docs/panduan.md', 'docs/installation.md']) {
