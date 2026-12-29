@@ -47,7 +47,7 @@ If **two fixes sharing one assumption** fail the same check, **stop immediately*
 ## Phase 5 — Root-Cause Fix & Verified Regression Test
 
 1. Trace the symptom back to the **first point** where invalid state entered the system and fix it there. An `if (!x) return` guard is a valid fix only when missing `x` is a legitimate domain state; otherwise it hides the bug.
-2. Grep all callers and sibling code paths for the exact same bug class and fix them together.
+2. **Hunt variants across the entire codebase**, including callers and sibling code paths: begin with a search that hits nothing but the bug already found and check that it hits, then widen one element per step, read the results after each step, and stop widening when most results are false positives (step back and try another abstraction). `grep`/`rg` or an AST tool already in the repo is enough; heavier tools like CodeQL or Semgrep are optional. Fix confirmed variants together, and prove each confirmed variant with a regression test that fails without its fix and passes with its fix — one test per variant or a single test covering all of them, as long as each variant fails without its own fix.
 3. Add a focused regression test at a real seam (if no clean seam exists, flag the missing seam explicitly). **Prove the test catches the bug:** watch it fail without the fix (or verify it failed red in Phase 1) and pass with the fix.
 
 ## Phase 6 — Clean Up & Report

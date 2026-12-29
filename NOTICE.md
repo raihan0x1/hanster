@@ -4,7 +4,7 @@
 
 Original skills, references, stack guides, rules, hooks, scripts, tests, CI workflows, and documentation authored by Raihan (`raihan0x1`) across all 15 skills in `raihan0x1/hanster` (`skills/{ask-hanster,setup-hanster,xray,compass,slice,blueprint,canvas,recast,forge,repro,prove,verdict,launch,checkup,evolve}/`, `rules/`, `hooks/`, `scripts/`, `tests/`, `docs/`, `AGENTS.md`, `CONSTRAINTS.md`, `GLOSSARY.md`, `README.md`, and `.github/workflows/ci.yml`) are licensed under the MIT License in [`LICENSE`](./LICENSE) (`Copyright (c) 2026 Raihan (raihan0x1)`).
 
-Adapted third-party concepts and phrasing listed in Sections 2–4 below retain their own original licenses.
+Third-party material and credited concepts are listed in Sections 2–5 below; adapted third-party material retains its original license, while concept-only credits remain under the root MIT License.
 
 ---
 
@@ -101,6 +101,17 @@ Any portions adapted from the Apache-2.0 repositories below remain governed by t
 - **Scope & prominent modification notice (`skills/recast/`):** Credited for reference-anchored `DESIGN.md` specification discipline (`PHILOSOPHY.md` and `docs/spec.md` inspected on 2026-12-20; Recast's compact `DESIGN.md` template in `skills/recast/references/audit-and-direction.md` is heavily modified for Recast's 4-phase workflow).
 
 No endorsement by any third-party author or project listed above is implied.
+
+---
+
+## 5. Third-Party Concepts (Credited, Not Adapted)
+
+### `trailofbits/skills` (`variant-analysis`)
+- **Author:** Axel Mierczuk (Trail of Bits)
+- **Original work:** https://github.com/trailofbits/skills/tree/main/plugins/variant-analysis
+- **Source license (informational):** Creative Commons Attribution-ShareAlike 4.0 International (`CC-BY-SA-4.0`) — https://creativecommons.org/licenses/by-sa/4.0/ *(repository root license; the plugin folder has no separate `LICENSE` file)*
+- **Credited concept (`skills/repro/`):** Inspired by / concept only, not an adaptation of expression. `skills/repro/SKILL.md` Phase 5 item 2 takes only the variant-analysis concept (starting narrow on the known bug, widening one element per step, reading results after each step, and stopping when most results are false positives) and is written in Hanster's own words. No text, CodeQL/Semgrep resources, or templates were copied.
+- **License boundary:** `skills/repro/` remains licensed under the root **MIT License** in [`LICENSE`](./LICENSE). No endorsement by Axel Mierczuk or Trail of Bits is implied.
 
 ---
 
