@@ -1065,6 +1065,37 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(decisionNotesLine.includes('.scratch/<task>/decisions.md'), 'Decision notes must name .scratch/<task>/decisions.md');
   assert.match(decisionNotesLine, /separate from the issue tracker/i, 'Decision notes must stay separate from the issue tracker');
   assert.doesNotMatch(decisionNotesLine, /existing tracker/i, 'Decision notes must not be placed in the issue tracker');
+
+  const returnReportLine = askSkill.split(/\r?\n/).find((line) => line.includes('Report when the user comes back:'));
+  assert.ok(returnReportLine, 'ask-hanster/SKILL.md must define the return-report format');
+  assert.match(returnReportLine, /one sentence.*waiting on the user/i, 'Return report must open with one sentence about what is waiting on the user');
+  assert.match(returnReportLine, /summarize what happened/i, 'Return report must briefly summarize what happened');
+  assert.match(returnReportLine, /decisions.*belong to the user/i, 'Return report must list decisions that belong to the user');
+  assert.match(returnReportLine, /recommendation.*evidence.*risk/i, 'Return report must include recommendation, evidence, and risk');
+  assert.match(returnReportLine, /one reply/i, 'Return report must let the user decide everything in one reply');
+
+  const recallLine = askSkill.split(/\r?\n/).find((line) => line.includes('Recall before starting or resuming work:'));
+  assert.ok(recallLine, 'ask-hanster/SKILL.md must define the pre-work recall brief');
+  assert.match(recallLine, /time range and topic/i, 'Recall brief must set the time range and topic');
+  assert.match(recallLine, /PRs and branches.*`git` or `gh`/i, 'Recall brief must check PRs and branches with git or gh');
+  assert.match(recallLine, /short summary/i, 'Recall brief must include a short summary');
+  assert.match(recallLine, /status of each thread/i, 'Recall brief must include the status of each thread');
+  assert.match(recallLine, /recurring problems/i, 'Recall brief must include recurring problems');
+  assert.match(recallLine, /one next step/i, 'Recall brief must end with one next step');
+
+  const buildLeverLine = globalRule.split(/\r?\n/).find((line) => line.includes('Build the lever:'));
+  assert.ok(buildLeverLine, 'rules/AGENTS.md must define the Build the lever guardrail');
+  assert.match(buildLeverLine, /first unit by hand/i, 'Build the lever must start with the first unit by hand');
+  assert.match(buildLeverLine, /smallest rerunnable tool/i, 'Build the lever must build the smallest rerunnable tool');
+  assert.match(buildLeverLine, /rerunning it on that same unit/i, 'Build the lever must prove the tool on that same unit');
+
+  const blueprintSkill = readFileSync(join(REPO_ROOT, 'skills/blueprint/SKILL.md'), 'utf8');
+  const idempotentLine = blueprintSkill.split(/\r?\n/).find((line) => line.includes('Make operations idempotent:'));
+  assert.ok(idempotentLine, 'blueprint/SKILL.md must define the idempotent operations rule');
+  assert.match(idempotentLine, /derive each step from the current state/i, 'Idempotent rule must derive each step from current state');
+  assert.match(idempotentLine, /leftovers.*earlier run.*stale/i, 'Idempotent rule must require earlier-run leftovers to be recognizable as stale');
+  assert.match(idempotentLine, /temp file.*rename/i, 'Idempotent rule must write to a temp file then rename');
+  assert.match(idempotentLine, /runs twice or crashes at each point/i, 'Idempotent rule must ask what happens if it runs twice or crashes at each point');
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);

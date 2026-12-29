@@ -67,6 +67,11 @@ Use this when the user shares a GitHub URL, skill repository, or local skill pat
    - **Absorb idea** — name the specific mechanic that fills a real gap, note license compatibility, and ask before editing any Suite skill.
    - **Keep as Tool Skill** — teaches an agent how to operate a specific external app or CLI and stays outside the Suite.
 
+## Returning and Resuming
+
+- **Recall before starting or resuming work:** set the time range and topic first, check PRs and branches with `git` or `gh`, then build a brief with a short summary, the status of each thread, recurring problems, and one next step.
+- **Report when the user comes back:** open with one sentence stating what is waiting on the user, briefly summarize what happened, then list the decisions that belong to the user — each with a recommendation, evidence, and risk — so the user can decide everything in one reply.
+
 ## Boundaries
 
 - Never install, uninstall, or mutate third-party global skills automatically.
