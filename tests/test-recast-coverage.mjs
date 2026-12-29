@@ -12,11 +12,12 @@ import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
-  rmSync, symlinkSync, unlinkSync, writeFileSync,
+  rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CoverageError, scanLibraryFiles, withManifestLock } from '../skills/recast/scripts/coverage-manifest.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SCRIPTS_DIR = join(ROOT, 'skills/recast/scripts');
@@ -185,7 +186,8 @@ function testExhaustiveDefaultAndPartialOptOut(ctx) {
   assert.ok(zeroQualityOut.failed_criteria.includes('exhaustive_coverage'));
   assert.ok(zeroQualityOut.coverage.issues.some((i) => i.code === 'zero_checked_items'));
 
-  // Explicitly opting into partial with --partial --reason allows checked=0 with warning & recorded reason.
+  // Explicitly opting into partial with --partial --reason allows checked=0 for THAT run only (does not mutate manifest).
+  const zeroBeforeRaw = readFileSync(zeroCheckedDesign, 'utf8');
   const zeroQualityPartial = runScript(
     GATE,
     [
@@ -199,9 +201,19 @@ function testExhaustiveDefaultAndPartialOptOut(ctx) {
   assert.match(zeroQualityPartial.stdout, /total=60 checked=0 skipped=60/);
   assert.match(zeroQualityPartial.stdout, /Partial reason: Targeted single-card spot check/);
   assert.match(zeroQualityPartial.stdout, /Warning:/);
-  const persistedZeroPartial = JSON.parse(readFileSync(zeroCheckedDesign, 'utf8'));
-  assert.equal(persistedZeroPartial.exhaustive, false);
-  assert.equal(persistedZeroPartial.partial_reason, 'Targeted single-card spot check');
+  assert.equal(readFileSync(zeroCheckedDesign, 'utf8'), zeroBeforeRaw, 'checker --partial must not mutate the manifest on disk');
+  const afterZeroPartial = JSON.parse(readFileSync(zeroCheckedDesign, 'utf8'));
+  assert.equal(afterZeroPartial.exhaustive, true);
+  assert.equal(afterZeroPartial.partial_reason, null);
+
+  // Subsequent check-quality WITHOUT --partial --reason must fail (partial is not sticky).
+  const zeroQualityFollowUp = runScript(
+    GATE,
+    ['check-quality', '--plan', planPath, '--evidence', evidencePath, '--manifest', zeroCheckedDesign, '--dir', lib60, '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
+  assert.equal(zeroQualityFollowUp.status, 1, 'check-quality without --partial after an earlier partial run must fail');
+  assert.ok(JSON.parse(zeroQualityFollowUp.stdout).coverage.issues.some((i) => i.code === 'incomplete_exhaustive_audit'));
 
   // Record 20 of 60 items as checked (using --check-file + backslash normalization).
   const first18File = join(work, 'first-18.txt');
@@ -257,9 +269,10 @@ function testExhaustiveDefaultAndPartialOptOut(ctx) {
     assert.equal(r.status, 2, `blank/missing --partial reason must exit 2 for ${args.join(' ')}`);
   }
 
-  // Explicit --partial --reason on check-coverage records opt-out in manifest, emits valid JSON with counts + warning, and passes.
+  // Explicit --partial --reason on check-coverage applies only to that run, emits valid JSON with counts + warning, and does not mutate manifest.
   const partialCopy = join(work, 'partial-copy.json');
   copyFileSync(auditManifest, partialCopy);
+  const partialCopyBefore = readFileSync(partialCopy, 'utf8');
   const partialJsonRes = runScript(
     GATE,
     ['check-coverage', '--manifest', partialCopy, '--dir', lib60, '--partial', '--reason', 'Timeboxed to first 20 items', '--json'],
@@ -275,11 +288,22 @@ function testExhaustiveDefaultAndPartialOptOut(ctx) {
     { total: 60, checked: 20, skipped: 40 },
   );
   assert.ok(partialJsonOut.warnings.length > 0 && /20\/60/.test(partialJsonOut.warnings[0]), 'partial PASS must include checked<total warning');
-  // Plain text output on partial PASS also prints counts, reason, and warning.
-  const partialTextRes = runScript(GATE, ['check-coverage', '--manifest', partialCopy, '--dir', lib60], {
+  assert.equal(readFileSync(partialCopy, 'utf8'), partialCopyBefore, 'check-coverage --partial must not write partial state into manifest');
+
+  // Later check-coverage WITHOUT --partial --reason must FAIL (partial is not sticky).
+  const followUpWithoutFlag = runScript(GATE, ['check-coverage', '--manifest', partialCopy, '--dir', lib60, '--json'], {
     cwd: emptyProject,
     home: emptyHome,
   });
+  assert.equal(followUpWithoutFlag.status, 1, 'check-coverage without --partial after an earlier partial run must fail');
+  assert.ok(JSON.parse(followUpWithoutFlag.stdout).issues.some((i) => i.code === 'incomplete_exhaustive_audit'));
+
+  // Plain text output on explicit partial PASS also prints counts, reason, and warning.
+  const partialTextRes = runScript(
+    GATE,
+    ['check-coverage', '--manifest', partialCopy, '--dir', lib60, '--partial', '--reason', 'Timeboxed to first 20 items'],
+    { cwd: emptyProject, home: emptyHome },
+  );
   assert.equal(partialTextRes.status, 0);
   assert.match(partialTextRes.stdout, /total=60 checked=20 skipped=40/);
   assert.match(partialTextRes.stdout, /Partial reason: Timeboxed to first 20 items/);
@@ -542,7 +566,7 @@ async function testParallelRecordConcurrency(ctx) {
   assert.equal(checkRes.status, 0, checkRes.stdout + checkRes.stderr);
   assert.equal(JSON.parse(checkRes.stdout).counts.checked, 40);
 
-  // Checker-time --partial --reason write must use the same lock when racing with concurrent `record` calls.
+  // Concurrent `record --partial --reason` must use the same lock when racing with `record --check` calls.
   const raceManifest = join(concDir, 'race-manifest.json');
   assert.equal(
     runScript(TRIAGE, ['manifest', '--dir', concLib, '--out', raceManifest], { cwd: emptyProject, home: emptyHome }).status,
@@ -553,8 +577,8 @@ async function testParallelRecordConcurrency(ctx) {
       spawnScriptAsync(TRIAGE, ['record', '--manifest', raceManifest, '--check', id], { cwd: emptyProject, home: emptyHome }),
     ),
     spawnScriptAsync(
-      GATE,
-      ['check-coverage', '--manifest', raceManifest, '--dir', concLib, '--partial', '--reason', 'Concurrent checker opt-out', '--json'],
+      TRIAGE,
+      ['record', '--manifest', raceManifest, '--partial', '--reason', 'Concurrent record opt-out', '--json'],
       { cwd: emptyProject, home: emptyHome },
     ),
   ];
@@ -565,7 +589,7 @@ async function testParallelRecordConcurrency(ctx) {
   const raced = JSON.parse(readFileSync(raceManifest, 'utf8'));
   assert.equal(raced.checked.length, 10);
   assert.equal(raced.exhaustive, false);
-  assert.equal(raced.partial_reason, 'Concurrent checker opt-out');
+  assert.equal(raced.partial_reason, 'Concurrent record opt-out');
   assert.equal(readdirSync(concDir).some((f) => f.endsWith('.lock') || f.includes('.tmp.')), false);
 }
 
@@ -615,7 +639,7 @@ function testSymlinkedLibraryItemsCyclesBrokenAndWriteProtection(ctx) {
   const symData = JSON.parse(readFileSync(symManifest, 'utf8'));
   assert.deepEqual(symData.items.map((i) => i.id), ['a.md', 'b.md', 'linked-sub/c.md']);
 
-  // Record all 3 items and verify PASS.
+  // Record all 3 items: exhaustive check-coverage must FAIL while symlink cycle `loop` exists.
   assert.equal(
     runScript(TRIAGE, ['record', '--manifest', symManifest, '--check', 'a.md', '--check', 'b.md', '--check', 'linked-sub/c.md'], {
       cwd: emptyProject,
@@ -623,6 +647,25 @@ function testSymlinkedLibraryItemsCyclesBrokenAndWriteProtection(ctx) {
     }).status,
     0,
   );
+  const cycleFail = runScript(GATE, ['check-coverage', '--manifest', symManifest, '--dir', lib, '--json'], {
+    cwd: emptyProject,
+    home: emptyHome,
+  });
+  assert.equal(cycleFail.status, 1, 'symlink cycle must fail an exhaustive audit');
+  const cycleFailOut = JSON.parse(cycleFail.stdout);
+  assert.ok(cycleFailOut.issues.some((i) => i.code === 'symlink_cycles' && i.items.includes('loop')));
+
+  // Explicit --partial --reason allows passing with a cycle warning.
+  const cyclePartial = runScript(
+    GATE,
+    ['check-coverage', '--manifest', symManifest, '--dir', lib, '--partial', '--reason', 'Sampled non-cyclic items', '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
+  assert.equal(cyclePartial.status, 0, `partial check with cycle should pass with warning: ${cyclePartial.stdout} ${cyclePartial.stderr}`);
+  assert.ok(JSON.parse(cyclePartial.stdout).warnings.some((w) => /symlink cycle/i.test(w)));
+
+  // Removing the symlink cycle makes the exhaustive audit PASS.
+  unlinkSync(join(lib, 'loop'));
   assert.equal(
     runScript(GATE, ['check-coverage', '--manifest', symManifest, '--dir', lib, '--json'], {
       cwd: emptyProject,
@@ -736,9 +779,21 @@ function testSelfReportHardeningHashesAndSkipReasons(ctx) {
   assert.equal(saved.skipped.find((s) => s.id === 'two.md').reason, 'Out of scope for mobile');
   assert.equal(saved.skipped.find((s) => s.id === 'three.md').reason, 'Duplicate variant');
 
-  // Clean partial manifest passes check-coverage.
+  // Manifest created as partial STILL requires --partial --reason on check-coverage (partial is not sticky).
+  const hardNoFlag = runScript(GATE, ['check-coverage', '--manifest', hardManifest, '--dir', hardLib, '--json'], {
+    cwd: emptyProject,
+    home: emptyHome,
+  });
+  assert.equal(hardNoFlag.status, 1, 'manifest created as partial must still fail check-coverage without --partial --reason');
+  assert.ok(JSON.parse(hardNoFlag.stdout).issues.some((i) => i.code === 'incomplete_exhaustive_audit'));
+
+  // Clean partial manifest passes check-coverage when --partial --reason is explicitly passed.
   assert.equal(
-    runScript(GATE, ['check-coverage', '--manifest', hardManifest, '--dir', hardLib, '--json'], { cwd: emptyProject, home: emptyHome }).status,
+    runScript(
+      GATE,
+      ['check-coverage', '--manifest', hardManifest, '--dir', hardLib, '--partial', '--reason', 'Testing skip and hash checks', '--json'],
+      { cwd: emptyProject, home: emptyHome },
+    ).status,
     0,
   );
 
@@ -747,7 +802,11 @@ function testSelfReportHardeningHashesAndSkipReasons(ctx) {
   const mh = JSON.parse(readFileSync(hardManifest, 'utf8'));
   mh.checked = [{ id: 'one.md' }];
   writeFileSync(missingHashPath, JSON.stringify(mh));
-  const mhRes = runScript(GATE, ['check-coverage', '--manifest', missingHashPath, '--dir', hardLib, '--json'], { cwd: emptyProject, home: emptyHome });
+  const mhRes = runScript(
+    GATE,
+    ['check-coverage', '--manifest', missingHashPath, '--dir', hardLib, '--partial', '--reason', 'Check tamper 1', '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
   assert.equal(mhRes.status, 1);
   assert.ok(JSON.parse(mhRes.stdout).issues.some((i) => i.code === 'missing_record_hash'));
 
@@ -756,7 +815,11 @@ function testSelfReportHardeningHashesAndSkipReasons(ctx) {
   const msr = JSON.parse(readFileSync(hardManifest, 'utf8'));
   msr.skipped = [{ id: 'two.md', reason: '  ' }];
   writeFileSync(missingSkipReasonPath, JSON.stringify(msr));
-  const msrRes = runScript(GATE, ['check-coverage', '--manifest', missingSkipReasonPath, '--dir', hardLib, '--json'], { cwd: emptyProject, home: emptyHome });
+  const msrRes = runScript(
+    GATE,
+    ['check-coverage', '--manifest', missingSkipReasonPath, '--dir', hardLib, '--partial', '--reason', 'Check tamper 2', '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
   assert.equal(msrRes.status, 1);
   assert.ok(JSON.parse(msrRes.stdout).issues.some((i) => i.code === 'missing_skip_reason'));
 
@@ -769,7 +832,11 @@ function testSelfReportHardeningHashesAndSkipReasons(ctx) {
   oneInv.sha256 = createHash('sha256').update(newContent).digest('hex');
   oneInv.bytes = Buffer.byteLength(newContent);
   writeFileSync(editedInvPath, JSON.stringify(editedInv, null, 2));
-  const staleRes = runScript(GATE, ['check-coverage', '--manifest', editedInvPath, '--dir', hardLib, '--json'], { cwd: emptyProject, home: emptyHome });
+  const staleRes = runScript(
+    GATE,
+    ['check-coverage', '--manifest', editedInvPath, '--dir', hardLib, '--partial', '--reason', 'Check tamper 3', '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
   assert.equal(staleRes.status, 1, 'edited inventory hash must NOT hide stale recorded check/open hash');
   const staleOut = JSON.parse(staleRes.stdout);
   assert.ok(staleOut.issues.some((i) => i.code === 'stale_recorded_hash'));
@@ -871,6 +938,313 @@ function testIntegrityTamperingSymlinkClisAndJevDryRun(ctx) {
   assert.equal(existsSync(scoresPath), false);
 }
 
+function testPartialModeNotStickyAcrossCheckers(ctx) {
+  const { work, planPath, evidencePath, emptyProject, emptyHome } = ctx;
+  const nsDir = join(work, 'non-sticky-partial');
+  const lib = join(nsDir, 'lib');
+  mkdirSync(lib, { recursive: true });
+  writeFileSync(join(lib, 'a.md'), 'alpha\n');
+  writeFileSync(join(lib, 'b.md'), 'beta\n');
+
+  // 1) Manifest created as partial (`manifest --partial --reason ...`):
+  const createdPartial = join(nsDir, 'created-partial.json');
+  assert.equal(
+    runScript(TRIAGE, ['manifest', '--dir', lib, '--out', createdPartial, '--partial', '--reason', 'Initial sample'], {
+      cwd: emptyProject,
+      home: emptyHome,
+    }).status,
+    0,
+  );
+  assert.equal(
+    runScript(TRIAGE, ['record', '--manifest', createdPartial, '--check', 'a.md', '--open', 'a.md'], {
+      cwd: emptyProject,
+      home: emptyHome,
+    }).status,
+    0,
+  );
+
+  // Without --partial --reason, BOTH check-coverage and check-quality must FAIL.
+  const covCreatedNoFlag = runScript(GATE, ['check-coverage', '--manifest', createdPartial, '--dir', lib, '--json'], {
+    cwd: emptyProject,
+    home: emptyHome,
+  });
+  assert.equal(covCreatedNoFlag.status, 1, 'created-partial manifest must fail check-coverage without --partial --reason');
+  assert.ok(JSON.parse(covCreatedNoFlag.stdout).issues.some((i) => i.code === 'incomplete_exhaustive_audit'));
+
+  const qualCreatedNoFlag = runScript(
+    GATE,
+    ['check-quality', '--plan', planPath, '--evidence', evidencePath, '--manifest', createdPartial, '--dir', lib, '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
+  assert.equal(qualCreatedNoFlag.status, 1, 'created-partial manifest must fail check-quality without --partial --reason');
+  assert.ok(JSON.parse(qualCreatedNoFlag.stdout).coverage.issues.some((i) => i.code === 'incomplete_exhaustive_audit'));
+
+  // With --partial --reason, BOTH check-coverage and check-quality PASS and do not overwrite manifest's stored reason.
+  const createdRawBefore = readFileSync(createdPartial, 'utf8');
+  const covCreatedFlag = runScript(
+    GATE,
+    ['check-coverage', '--manifest', createdPartial, '--dir', lib, '--partial', '--reason', 'User approved 1/2 sample', '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
+  assert.equal(covCreatedFlag.status, 0, covCreatedFlag.stdout + covCreatedFlag.stderr);
+  assert.equal(JSON.parse(covCreatedFlag.stdout).partial_reason, 'User approved 1/2 sample');
+  assert.equal(readFileSync(createdPartial, 'utf8'), createdRawBefore);
+
+  const qualCreatedFlag = runScript(
+    GATE,
+    [
+      'check-quality', '--plan', planPath, '--evidence', evidencePath,
+      '--manifest', createdPartial, '--dir', lib,
+      '--partial', '--reason', 'User approved 1/2 sample', '--json',
+    ],
+    { cwd: emptyProject, home: emptyHome },
+  );
+  assert.equal(qualCreatedFlag.status, 0, qualCreatedFlag.stdout + qualCreatedFlag.stderr);
+  assert.equal(JSON.parse(qualCreatedFlag.stdout).coverage.partial_reason, 'User approved 1/2 sample');
+  assert.equal(readFileSync(createdPartial, 'utf8'), createdRawBefore);
+
+  // 2) Manifest marked partial earlier via `record --partial --reason ...`:
+  const markedPartial = join(nsDir, 'marked-partial.json');
+  assert.equal(
+    runScript(TRIAGE, ['manifest', '--dir', lib, '--out', markedPartial], { cwd: emptyProject, home: emptyHome }).status,
+    0,
+  );
+  assert.equal(
+    runScript(
+      TRIAGE,
+      ['record', '--manifest', markedPartial, '--check', 'a.md', '--open', 'a.md', '--partial', '--reason', 'Marked partial earlier'],
+      { cwd: emptyProject, home: emptyHome },
+    ).status,
+    0,
+  );
+  assert.equal(
+    runScript(GATE, ['check-coverage', '--manifest', markedPartial, '--dir', lib, '--json'], { cwd: emptyProject, home: emptyHome }).status,
+    1,
+    'manifest marked partial earlier must fail check-coverage without --partial --reason',
+  );
+  assert.equal(
+    runScript(
+      GATE,
+      ['check-quality', '--plan', planPath, '--evidence', evidencePath, '--manifest', markedPartial, '--dir', lib, '--json'],
+      { cwd: emptyProject, home: emptyHome },
+    ).status,
+    1,
+    'manifest marked partial earlier must fail check-quality without --partial --reason',
+  );
+  assert.equal(
+    runScript(
+      GATE,
+      [
+        'check-quality', '--plan', planPath, '--evidence', evidencePath,
+        '--manifest', markedPartial, '--dir', lib,
+        '--partial', '--reason', 'Explicit per-run sample', '--json',
+      ],
+      { cwd: emptyProject, home: emptyHome },
+    ).status,
+    0,
+  );
+}
+
+async function testLockRecoveryPidHostAndCorruptLocks(ctx) {
+  const { work } = ctx;
+  const lockDir = join(work, 'lock-recovery');
+  mkdirSync(lockDir, { recursive: true });
+  const manifestPath = join(lockDir, 'manifest.json');
+  const lockPath = `${manifestPath}.lock`;
+  const hostA = 'synthetic-host-alpha';
+  const hostB = 'synthetic-host-beta';
+
+  // 1) Lock payload writes PID and host while held.
+  let observedPayload = null;
+  withManifestLock(manifestPath, () => {
+    observedPayload = JSON.parse(readFileSync(lockPath, 'utf8'));
+  }, { host: hostA });
+  assert.equal(observedPayload.pid, process.pid);
+  assert.equal(observedPayload.host, hostA);
+  assert.equal(typeof observedPayload.token, 'string');
+  assert.equal(existsSync(lockPath), false, 'lock must be removed after release');
+
+  // 2) Live same-host holder must NOT be taken over even when the lock is much older than staleMs.
+  const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+  assert.ok(Number.isInteger(holder.pid) && holder.pid > 0);
+  try {
+    const livePayload = JSON.stringify({
+      token: 'live-holder-token',
+      pid: holder.pid,
+      host: hostA,
+      at: Date.now() - 120_000,
+    }) + '\n';
+    writeFileSync(lockPath, livePayload, { mode: 0o600 });
+    const oldTime = new Date(Date.now() - 120_000);
+    utimesSync(lockPath, oldTime, oldTime);
+
+    assert.throws(
+      () => withManifestLock(manifestPath, () => {}, { timeoutMs: 80, staleMs: 50, host: hostA }),
+      CoverageError,
+      'live same-host holder must not be taken over even if lock is older than staleMs',
+    );
+    assert.equal(readFileSync(lockPath, 'utf8'), livePayload, 'live holder lock must stay untouched');
+
+    // 3) Kill holder -> dead same-host holder IS recovered immediately even with a fresh lock (< staleMs).
+    const exited = new Promise((resolveExit) => holder.once('exit', resolveExit));
+    holder.kill('SIGKILL');
+    await exited;
+
+    const freshTime = new Date();
+    utimesSync(lockPath, freshTime, freshTime);
+    let ranDeadRecovery = false;
+    withManifestLock(manifestPath, () => {
+      ranDeadRecovery = true;
+      const current = JSON.parse(readFileSync(lockPath, 'utf8'));
+      assert.equal(current.pid, process.pid);
+      assert.equal(current.host, hostA);
+    }, { timeoutMs: 500, staleMs: 60_000, host: hostA });
+    assert.equal(ranDeadRecovery, true, 'dead same-host holder lock must be recovered');
+    assert.equal(existsSync(lockPath), false);
+  } finally {
+    if (holder.exitCode === null && holder.signalCode === null) holder.kill('SIGKILL');
+  }
+
+  // 4) Different host: fresh lock is NOT taken over; aged lock (> staleMs) IS recovered.
+  const otherHostPayload = JSON.stringify({
+    token: 'other-host-token',
+    pid: 999_999,
+    host: hostB,
+    at: Date.now(),
+  }) + '\n';
+  writeFileSync(lockPath, otherHostPayload, { mode: 0o600 });
+  assert.throws(
+    () => withManifestLock(manifestPath, () => {}, { timeoutMs: 80, staleMs: 60_000, host: hostA }),
+    CoverageError,
+    'fresh lock from another host must not be taken over',
+  );
+  const oldOtherTime = new Date(Date.now() - 120_000);
+  utimesSync(lockPath, oldOtherTime, oldOtherTime);
+  let ranOtherHostRecovery = false;
+  withManifestLock(manifestPath, () => {
+    ranOtherHostRecovery = true;
+  }, { timeoutMs: 500, staleMs: 30_000, host: hostA });
+  assert.equal(ranOtherHostRecovery, true, 'aged lock from another host must be recovered');
+  assert.equal(existsSync(lockPath), false);
+
+  // 5) Freshly created empty lock must NOT be recovered before its writer has a chance to write it.
+  writeFileSync(lockPath, '', { mode: 0o600 });
+  assert.throws(
+    () => withManifestLock(manifestPath, () => {}, { timeoutMs: 80, staleMs: 30_000, corruptGraceMs: 2_000, host: hostA }),
+    CoverageError,
+    'freshly created empty lock must not be prematurely stolen',
+  );
+  assert.equal(existsSync(lockPath), true, 'fresh empty lock must remain intact within grace window');
+
+  // 6) Aged empty lock (left behind after a crash) IS recovered.
+  const crashedTime = new Date(Date.now() - 5_000);
+  utimesSync(lockPath, crashedTime, crashedTime);
+  let ranEmptyRecovery = false;
+  withManifestLock(manifestPath, () => {
+    ranEmptyRecovery = true;
+  }, { timeoutMs: 500, staleMs: 30_000, corruptGraceMs: 2_000, host: hostA });
+  assert.equal(ranEmptyRecovery, true, 'aged empty lock must be recovered');
+  assert.equal(existsSync(lockPath), false);
+
+  // 7) Fresh half-written lock is not prematurely stolen; aged half-written lock IS recovered.
+  writeFileSync(lockPath, '{"token":"half-written","pid":', { mode: 0o600 });
+  assert.throws(
+    () => withManifestLock(manifestPath, () => {}, { timeoutMs: 80, staleMs: 30_000, corruptGraceMs: 2_000, host: hostA }),
+    CoverageError,
+    'freshly created half-written lock must not be prematurely stolen',
+  );
+  utimesSync(lockPath, crashedTime, crashedTime);
+  let ranHalfRecovery = false;
+  withManifestLock(manifestPath, () => {
+    ranHalfRecovery = true;
+  }, { timeoutMs: 500, staleMs: 30_000, corruptGraceMs: 2_000, host: hostA });
+  assert.equal(ranHalfRecovery, true, 'aged half-written lock must be recovered');
+  assert.equal(existsSync(lockPath), false);
+}
+
+function testDepthExceededFailsExhaustiveAudit(ctx) {
+  const { work, planPath, evidencePath, emptyProject, emptyHome } = ctx;
+  const deepCaseDir = join(work, 'deep-35');
+  const deepLib = join(deepCaseDir, 'lib');
+  mkdirSync(deepLib, { recursive: true });
+  writeFileSync(join(deepLib, 'shallow.md'), '# Shallow reference\n');
+
+  // Build 35 nested subdirectories with a file 35 levels deep.
+  let cursor = deepLib;
+  for (let i = 1; i <= 35; i++) {
+    cursor = join(cursor, `d${String(i).padStart(2, '0')}`);
+  }
+  mkdirSync(cursor, { recursive: true });
+  writeFileSync(join(cursor, 'deep-ref.md'), '# Deep reference 35 levels down\n');
+
+  // scanLibraryFiles reports depthExceeded separately from symlinkCycles.
+  const scanned = scanLibraryFiles(deepLib);
+  assert.equal(scanned.symlinkCycles.length, 0, 'deep directory must not be misclassified as symlinkCycles');
+  assert.equal(scanned.depthExceeded.length, 1, 'deep directory beyond 32 levels must be reported in depthExceeded');
+  assert.match(scanned.depthExceeded[0], /^d01\/d02\/.*\/d33$/);
+
+  // Generate manifest (sees shallow.md) and record shallow.md checked & opened.
+  const deepManifest = join(deepCaseDir, 'deep-manifest.json');
+  assert.equal(
+    runScript(TRIAGE, ['manifest', '--dir', deepLib, '--out', deepManifest, '--json'], {
+      cwd: emptyProject,
+      home: emptyHome,
+    }).status,
+    0,
+  );
+  assert.equal(
+    runScript(TRIAGE, ['record', '--manifest', deepManifest, '--check', 'shallow.md', '--open', 'shallow.md'], {
+      cwd: emptyProject,
+      home: emptyHome,
+    }).status,
+    0,
+  );
+
+  // Exhaustive check-coverage must FAIL with depth_exceeded even though shallow.md is checked.
+  const covFail = runScript(GATE, ['check-coverage', '--manifest', deepManifest, '--dir', deepLib, '--json'], {
+    cwd: emptyProject,
+    home: emptyHome,
+  });
+  assert.equal(covFail.status, 1, 'file 35 levels deep must fail exhaustive check-coverage');
+  const covFailOut = JSON.parse(covFail.stdout);
+  assert.ok(covFailOut.issues.some((i) => i.code === 'depth_exceeded'), `expected depth_exceeded issue, got: ${covFail.stdout}`);
+
+  // Exhaustive check-quality must also FAIL with depth_exceeded.
+  const qualFail = runScript(
+    GATE,
+    ['check-quality', '--plan', planPath, '--evidence', evidencePath, '--manifest', deepManifest, '--dir', deepLib, '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
+  assert.equal(qualFail.status, 1, 'file 35 levels deep must fail exhaustive check-quality');
+  const qualFailOut = JSON.parse(qualFail.stdout);
+  assert.equal(qualFailOut.verdict, 'FAIL');
+  assert.ok(qualFailOut.coverage.issues.some((i) => i.code === 'depth_exceeded'));
+
+  // Explicit --partial --reason warns about depth_exceeded and passes.
+  const covPartial = runScript(
+    GATE,
+    ['check-coverage', '--manifest', deepManifest, '--dir', deepLib, '--partial', '--reason', 'Shallow sample only', '--json'],
+    { cwd: emptyProject, home: emptyHome },
+  );
+  assert.equal(covPartial.status, 0, covPartial.stdout + covPartial.stderr);
+  assert.ok(JSON.parse(covPartial.stdout).warnings.some((w) => /maximum scan depth/i.test(w)));
+
+  // Default library (.recast/references) containing ONLY a 35-level-deep file must NOT be silently ignored.
+  const deepOnlyProj = join(deepCaseDir, 'deep-only-proj');
+  let onlyCursor = join(deepOnlyProj, '.recast', 'references');
+  for (let i = 1; i <= 35; i++) {
+    onlyCursor = join(onlyCursor, `l${String(i).padStart(2, '0')}`);
+  }
+  mkdirSync(onlyCursor, { recursive: true });
+  writeFileSync(join(onlyCursor, 'hidden-deep.md'), '# Hidden 35 levels deep\n');
+  const deepOnlyCov = runScript(GATE, ['check-coverage', '--json'], {
+    cwd: deepOnlyProj,
+    home: emptyHome,
+  });
+  assert.equal(deepOnlyCov.status, 1, 'default library with only a 35-level-deep file must fail exhaustive check-coverage');
+  assert.ok(JSON.parse(deepOnlyCov.stdout).issues.some((i) => i.code === 'depth_exceeded'));
+}
+
 export async function runCoverageManifestTests() {
   const work = mkdtempSync(join(tmpdir(), 'recast-coverage-'));
   try {
@@ -886,10 +1260,13 @@ export async function runCoverageManifestTests() {
 
     testEmptyLibrariesPreserveBehavior(ctx);
     testExhaustiveDefaultAndPartialOptOut(ctx);
+    testPartialModeNotStickyAcrossCheckers(ctx);
     testDefaultLibrariesDiscoveryAndNoBypass(ctx);
     testManifestRefusesOverwriteAndRejectsNonBooleanExhaustive(ctx);
     await testParallelRecordConcurrency(ctx);
+    await testLockRecoveryPidHostAndCorruptLocks(ctx);
     testSymlinkedLibraryItemsCyclesBrokenAndWriteProtection(ctx);
+    testDepthExceededFailsExhaustiveAudit(ctx);
     testSelfReportHardeningHashesAndSkipReasons(ctx);
     testIntegrityTamperingSymlinkClisAndJevDryRun(ctx);
 
