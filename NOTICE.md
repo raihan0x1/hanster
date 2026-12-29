@@ -51,6 +51,12 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
 - **`bmad-code-org/BMAD-METHOD` (`bmad-eval`)** — https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/bmad-eval
   - **Copyright:** `Copyright (c) 2025 BMad Code, LLC`
   - **Synthesized concepts:** idea of checking skill triggering with a matrix across every installed skill to catch routing collisions (`skills/evolve/SKILL.md` section 3); the idea was adapted and rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
+- **`Neeeophytee/finding-unknowns-skills`** — https://github.com/Neeeophytee/finding-unknowns-skills
+  - **Copyright:** `Copyright (c) 2026 Neeeophytee`
+  - **Synthesized concepts:** Recording reversible deviations from a ticket in existing decision notes (`implementation-notes`, in `skills/forge/SKILL.md` section 5; rewritten in Hanster's words, not copied).
+- **`coleam00/skills`** — https://github.com/coleam00/skills
+  - **Copyright:** `Copyright (c) 2026 Cole Medin`
+  - **Synthesized concepts:** Checking for drift between ticket assumptions and current code before starting (`piv-implement-issue`, in `skills/forge/SKILL.md` section 1; rewritten in Hanster's words, not copied).
 
 ### MIT Permission Notice (Applies to All MIT Works Listed in Section 2)
 
