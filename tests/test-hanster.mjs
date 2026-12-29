@@ -12,7 +12,25 @@ import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
 import { checkHeadlessAgentsEvent } from '../hooks/guard-headless-agents.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
-import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hooks/lib.mjs';
+import {
+  analyzeShellCommand,
+  analyzeWordExpansion,
+  extractCodeCalls,
+  extractEmbeddedSubstitutions,
+  extractHeredocs,
+  extractRedirections,
+  extractStringLiterals,
+  isMainModule,
+  normalizeBinName,
+  parseGitInvocation,
+  resolveScriptFile,
+  splitPipeline,
+  splitStatements,
+  tokenizeBalancedWords,
+  tokenizeShellWords,
+  unquotePathWord,
+  unwrapSegment,
+} from '../hooks/lib.mjs';
 import { scanPrivateData } from './private-data.mjs';
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
@@ -2612,6 +2630,25 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       `node ${nodeSpawnScript}`,
       `node ${nodeProbeScript}`,
       `node -e "require('child_process').execSync('claude -p hi')"`,
+      // PowerShell -File, -Command, -EncodedCommand, pipes, and stdin redirects
+      `pwsh -File ${runSh}`,
+      `powershell -File ${runSh}`,
+      `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${runSh}`,
+      `pwsh -File:${runSh}`,
+      'pwsh -File missing.ps1',
+      'powershell -File missing.sh',
+      "printf 'claude -p hi\\n' > gen.ps1 && pwsh -File gen.ps1",
+      'pwsh -Command "claude -p hi"',
+      'powershell -Command "codex exec hi"',
+      'powershell -NoProfile -c "& claude -p hi"',
+      'pwsh -Command:"agy --prompt hi"',
+      `pwsh -Command "pwsh -File ${runSh}"`,
+      'pwsh -Command "$(cat run.sh)"',
+      `pwsh -EncodedCommand ${Buffer.from('claude -p hi', 'utf16le').toString('base64')}`,
+      'pwsh -EncodedCommand "$PAYLOAD"',
+      'echo "claude -p hi" | pwsh',
+      'pwsh <<< "claude -p hi"',
+      `pwsh < ${runSh}`,
     ];
 
     for (const cmd of guarded) {
@@ -2707,6 +2744,11 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       // Optional 6: print-only quoted heredoc (no file redirect, not piped) stays allowed
       "cat <<'EOF'\nclaude -p \"example printed only\"\nEOF",
       `bash ${safeSh}`,
+      `pwsh -File ${safeSh}`,
+      `powershell -File ${safeSh}`,
+      'pwsh -Command "Write-Output hello"',
+      'powershell -NoProfile -Command "Get-Date"',
+      'pwsh --help',
       `node scripts/headless-batch.mjs plan --batch "${batchJson}" --max-sessions 2 --max-cost-usd 5 --timeout-min 5`,
       'node scripts/headless-batch.mjs --help',
       'node scripts/headless-batch.mjs -h',
@@ -2757,6 +2799,215 @@ await test('guard-headless-agents executes properly when invoked through a symli
 
     const safe = invokeLink({ cwd: scratch, tool_name: 'Bash', tool_input: { command: 'git status' } });
     assert.deepEqual(safe, {}, 'Symlinked hook must still allow safe commands');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('lib.mjs shared helpers: isMainModule, unquotePathWord Windows paths, and analyzeShellCommand', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-lib-shared-'));
+  try {
+    // 1. isMainModule resolves symlinks and fails safely on missing/invalid inputs
+    const realEntry = join(scratch, 'entry.mjs');
+    const otherEntry = join(scratch, 'other.mjs');
+    writeFileSync(realEntry, 'export const ok = true;\n');
+    writeFileSync(otherEntry, 'export const ok = false;\n');
+    const fileLink = join(scratch, 'entry-link.mjs');
+    symlinkSync(realEntry, fileLink);
+    const subDir = join(scratch, 'real-dir');
+    mkdirSync(subDir);
+    const subEntry = join(subDir, 'mod.mjs');
+    writeFileSync(subEntry, 'export const sub = true;\n');
+    const dirLink = join(scratch, 'dir-link');
+    symlinkSync(subDir, dirLink, process.platform === 'win32' ? 'junction' : 'dir');
+
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, realEntry), true);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, fileLink), true);
+    assert.equal(isMainModule(pathToFileURL(join(dirLink, 'mod.mjs')).href, subEntry), true);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, otherEntry), false);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, ''), false);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, undefined), false);
+    assert.equal(isMainModule('', realEntry), false);
+    assert.equal(isMainModule('file://invalid-url', realEntry), false);
+
+    // 2. unquotePathWord preserves Windows path backslashes on non-Windows while still unescaping POSIX escapes
+    const winCases = [
+      ['$env:USERPROFILE\\.wslconfig', '$env:USERPROFILE\\.wslconfig'],
+      ['"$env:USERPROFILE\\.wslconfig"', '$env:USERPROFILE\\.wslconfig'],
+      ["'$env:USERPROFILE\\.wslconfig'", '$env:USERPROFILE\\.wslconfig'],
+      ['"$env:USERPROFILE"\\.wslconfig', '$env:USERPROFILE\\.wslconfig'],
+      ['${env:USERPROFILE}\\.wslconfig', '${env:USERPROFILE}\\.wslconfig'],
+      ['$Env:APPDATA\\Microsoft\\file', '$Env:APPDATA\\Microsoft\\file'],
+      ['%USERPROFILE%\\.wslconfig', '%USERPROFILE%\\.wslconfig'],
+      ['"%USERPROFILE%\\.wslconfig"', '%USERPROFILE%\\.wslconfig'],
+      ['%LOCALAPPDATA%\\Packages\\distro\\ext4.vhdx', '%LOCALAPPDATA%\\Packages\\distro\\ext4.vhdx'],
+      ['C:\\Users\\dev\\.wslconfig', 'C:\\Users\\dev\\.wslconfig'],
+      ['C:\\Program\\ Files\\App\\run.exe', 'C:\\Program Files\\App\\run.exe'],
+      ['C:/Users\\dev\\.wslconfig', 'C:/Users\\dev\\.wslconfig'],
+      ['\\\\wsl$\\Ubuntu\\etc\\wsl.conf', '\\\\wsl$\\Ubuntu\\etc\\wsl.conf'],
+      ['\\\\wsl.localhost\\Ubuntu\\etc\\wsl.conf', '\\\\wsl.localhost\\Ubuntu\\etc\\wsl.conf'],
+      ['.\\scripts\\run.ps1', '.\\scripts\\run.ps1'],
+      ['..\\parent\\.wslconfig', '..\\parent\\.wslconfig'],
+      ['~\\.wslconfig', '~\\.wslconfig'],
+      ['$HOME\\.wslconfig', '$HOME\\.wslconfig'],
+    ];
+    for (const [input, expected] of winCases) {
+      assert.equal(unquotePathWord(input, 'darwin'), expected, `Expected darwin unquotePathWord(${input}) -> ${expected}`);
+      assert.equal(unquotePathWord(input, 'linux'), expected, `Expected linux unquotePathWord(${input}) -> ${expected}`);
+    }
+    assert.equal(unquotePathWord('foo\\ bar', 'darwin'), 'foo bar');
+    assert.equal(unquotePathWord('foo\\ bar/baz\\ qux', 'linux'), 'foo bar/baz qux');
+    assert.equal(unquotePathWord('\\git', 'darwin'), 'git');
+    assert.equal(unquotePathWord('\\(', 'darwin'), '(');
+    assert.equal(unquotePathWord('foo\\bar', 'win32'), 'foo\\bar');
+
+    // 3. Generic building blocks
+    assert.deepEqual(splitStatements('echo a; echo b && echo c || echo d & echo e'), [
+      'echo a', 'echo b', 'echo c', 'echo d', 'echo e',
+    ]);
+    assert.deepEqual(splitPipeline('cat a | grep foo |& wc -l'), ['cat a', 'grep foo', 'wc -l']);
+    assert.deepEqual(tokenizeBalancedWords('bash<run.sh >out.txt'), ['bash', '<run.sh', '>out.txt']);
+    assert.deepEqual(extractEmbeddedSubstitutions('echo "$(cmd1)" `cmd2`'), ['cmd1', 'cmd2']);
+    const redir = extractRedirections(['bash', '<', 'in.sh', '<<<', 'hi', '>', 'out.log']);
+    assert.deepEqual(redir.cleanWords, ['bash']);
+    assert.deepEqual(redir.inputFiles, ['in.sh']);
+    assert.deepEqual(redir.hereStrings, ['hi']);
+    assert.deepEqual(redir.outputFiles, ['out.log']);
+    assert.deepEqual(analyzeWordExpansion('$TOOL'), { hasCmdSubst: false, hasVarExp: true });
+    assert.deepEqual(analyzeWordExpansion('$(which tool)'), { hasCmdSubst: true, hasVarExp: false });
+    assert.equal(normalizeBinName('C:\\Tools\\MyApp.EXE'), 'myapp');
+
+    const hd = extractHeredocs("cat > a.sh <<'EOF'\necho hi\nEOF\necho done");
+    assert.equal(hd.heredocs.length, 1);
+    assert.equal(hd.heredocs[0].body, 'echo hi');
+    assert.equal(hd.heredocs[0].quoted, true);
+
+    const unwrapped = unwrapSegment(['sudo', '-u', 'root', 'env', 'FOO=1', 'timeout', '10', 'setsid', 'stdbuf', '-oL', 'mytool', '--flag']);
+    assert.equal(unwrapped.cmd, 'mytool');
+    assert.deepEqual(unwrapped.argv, ['mytool', '--flag']);
+    assert.deepEqual(unwrapped.wrappers, ['sudo', 'env', 'timeout', 'setsid', 'stdbuf']);
+
+    const calls = extractCodeCalls("spawn('mytool', ['-x', '1']); // spawn('ignored', [])");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].name, 'spawn');
+    assert.deepEqual(extractStringLiterals("'-x', '1'"), ['-x', '1']);
+
+    // 4. analyzeShellCommand: wrappers, cd tracking, pipelines, embedded subst, dynamic head, nested PowerShell
+    const sub = join(scratch, 'sub');
+    mkdirSync(sub);
+    writeFileSync(join(sub, 'inner.sh'), '#!/usr/bin/env bash\nmytool --from-inner\n');
+    writeFileSync(join(scratch, 'empty.sh'), '');
+    writeFileSync(join(scratch, 'big.sh'), 'echo ' + 'x'.repeat(2048) + '\n');
+    writeFileSync(join(scratch, 'bin.sh'), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01]));
+    writeFileSync(join(scratch, 'safe.sh'), '#!/usr/bin/env bash\necho ok\n');
+    writeFileSync(join(scratch, 'ps.ps1'), 'Set-Content $env:USERPROFILE\\.wslconfig "[wsl2]"\n');
+    writeFileSync(join(scratch, 'node-script.mjs'), "console.log('hi');\n");
+    writeFileSync(join(scratch, 'py-script.py'), "print('hi')\n");
+    // Mutual cycle terminates cleanly via 'visited'
+    writeFileSync(join(scratch, 'cyc-a.sh'), 'source cyc-b.sh\n');
+    writeFileSync(join(scratch, 'cyc-b.sh'), 'source cyc-a.sh\n');
+    // Depth chain (exceeds maxDepth = 2)
+    writeFileSync(join(scratch, 'dep3.sh'), 'echo bottom\n');
+    writeFileSync(join(scratch, 'dep2.sh'), 'bash dep3.sh\n');
+    writeFileSync(join(scratch, 'dep1.sh'), 'bash dep2.sh\n');
+
+    // cd + script resolution + wrapper + ssh + find -exec + nested pwsh -Command preserving Windows path
+    const cdAnalysis = analyzeShellCommand('cd sub && bash inner.sh', { cwd: scratch });
+    assert.equal(cdAnalysis.unverified.length, 0);
+    assert.equal(cdAnalysis.scripts[0].status, 'ok');
+    assert.equal(cdAnalysis.segments[1].cwd, sub);
+    assert.ok(cdAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--from-inner')));
+
+    const wrapAnalysis = analyzeShellCommand(
+      'ssh host "mytool --ssh"; find . -name "*.txt" -exec mytool --find {} \\;; script -q -c "mytool --script" /dev/null; pnpm dlx mypkg@2.0 --dlx',
+      { cwd: scratch }
+    );
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--ssh') && s.sourceLabel === 'ssh'));
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--find') && s.sourceLabel === 'find -exec'));
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--script')));
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mypkg' && s.wrappers.includes('pnpm dlx')));
+
+    const psCmdAnalysis = analyzeShellCommand('pwsh -Command "Set-Content $env:USERPROFILE\\.wslconfig \'[wsl2]\'"', { cwd: scratch });
+    const setContentSeg = psCmdAnalysis.segments.find((s) => s.cmd === 'set-content');
+    assert.ok(setContentSeg, 'pwsh -Command must recursively analyze inner PowerShell statement');
+    assert.equal(setContentSeg.args[0], '$env:USERPROFILE\\.wslconfig');
+
+    const psFileAnalysis = analyzeShellCommand('powershell -File ps.ps1', { cwd: scratch });
+    assert.equal(psFileAnalysis.scripts[0].status, 'ok');
+    assert.ok(psFileAnalysis.segments.some((s) => s.cmd === 'set-content' && s.args[0] === '$env:USERPROFILE\\.wslconfig'));
+
+    const pipeAnalysis = analyzeShellCommand('echo a | grep a | wc -l', { cwd: scratch });
+    assert.equal(pipeAnalysis.segments[2].pipelineIndex, 2);
+    assert.equal(pipeAnalysis.segments[2].pipelineLength, 3);
+    assert.equal(pipeAnalysis.segments[2].isPipedIn, true);
+    assert.deepEqual(pipeAnalysis.segments[2].upstreamStages, ['echo a', 'grep a']);
+
+    const dynAnalysis = analyzeShellCommand('TOOL=$(gen); $TOOL --go; $(echo other) --run', { cwd: scratch });
+    const varSeg = dynAnalysis.segments.find((s) => s.rawToken === '$TOOL');
+    assert.equal(varSeg.dynamicHead.isDynamic, true);
+    assert.equal(varSeg.dynamicHead.varName, 'TOOL');
+    assert.equal(varSeg.dynamicHead.assignedRhs, '$(gen)');
+    assert.equal(varSeg.dynamicHead.assignedRhsHasCmdSubst, true);
+    const subSeg = dynAnalysis.segments.find((s) => s.rawToken === '$(echo other)');
+    assert.equal(subSeg.dynamicHead.isDynamic, true);
+    assert.equal(subSeg.dynamicHead.hasCmdSubst, true);
+
+    // 5. All script statuses reported explicitly (fail closed via `unverified`)
+    assert.equal(analyzeShellCommand('bash missing.sh', { cwd: scratch }).scripts[0].status, 'missing');
+    assert.equal(analyzeShellCommand('bash missing.sh', { cwd: scratch }).unverified[0].status, 'missing');
+
+    assert.equal(analyzeShellCommand('bash empty.sh', { cwd: scratch }).scripts[0].status, 'empty');
+    assert.equal(analyzeShellCommand('bash empty.sh', { cwd: scratch }).unverified[0].status, 'empty');
+
+    assert.equal(analyzeShellCommand('bash big.sh', { cwd: scratch, maxScriptBytes: 512 }).scripts[0].status, 'too-large');
+    assert.equal(analyzeShellCommand('bash big.sh', { cwd: scratch, maxScriptBytes: 512 }).unverified[0].status, 'too-large');
+
+    assert.equal(analyzeShellCommand('bash bin.sh', { cwd: scratch }).scripts[0].status, 'binary');
+    assert.equal(analyzeShellCommand('bash bin.sh', { cwd: scratch }).unverified[0].status, 'binary');
+
+    // Directory is unreadable as a script
+    assert.equal(analyzeShellCommand('bash sub', { cwd: scratch }).scripts[0].status, 'unreadable');
+    assert.equal(analyzeShellCommand('bash sub', { cwd: scratch }).unverified[0].status, 'unreadable');
+    if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+      const noPerm = join(scratch, 'noperm.sh');
+      writeFileSync(noPerm, 'echo secret\n');
+      chmodSync(noPerm, 0o000);
+      try {
+        assert.equal(resolveScriptFile(noPerm, { cwd: scratch }).status, 'unreadable');
+      } finally {
+        chmodSync(noPerm, 0o644);
+      }
+    }
+
+    // Created or modified in same command (redirect, tee, sed -i, cp, mv)
+    for (const modCmd of [
+      'echo hi > safe.sh && bash safe.sh',
+      'echo hi | tee safe.sh && bash safe.sh',
+      "sed -i 's/ok/bad/' safe.sh && bash safe.sh",
+      'cp safe.sh copy.sh && bash copy.sh',
+      'mv safe.sh moved.sh && bash moved.sh',
+    ]) {
+      const res = analyzeShellCommand(modCmd, { cwd: scratch });
+      assert.equal(res.scripts[0].status, 'created-or-modified-in-same-command', `Expected created-or-modified for: ${modCmd}`);
+      assert.equal(res.unverified[0].status, 'created-or-modified-in-same-command');
+    }
+
+    // Too-deep chain
+    const deepRes = analyzeShellCommand('bash dep1.sh', { cwd: scratch, maxDepth: 2 });
+    assert.equal(deepRes.depthExceeded, true);
+    assert.ok(deepRes.scripts.some((s) => s.status === 'too-deep'));
+    assert.ok(deepRes.unverified.some((u) => u.status === 'too-deep'));
+
+    // Cycle terminates cleanly without failing closed
+    const cycRes = analyzeShellCommand('source cyc-a.sh', { cwd: scratch });
+    assert.equal(cycRes.unverified.length, 0);
+    assert.ok(cycRes.scripts.some((s) => s.status === 'visited'));
+
+    // Node & Python & stdin redirect script resolution
+    assert.equal(analyzeShellCommand('node node-script.mjs', { cwd: scratch }).scripts[0].status, 'ok');
+    assert.equal(analyzeShellCommand('python3 py-script.py', { cwd: scratch }).scripts[0].status, 'ok');
+    assert.equal(analyzeShellCommand('bash < safe.sh', { cwd: scratch }).scripts[0].status, 'ok');
+    assert.equal(analyzeShellCommand('bash < missing.sh', { cwd: scratch }).scripts[0].status, 'missing');
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
