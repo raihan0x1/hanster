@@ -44,6 +44,7 @@ Use this when the user wants work done now.
    - New feature or refactor → **`xray`** (understand code) → **`/compass`** (align decisions & domain docs) → **`/slice`** (if multi-session) → **`blueprint`** / **`recast`** (when design is open) → **`forge`** → **`prove`** + **`verdict`** → **`/launch`**.
    - "What is wrong with this repo?" → **`/checkup`** (read-only audit) → let the user pick one finding → enter **Plan**.
    - Repeated mistakes or stale agent rules → **`/evolve`**.
+   - Save or update my working style as a skill (`<handle>-mode`) → **`/evolve`**.
    - When touching TypeScript/React, Python, Postgres/Supabase, or Rust, also read the matching on-demand **Stack Guide**: [typescript-react.md](./references/stack-guides/typescript-react.md), [python.md](./references/stack-guides/python.md), [postgres-supabase.md](./references/stack-guides/postgres-supabase.md), or [rust.md](./references/stack-guides/rust.md).
 2. **Show the route and ask first.** Before non-trivial work, name the skill for each step in one line (`xray → recast → prove`). Then ask what only the user can decide, with a recommended answer for each: the outcome they want, what must stay, and what they dislike today. Skip what they already answered. A quick "go" approves the plan as shown, not costs or steps you left out.
 3. **Mentor inline (1–3 sentences):** before starting, briefly explain *why* we begin at that stage and what failure it prevents, so the user builds engineering instinct without reading a lecture.
