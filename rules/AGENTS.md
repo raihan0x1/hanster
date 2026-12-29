@@ -21,6 +21,7 @@ Never cut: trust-boundary validation, data-loss prevention, security, accessibil
 - **Shape before logic:** settle core data types and state variants first, parse external input once at the boundary, and keep domain decisions with the data's owning type or module (Tell, Don't Ask) instead of recomputing them across callers.
 - **Build the lever:** for non-trivial work, do the first unit by hand, build the smallest rerunnable tool that repeats it, then prove the tool by rerunning it on that same unit.
 - **Evidence-first debugging & iteration:** reproduce a bug with a concrete failing command or live observation before proposing a fix. After two failed fixes or flat iterations sharing one assumption or inherited constraint, stop, name that binding constraint, and test or challenge it before trying a third.
+- **Mid-task model switches:** mid-task, change effort or start a fresh session with another model; never switch model mid-session, because the whole context gets resent (Claude-Code-only users: use a subagent with a pinned model or `opusplan` mode).
 - **Prove before claiming done:** run the changed behavior (or test/check) and read its actual output. For bug fixes, verify the regression test fails without the fix. Label checks honestly as `proven`, `unverified`, or `blocked`.
 - **Gates beat prose:** prevent repeat mistakes with architecture, types, lint, hooks, or tests before adding more text rules.
 - **Surgical diffs & `why`-only comments:** edit only lines the task requires; comment only non-obvious `why`, invariants, or `shortcut:` debt.

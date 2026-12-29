@@ -140,7 +140,7 @@ flowchart TB
 #### Anytime
 - **`/ask-hanster`** — *Use when* unsure where to start, juggling mixed tasks, or vetting an external skill URL.
   - **Example:** `/ask-hanster Fix the checkout coupon bug, add CSV invoice export, and audit this repo.`
-  - **References:** [Suite map](./skills/ask-hanster/references/suite-map.md) · [Phase boundaries](./skills/ask-hanster/references/phase-boundaries.md)
+  - **References:** [Suite map](./skills/ask-hanster/references/suite-map.md) · [Phase boundaries](./skills/ask-hanster/references/phase-boundaries.md) · [Model router](./skills/ask-hanster/references/model-router.md)
 - **`/setup-hanster`** — *Use when* onboarding a repo or tidying overlapping agent docs; asks explicitly what to keep/create/delete and whether to commit or keep local via `.git/info/exclude`.
   - **Example:** `/setup-hanster Set up this storefront repo, keep our CODING_STANDARDS.md, and keep Hanster files local.`
   - **References:** [Blueprint templates](./skills/setup-hanster/references/blueprint-templates.md)
@@ -219,7 +219,7 @@ Short standing principles and deterministic checks stay outside the skill menu:
 - `skills/` — all 15 shipped skills (each with `SKILL.md`, `agents/openai.yaml`, and optional `references/` / `scripts/`).
 - `rules/` — compact global standing rules (`rules/AGENTS.md`).
 - `hooks/` — 4-agent lifecycle hooks and OpenCode guard plugin.
-- `scripts/` — operational scripts only (`install.mjs` local symlink installer and `codebase-map.mjs` runtime generator).
+- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, and `model-router.mjs` read-only quota and model-routing checker).
 - `tests/` — automated suite invariants, behavioral tests, Playwright Recast checks, and live CLI guard probe.
 - `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)), banners, and internal architecture records ([`docs/adr/`](./docs/adr/)).
 
