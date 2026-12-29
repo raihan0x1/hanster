@@ -7,10 +7,12 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { runWorkflowTests } from './test-recast-flow.mjs';
 import { runRecastCoreTests } from './test-recast-core.mjs';
+import { runCoverageManifestTests } from './test-recast-coverage.mjs';
 
 const run = (...args) => execFileSync(process.execPath, args, { encoding: 'utf8' });
 const dir = 'skills/recast/scripts';
 await runRecastCoreTests();
+await runCoverageManifestTests();
 
 // page-check: one page that breaks every check it adds, and one that moves but does it properly.
 const pageDir = mkdtempSync(join(tmpdir(), 'recast-page-check-'));
