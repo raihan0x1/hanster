@@ -41,7 +41,10 @@ When a release requires steps only a human can perform (setting secrets in a das
 
 ## 5. Production Rollout & Rollback Plan (Before Deploy)
 
-For any release affecting live users, databases, or production config, present a concise checklist before proceeding:
+For any release affecting live users, databases, or production config, present a concise checklist before proceeding (use the stage ladder, decision matrix, and template in [release-templates.md](./references/release-templates.md) §2):
+- **Staged rollout:** expose gradually by user percentage or feature flag; if the app supports neither, isolate on a single canary instance or internal-only cohort first. Name one decision owner, record a baseline window before stage 1, and set both a minimum soak time and a minimum sample (requests or sessions) per stage. Not applicable when a repo has no live users — for CLIs, SDKs, or libraries, ship through a versioned prerelease channel (`next`, `beta`, or a GitHub prerelease) instead.
+- **Advance criteria:** promote to the next stage only after the soak window and minimum sample are met and every named metric stays within threshold comparing the exposed cohort against the unexposed cohort over the same window (or against the recorded baseline when unsplit).
+- **Rollback criteria:** list concrete abort triggers, who or what may pull the plug (anyone on call or an automated gate, without waiting for the decision owner), and the target revert time. Rollback must be faster than rollout and confirmed possible (rehearsed or verified) before stage 1; after a rollback, fix forward on a new stage-1 start instead of resuming mid-ladder.
 - **Migration safety:** additive/expand–contract vs destructive (destructive changes require backup + explicit hold).
 - **Rollback steps:** exact command, commit, feature flag, or migration revert that restores the prior working state.
 - **Post-release verification:** exact live health check, error log/metric, or smoke test to watch right after deploy.
