@@ -39,13 +39,14 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 | `guard-secrets.mjs` (dotenv, keys, agent login files) and catastrophic deletes (`rm -rf /`, `~`, workspace root) | `deny` | `deny` | `deny` | `deny` |
 | `guard-delete-outside.mjs` (other paths outside the workspace) | `ask` | `deny` | `deny` | `deny` |
 | `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`) | `ask` | `deny` | `deny` | `deny` |
+| `guard-install-isolation.mjs` (Hanster installs with changed `HOME` missing config-dir overrides) | `deny` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
 - **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. Force pushes always remain guarded.
 - **Why only Claude Code prompts (`ask`):** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` under `--dangerously-skip-permissions`. On those agents, run the blocked command yourself.
 - **Zero interruptions** for feature-branch pushes and routine deletes inside the workspace.
 - **Unattended / AFK runs:** settle the plan first (Stop Point 1), work on a feature branch, and tell the agent to run unattended — hooks stay silent for safe feature-branch work and only gate irreversible boundaries.
-- **Limits:** the guards inspect command text to catch mistakes and are not a sandbox. A script file that pushes or deletes is not inspected, nor is code run through an agent's built-in REPL tool, and a crashing hook fails open.
+- **Limits:** the guards inspect command text to catch mistakes and are not a sandbox. A script file that pushes or deletes is not inspected, nor is code run through an agent's built-in REPL tool, and a crashing hook fails open. All shell-inspecting hooks match both `Bash` and `PowerShell`, though the other guards still parse POSIX-style syntax and only `guard-install-isolation.mjs` understands PowerShell `$env:` assignments.
 
 ---
 
@@ -73,4 +74,5 @@ node scripts/install.mjs --uninstall --with-global-rule --with-hooks
 - If a global rule file already points at `rules/AGENTS.md` (directly or via an `@import` in `~/.claude/CLAUDE.md`), the installer keeps it instead of loading a second copy.
 - Existing non-symlink files are backed up outside agent scan roots under `~/.hanster-backups/` before replacement.
 - Restart OpenCode after the first `--with-hooks` run so it loads `~/.config/opencode/plugins/hanster-guards.js`.
+- **Isolated install tests:** installer tests run through `tests/lib/install-test-runner.mjs`, which scrubs inherited profile env vars (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_*`) and resolves all canonical target paths before and after every invocation. This runner is a pre/post verification harness, not an OS filesystem sandbox: a single child command that creates an escaping symlink (for example `.agents` pointing outside the temp home) and writes through it in the same invocation writes before the post-check throws.
 - **Live CLI guard verification:** `node tests/probe-live-guards.mjs` asks every installed agent CLI to break each guard in a throwaway repo and reports what actually happened (local only; requires logged-in CLIs and uses a small amount of quota).

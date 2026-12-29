@@ -25,7 +25,7 @@ const SKILLS_ROOT = join(REPO_ROOT, 'skills');
 const GLOBAL_RULE_SRC = join(REPO_ROOT, 'rules', 'AGENTS.md');
 const ALL_AGENTS = ['claude-code', 'codex', 'antigravity', 'opencode'];
 
-function agentSkillDirs(home) {
+export function agentSkillDirs(home) {
   return {
     'claude-code': join(home, '.claude', 'skills'),
     codex: join(home, '.agents', 'skills'),
@@ -34,7 +34,7 @@ function agentSkillDirs(home) {
   };
 }
 
-function agentGlobalRuleTargets(home) {
+export function agentGlobalRuleTargets(home) {
   return {
     'claude-code': join(home, '.claude', 'rules', 'hanster-AGENTS.md'),
     codex: join(home, '.codex', 'AGENTS.md'),
@@ -43,7 +43,7 @@ function agentGlobalRuleTargets(home) {
   };
 }
 
-function agentHookTargets(home) {
+export function agentHookTargets(home) {
   return {
     antigravity: join(home, '.gemini', 'config', 'hooks.json'),
     'claude-code': join(home, '.claude', 'settings.json'),
@@ -109,7 +109,7 @@ function syncOpenCodePlugin(dest, repoRoot, { dryRun, uninstall, actions, backup
   writeFileSync(dest, next, 'utf8');
 }
 
-const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push)\.mjs\b/;
+const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push|guard-install-isolation)\.mjs\b/;
 
 function quoteCmd(nodeBin, scriptPath, extra = '') {
   return `"${nodeBin}" "${scriptPath}"${extra ? ` ${extra}` : ''}`;
@@ -420,7 +420,19 @@ function parseArgs(argv) {
   return opts;
 }
 
-const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+function realPath(filePath) {
+  try {
+    return realpathSync.native(filePath);
+  } catch {
+    try {
+      return realpathSync(filePath);
+    } catch {
+      return resolve(filePath);
+    }
+  }
+}
+
+const isCli = process.argv[1] && realPath(process.argv[1]) === realPath(import.meta.filename);
 if (isCli) {
   const res = runInstall(parseArgs(process.argv.slice(2)));
   const mode = res.uninstall ? 'uninstall' : 'install';

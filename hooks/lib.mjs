@@ -195,7 +195,7 @@ function commandName(token) {
   return token.replace(/^['"\\]+|['"]+$/g, '').replace(/^.*\//, '');
 }
 
-function dropRedirects(tokens) {
+export function dropRedirects(tokens) {
   const out = [];
   for (let i = 0; i < tokens.length; i++) {
     if (/^(\d*|&)[<>]/.test(tokens[i])) {
@@ -410,8 +410,9 @@ export function parseGitInvocation(tokens, baseDir, resolveDir = (dir, base) => 
   return { gitCwd, workTree, subcommand, rest };
 }
 
+// Note: other guards still parse POSIX-style command syntax; only guard-install-isolation.mjs understands PowerShell `$env:` assignments.
 export function isShellTool(toolName) {
-  return /^(Bash|run_command)$/i.test(toolName);
+  return /^(Bash|PowerShell|run_command)$/i.test(toolName);
 }
 
 export function isFileTool(toolName) {

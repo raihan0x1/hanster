@@ -45,6 +45,111 @@ function parseFrontmatter(text) {
   return { raw: block, fields };
 }
 
+// JSON.parse silently drops duplicate keys (e.g. a merge conflict keeping two "command" entries in one hook object).
+export function findDuplicateJsonKeys(text) {
+  const duplicates = [];
+  let i = 0;
+  const len = text.length;
+
+  function skipWs() {
+    while (i < len && (text[i] === ' ' || text[i] === '\t' || text[i] === '\r' || text[i] === '\n')) i++;
+  }
+
+  function readString() {
+    const start = i;
+    i++; // opening "
+    while (i < len) {
+      const ch = text[i];
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        i++;
+        return JSON.parse(text.slice(start, i));
+      }
+      i++;
+    }
+    throw new SyntaxError('Unterminated JSON string');
+  }
+
+  function readValue(path) {
+    skipWs();
+    if (i >= len) throw new SyntaxError('Unexpected end of JSON');
+    const ch = text[i];
+    if (ch === '{') {
+      i++;
+      skipWs();
+      const seen = new Set();
+      if (text[i] === '}') {
+        i++;
+        return;
+      }
+      while (i < len) {
+        skipWs();
+        if (text[i] !== '"') throw new SyntaxError(`Expected string key at ${i}`);
+        const keyPos = i;
+        const key = readString();
+        const keyPath = path ? `${path}.${key}` : key;
+        if (seen.has(key)) {
+          const line = text.slice(0, keyPos).split(/\r?\n/).length;
+          duplicates.push({ key, path: keyPath, line });
+        } else {
+          seen.add(key);
+        }
+        skipWs();
+        if (text[i] !== ':') throw new SyntaxError(`Expected ":" at ${i}`);
+        i++;
+        readValue(keyPath);
+        skipWs();
+        if (text[i] === ',') {
+          i++;
+          continue;
+        }
+        if (text[i] === '}') {
+          i++;
+          return;
+        }
+        throw new SyntaxError(`Expected "," or "}" at ${i}`);
+      }
+      throw new SyntaxError('Unterminated JSON object');
+    }
+    if (ch === '[') {
+      i++;
+      skipWs();
+      if (text[i] === ']') {
+        i++;
+        return;
+      }
+      let idx = 0;
+      while (i < len) {
+        readValue(`${path}[${idx++}]`);
+        skipWs();
+        if (text[i] === ',') {
+          i++;
+          continue;
+        }
+        if (text[i] === ']') {
+          i++;
+          return;
+        }
+        throw new SyntaxError(`Expected "," or "]" at ${i}`);
+      }
+      throw new SyntaxError('Unterminated JSON array');
+    }
+    if (ch === '"') {
+      readString();
+      return;
+    }
+    const start = i;
+    while (i < len && !/[\s,}\]]/.test(text[i])) i++;
+    if (i === start) throw new SyntaxError(`Unexpected token at ${i}`);
+  }
+
+  readValue('');
+  return duplicates;
+}
+
 function readJson(relPath, errors, root = REPO_ROOT) {
   const full = join(root, relPath);
   if (!existsSync(full)) {
@@ -52,7 +157,12 @@ function readJson(relPath, errors, root = REPO_ROOT) {
     return null;
   }
   try {
-    return JSON.parse(readFileSync(full, 'utf8'));
+    const raw = readFileSync(full, 'utf8');
+    const parsed = JSON.parse(raw);
+    for (const dup of findDuplicateJsonKeys(raw)) {
+      errors.push(`Duplicate JSON key "${dup.key}" in ${relPath} at ${dup.path} (line ${dup.line})`);
+    }
+    return parsed;
   } catch (err) {
     errors.push(`Invalid JSON in ${relPath}: ${err.message}`);
     return null;
@@ -284,6 +394,7 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/guard-secrets.mjs',
     'hooks/guard-delete-outside.mjs',
     'hooks/guard-protected-push.mjs',
+    'hooks/guard-install-isolation.mjs',
     'hooks/session-context.mjs',
     'hooks/opencode-guards.mjs',
     'docs/adr/0001-self-contained-suite.md',
@@ -337,6 +448,12 @@ export function checkSuite(root = REPO_ROOT) {
     );
     if (!ccSecretsGroup || !String(ccSecretsGroup.matcher || '').split('|').includes('Grep')) {
       errors.push('hooks/claude-codex-hooks.json guard-secrets matcher must include Grep.');
+    }
+    for (const group of ccHooks.hooks?.PreToolUse || []) {
+      const matchers = String(group.matcher || '').split('|').filter(Boolean);
+      if (matchers.includes('Bash') && !matchers.includes('PowerShell')) {
+        errors.push(`hooks/claude-codex-hooks.json PreToolUse matcher "${group.matcher}" includes Bash without PowerShell.`);
+      }
     }
   }
 
