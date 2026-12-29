@@ -17,6 +17,9 @@ jobs:
       - run: node tests/check-suite.mjs
         env:
           HANSTER_PRIVATE_DATA: ${{ secrets.HANSTER_PRIVATE_DATA }}
+          HANSTER_PRIVATE_DATA_2: ${{ secrets.HANSTER_PRIVATE_DATA_2 }}
+          HANSTER_PRIVATE_DATA_3: ${{ secrets.HANSTER_PRIVATE_DATA_3 }}
+          HANSTER_PRIVATE_DATA_4: ${{ secrets.HANSTER_PRIVATE_DATA_4 }}
       - run: node tests/test-hanster.mjs
       - run: node tests/check-recast.mjs
       - run: node tests/check-canvas.mjs
@@ -31,4 +34,7 @@ jobs:
       - run: node tests/check-suite.mjs
         env:
           HANSTER_PRIVATE_DATA: ${{ secrets.HANSTER_PRIVATE_DATA }}
+          HANSTER_PRIVATE_DATA_2: ${{ secrets.HANSTER_PRIVATE_DATA_2 }}
+          HANSTER_PRIVATE_DATA_3: ${{ secrets.HANSTER_PRIVATE_DATA_3 }}
+          HANSTER_PRIVATE_DATA_4: ${{ secrets.HANSTER_PRIVATE_DATA_4 }}
       - run: node tests/test-hanster.mjs
