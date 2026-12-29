@@ -1146,6 +1146,16 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(evolveClosing, /Personal Working-Style Mode/i, 'Shared closing must cover Personal Working-Style Mode');
   assert.match(evolveClosing, /`Next: \/launch`/, 'Shared closing must keep Next: /launch handoff');
   assert.match(evolveClosing, /`Next: Done`/, 'Shared closing must keep Next: Done handoff');
+  const evolveSec3Match = evolveSkill.match(/## 3\.[\s\S]*?(?=## 4\.)/);
+  assert.ok(evolveSec3Match, 'evolve/SKILL.md must contain section 3 before section 4');
+  const evolveSec3 = evolveSec3Match[0];
+  assert.match(evolveSec3, /skill trigger test/i, 'Section 3 must define a skill trigger test');
+  assert.match(evolveSec3, /should-trigger[\s\S]*near-miss/i, 'Section 3 must test should-trigger and near-miss requests');
+  assert.match(evolveSec3, /route collisions/i, 'Section 3 must check for route collisions');
+  assert.match(evolveSec3, /all skills in `skills\/` at once/i, 'Section 3 must run across all skills in the suite at once');
+  assert.match(evolveSec3, /real user requests.*older sessions.*session-sources\.md/i, 'Section 3 must draw real requests from older sessions via session-sources.md');
+  assert.match(evolveSec3, /keep.*only if both false triggers and route collisions (?:go down|drop)/i, 'Section 3 must keep description edits only when both false triggers and collisions go down');
+  assert.match(evolveSec3, /quota approval/i, 'Section 3 must require quota approval for extra agent runs');
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);

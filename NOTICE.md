@@ -45,6 +45,9 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
 - **`Leonxlnx/taste-skill`** — https://github.com/Leonxlnx/taste-skill
   - **Copyright:** `Copyright (c) 2026 Leonxlnx`
   - **Credited areas (`skills/recast/`):** Quarter-size macro visual hierarchy inspection (`references/stateful-qa-critic.md`).
+- **`bmad-code-org/BMAD-METHOD` (`bmad-eval`)** — https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/bmad-eval
+  - **Copyright:** `Copyright (c) 2025 BMad Code, LLC`
+  - **Synthesized concepts:** idea of checking skill triggering with a matrix across every installed skill to catch routing collisions (`skills/evolve/SKILL.md` section 3); the idea was adapted and rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
 
 ### MIT Permission Notice (Applies to All MIT Works Listed in Section 2)
 
@@ -96,6 +99,11 @@ Any portions adapted from the Apache-2.0 repositories below remain governed by t
 - **Original work:** https://github.com/google-labs-code/design.md
 - **License:** Apache-2.0
 - **Scope & prominent modification notice (`skills/recast/`):** Credited for reference-anchored `DESIGN.md` specification discipline (`PHILOSOPHY.md` and `docs/spec.md` inspected on 2026-12-20; Recast's compact `DESIGN.md` template in `skills/recast/references/audit-and-direction.md` is heavily modified for Recast's 4-phase workflow).
+
+### `anthropics/skills` (`skill-creator`)
+- **Original work:** https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md
+- **License:** Apache-2.0 (`skills/skill-creator/LICENSE.txt`; the repository root has no LICENSE file)
+- **Scope & prominent modification notice (`skills/evolve/`):** the idea of testing a skill description with queries that should trigger it and near-miss queries that should not was adapted and rewritten in Hanster's own words in `skills/evolve/SKILL.md` section 3; no text copied. License checked 2026-12-29.
 
 No endorsement by any third-party author or project listed above is implied.
 

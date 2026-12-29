@@ -37,6 +37,7 @@ Whenever reviewing agent docs (`AGENTS.md`, `CLAUDE.md`, `CODING_STANDARDS.md`, 
 - Inventory file byte counts and flag rules that are already enforced by linters/types (delete the prose duplicate),
 - Flag stale pointers to renamed files or retired tools,
 - Propose deleting prose that adds token cost without observable benefit (and test high-stakes skill edits against real past tasks with and without the change before keeping them).
+- **Skill trigger test:** When adding or editing a skill's frontmatter `description` (the text that decides whether the skill loads), test it across all skills in `skills/` at once (all 15 shipped skills), not one skill alone, using real user requests from older sessions via [session-sources.md](./references/session-sources.md) instead of made-up prompts. Include both should-trigger requests and similar near-miss requests that must not load the skill, and check for route collisions where two or more skills claim the same request. Keep the change only if both false triggers and route collisions go down compared with the old description; otherwise revert it. Any extra agent runs this test needs require quota approval first — state the number of runs, estimated cost, and hard cap per the Stop Point quota rule in `rules/AGENTS.md`.
 
 ## 4. Stop Point — Present Ranked Proposals First
 
@@ -62,3 +63,5 @@ Use this mode only when the user asks to capture or refresh their personal worki
 ## Closing
 
 For either the gate flow (sections 1–4) or Personal Working-Style Mode, once approved changes are applied and verified, end with `Next: /launch` to ship a git-repo commit — or `Next: Done` when saved to user scope, already shipped, or no changes were needed.
+
+*License, modifications & credits: Original prose in `evolve` is MIT-licensed under [`LICENSE`](../../LICENSE); the skill trigger test idea in section 3 was adapted and rewritten from [anthropics/skills](https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md) `skill-creator` ([Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)) and [bmad-code-org/BMAD-METHOD](https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/bmad-eval) `bmad-eval` (MIT) — see [`NOTICE.md`](../../NOTICE.md).*
