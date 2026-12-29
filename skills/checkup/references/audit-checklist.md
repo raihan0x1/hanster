@@ -15,8 +15,8 @@
 End with `<N> markers, <M> with no trigger.` (or `No shortcut debt. Clean ledger.`).
 
 ## 3. Verified Production / Issue Intake Verdicts
-Before turning any incoming alert, user report, or issue into a planned task, classify it from real code:
-- **`confirmed`** — reproducible or clearly present on current `HEAD`; ready for **Plan** (`/compass`) or **Build** (`repro`).
-- **`already-fixed`** — fixed in a newer commit/PR (cite SHA/PR).
-- **`duplicate`** — same root cause as an existing open issue/finding.
-- **`noise`** — missing repro evidence, needs info, or outside repo scope.
+Before turning any incoming alert, user report, or issue into work, classify it from live code and triage immediately (skip issue-tracker label ceremony):
+- **`confirmed`** — reproducible or clearly present on current `HEAD`; do not stop at this label — turn it into an agent-ready brief per [triage-brief.md](./triage-brief.md), ready for **Plan** (`/compass`) or **Build** (`repro` / `forge`).
+- **`already-fixed`** — fixed in a newer commit/PR; dismiss in one line citing the commit SHA/PR and `file:line` (no brief).
+- **`duplicate`** — same issue as an existing open finding/issue; dismiss in one line citing the existing item (no brief).
+- **`noise`** — missing repro evidence, needs info, or outside repo scope; dismiss in one line stating what is missing or out of scope (no brief).

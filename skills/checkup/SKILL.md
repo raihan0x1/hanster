@@ -1,6 +1,6 @@
 ---
 name: checkup
-description: 'Read-only whole-repo health audit answering "what is wrong with this repo?": 6-dimension bug/security/scale/lean audit, shortcut debt ledger, churn-scoped architecture deepening report, and observability/issue intake feeding back to Plan.'
+description: 'Read-only whole-repo health audit answering "what is wrong with this repo?": 6-dimension bug/security/scale/lean audit, shortcut debt ledger, churn-scoped architecture deepening report, and issue intake triaged into agent-ready briefs.'
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Answer in the user's language using short, plain sentences and concrete cases. **Strictly read-only:** inspect and report without modifying code.
 
-Read [audit-checklist.md](./references/audit-checklist.md) for the full 6-dimension rubric, `shortcut:` ledger format, and observability/intake verification steps.
+Read [audit-checklist.md](./references/audit-checklist.md) for the full 6-dimension rubric, `shortcut:` ledger format, and intake verdicts, and [triage-brief.md](./references/triage-brief.md) for the agent-ready brief format and worked example.
 
 ## 1. Map the Repository First
 
@@ -35,12 +35,21 @@ Inspect `git log --oneline -n 40` to locate active churn hotspots (avoid auditin
 
 ### D. Observability & Verified Production Intake
 - Check critical failure paths for blind spots: swallowed errors, missing structured error context, missing health/readiness checks, or unmonitored background failures.
-- When the user passes incoming bug reports, GitHub issues, Sentry/PostHog logs, or recurring PR review themes, **verify each candidate against the live codebase** (`confirmed` / `already-fixed` / `duplicate` / `noise`) so only real, verified items enter Plan.
+- When the user passes incoming bug reports, GitHub issues, Sentry/PostHog logs, or recurring PR review themes, **verify each candidate against the live codebase** (`confirmed` / `already-fixed` / `duplicate` / `noise`) and pass the results into Step 3 so only real, briefed items move forward.
 
-## 3. Plain-Language Report & Loop Back to Plan
+## 3. Triage Confirmed Findings into Agent-Ready Briefs
+
+Do not stop at a status label (`confirmed`) or spend turns on issue-tracker label ceremony (priority tags, issue-tracker severity labels, component labels). Follow the **Brief contract** in `rules/AGENTS.md` and the template + worked example in [triage-brief.md](./references/triage-brief.md):
+
+1. **Dismiss non-confirmed items in one evidence-backed line:** close `already-fixed` (cite commit/PR and `file:line`), `duplicate` (cite the existing finding/issue), and `noise` (state what repro evidence is missing or why it is out of scope) — never write a brief for them.
+2. **Turn every confirmed audit finding or verified incoming report into an agent-ready brief** (for wide repo audits with many findings, emit briefs immediately for every confirmed incoming report and **Must fix** finding, and brief any remaining numbered finding once the user picks it):
+   - Ground `Already known` in live `file:line`, logs, or measured numbers.
+   - Require a concrete **pass/fail done check** and the exact **evidence to show** on return.
+
+## 4. Plain-Language Report & Loop Back to Plan
 
 1. Open with `What this repo does:` (2–3 sentences) and the **assumed load**.
 2. Present ranked findings in up to three groups (**Must fix**, **Should fix**, **Nice to have** — cap at 20 findings, noting how many smaller ones were omitted), numbered continuously so the user can pick *"fix 1 and 4"*. Each finding uses 4 short parts: **What this is / Problem / Fix / If we skip it**.
-3. Append concise **Shortcut Debt**, **Architecture Deepening**, and **Observability / Intake** summaries (omit empty sections).
+3. Append concise **Shortcut Debt**, **Architecture Deepening**, and **Observability / Intake** summaries (omit empty sections), including the one-line dismissals and **Triage Briefs** from Step 3.
 4. End with `Verdict:` (healthy or what to fix first), `Lean:` potential line/dependency savings if applicable, and `Not checked:` naming what was not read or run.
-5. If nothing needs changing, say **`Healthy. Nothing to fix.`** (state what was checked) and close with `Next: Done` (close or `/clear` for a fresh session). Otherwise let the user pick which numbers to tackle and end with `Next: /compass <finding>` (open decisions) or `Next: repro` (concrete bug or slowness).
+5. If nothing needs changing, say **`Healthy. Nothing to fix.`** (state what was checked) and close with `Next: Done` (close or `/clear` for a fresh session). Otherwise let the user pick which briefs or numbers to tackle and end with `Next: /compass <brief>` (open decisions), `Next: repro` (concrete bug or slowness), or `Next: forge` (scoped fix).
