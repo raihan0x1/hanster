@@ -4,10 +4,11 @@
 // zero child_process, zero automatic uploads. Reads HOME/USERPROFILE only to discover ~/.recast/references/.
 //
 // Usage:
-//   node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--manifest <manifest.json>] [--dir <lib>]... [--exhaustive] [--snapshot <wiring.json>] [--json]
+//   node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--manifest <manifest.json>] [--dir <lib>]... [--exhaustive | --partial --reason "<text>"] [--snapshot <wiring.json>] [--json]
 //     --snapshot saves the verdict beside the slop-scan snapshot, so --kept can report missing or stale QA.
 //     Always includes non-empty default libraries (.recast/references, ~/.recast/references); --dir adds to them.
-//   node privacy-gate.mjs check-coverage [--manifest <manifest.json>] [--dir <lib>]... [--include-defaults] [--exhaustive] [--require-opened] [--json]
+//     Exhaustive coverage is the default; partial audits require --partial --reason "<text>".
+//   node privacy-gate.mjs check-coverage [--manifest <manifest.json>] [--dir <lib>]... [--include-defaults] [--exhaustive | --partial --reason "<text>"] [--require-opened] [--json]
 //   node privacy-gate.mjs check-privacy <file-or-dir> [--strict-public] [--json]
 //   node privacy-gate.mjs --self-test
 //
@@ -241,18 +242,23 @@ export function evaluateQualityGate(evidence = {}, plan = {}, { coverage = null 
   let coverageSummary = null;
   if (coverage && coverage.applicable) {
     const covIssues = Array.isArray(coverage.issues) ? coverage.issues : [];
-    const integrityIssues = covIssues.filter((i) => i.code !== 'no_opened_references' && i.code !== 'incomplete_exhaustive_audit');
+    const integrityIssues = covIssues.filter(
+      (i) => i.code !== 'no_opened_references' && i.code !== 'incomplete_exhaustive_audit' && i.code !== 'zero_checked_items',
+    );
     check('coverage_manifest', integrityIssues.length === 0, integrityIssues.length > 0);
     const noOpened = covIssues.some((i) => i.code === 'no_opened_references');
     check('references_opened', !noOpened, noOpened);
-    if (coverage.exhaustive) {
-      const incomplete = covIssues.some((i) => i.code === 'incomplete_exhaustive_audit');
+    const incomplete = covIssues.some((i) => i.code === 'incomplete_exhaustive_audit' || i.code === 'zero_checked_items');
+    if (coverage.exhaustive || incomplete) {
       check('exhaustive_coverage', !incomplete, incomplete);
     }
     coverageSummary = {
       exhaustive: Boolean(coverage.exhaustive),
+      partial: Boolean(coverage.partial),
+      partial_reason: coverage.partial_reason ?? null,
       libraries: coverage.libraries ?? [],
       counts: coverage.counts,
+      warnings: Array.isArray(coverage.warnings) ? coverage.warnings : [],
       issues: covIssues,
     };
   }
@@ -369,9 +375,13 @@ if (isCli) {
       const dirs = getFlags(args, '--dir');
       const includeDefaults = args.includes('--include-defaults');
       const exhaustive = args.includes('--exhaustive');
+      const partial = args.includes('--partial');
+      const partialReason = getFlag(args, '--reason').trim();
       const requireOpened = args.includes('--require-opened');
-      if (dirs === null || (args.includes('--manifest') && !manifestPath)) {
-        console.error('Usage: node privacy-gate.mjs check-coverage [--manifest <manifest.json>] [--dir <lib>]... [--include-defaults] [--exhaustive] [--require-opened] [--json]');
+      if (dirs === null || (args.includes('--manifest') && !manifestPath) ||
+          (partial && exhaustive) || (partial && !partialReason) ||
+          (!partial && args.includes('--reason'))) {
+        console.error('Usage: node privacy-gate.mjs check-coverage [--manifest <manifest.json>] [--dir <lib>]... [--include-defaults] [--exhaustive | --partial --reason "<text>"] [--require-opened] [--json]');
         process.exit(2);
       }
       const cov = validateCoverage({
@@ -379,6 +389,8 @@ if (isCli) {
         dirs,
         includeDefaultLibraries: dirs.length === 0 || includeDefaults,
         exhaustive,
+        partial,
+        partialReason,
         requireOpened,
       });
       const output = {
@@ -386,14 +398,19 @@ if (isCli) {
         eligible: cov.ok,
         applicable: cov.applicable,
         exhaustive: cov.exhaustive,
+        partial: cov.partial,
+        partial_reason: cov.partial_reason,
         libraries: cov.libraries,
         counts: cov.counts,
+        warnings: cov.warnings,
         issues: cov.issues,
       };
       if (asJson) console.log(JSON.stringify(output, null, 2));
       else {
-        console.log(`Coverage check (${cov.exhaustive ? 'exhaustive' : 'standard'}): ${cov.verdict}`);
+        console.log(`Coverage check (${cov.partial ? 'partial' : 'exhaustive'}): ${cov.verdict}`);
         console.log(`  Counts: total=${cov.counts.total} checked=${cov.counts.checked} skipped=${cov.counts.skipped} shortlisted=${cov.counts.shortlisted} opened=${cov.counts.opened}`);
+        if (cov.partial_reason) console.log(`  Partial reason: ${cov.partial_reason}`);
+        for (const w of cov.warnings) console.log(`  Warning: ${w}`);
         for (const issue of cov.issues) console.log(`  - [${issue.code}] ${issue.message}`);
       }
       process.exit(cov.ok ? 0 : 1);
@@ -404,10 +421,14 @@ if (isCli) {
       const manifestPath = getFlag(args, '--manifest');
       const dirs = getFlags(args, '--dir');
       const exhaustive = args.includes('--exhaustive');
+      const partial = args.includes('--partial');
+      const partialReason = getFlag(args, '--reason').trim();
       const isFile = (p) => Boolean(p) && existsSync(p) && statSync(p).isFile();
       if (!isFile(planPath) || !isFile(evPath) || (args.includes('--snapshot') && !isFile(snapshot)) ||
-          dirs === null || (args.includes('--manifest') && !manifestPath)) {
-        console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--manifest <manifest.json>] [--dir <lib>]... [--exhaustive] [--snapshot <wiring.json>] [--json]');
+          dirs === null || (args.includes('--manifest') && !manifestPath) ||
+          (partial && exhaustive) || (partial && !partialReason) ||
+          (!partial && args.includes('--reason'))) {
+        console.error('Usage: node privacy-gate.mjs check-quality --plan <plan.json> --evidence <evidence.json> [--manifest <manifest.json>] [--dir <lib>]... [--exhaustive | --partial --reason "<text>"] [--snapshot <wiring.json>] [--json]');
         process.exit(2);
       }
       let plan, evidence;
@@ -423,6 +444,8 @@ if (isCli) {
         dirs,
         includeDefaultLibraries: true,
         exhaustive,
+        partial,
+        partialReason,
         requireOpenedIfNonEmpty: true,
       });
       const res = evaluateQualityGate(evidence, plan, { coverage });
@@ -448,7 +471,9 @@ if (isCli) {
         console.log('  Note: ' + res.note);
         if (res.coverage) {
           const c = res.coverage.counts;
-          console.log(`  Coverage (${res.coverage.exhaustive ? 'exhaustive' : 'standard'}): total=${c.total} checked=${c.checked} skipped=${c.skipped} shortlisted=${c.shortlisted} opened=${c.opened}`);
+          console.log(`  Coverage (${res.coverage.partial ? 'partial' : 'exhaustive'}): total=${c.total} checked=${c.checked} skipped=${c.skipped} shortlisted=${c.shortlisted} opened=${c.opened}`);
+          if (res.coverage.partial_reason) console.log(`  Partial reason: ${res.coverage.partial_reason}`);
+          for (const w of res.coverage.warnings) console.log(`  Warning: ${w}`);
           for (const issue of res.coverage.issues) console.log(`  - [${issue.code}] ${issue.message}`);
         }
         for (const f of res.failed_criteria) console.log('  - ' + f);

@@ -1,20 +1,33 @@
 #!/usr/bin/env node
-// Pure Node built-in coverage manifest inventory, recording, and validation helpers.
+// Pure Node built-in coverage manifest inventory, recording, locking, and validation helpers.
 // Zero network, zero child_process, zero external dependencies.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
-  existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync,
-  statSync, writeFileSync,
+  closeSync, constants, existsSync, lstatSync, mkdirSync, openSync,
+  readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync,
+  writeFileSync, writeSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MANIFEST_SCHEMA = 'recast-coverage-manifest/v1';
+export const SHORT_HASH_LEN = 12;
+
 const OS_JUNK_FILES = new Set(['.ds_store', 'thumbs.db']);
+const MAX_WALK_DEPTH = 32;
+const DEFAULT_LOCK_TIMEOUT_MS = 15_000;
+const DEFAULT_STALE_LOCK_MS = 30_000;
+const SHORT_HASH_RE = new RegExp(`^[a-f0-9]{${SHORT_HASH_LEN}}$`);
+const FULL_HASH_RE = /^[a-f0-9]{64}$/;
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
 
 export class CoverageError extends Error {}
+
+function syncSleep(ms) {
+  Atomics.wait(SLEEP_BUF, 0, 0, Math.max(1, ms));
+}
 
 export function realPath(filePath) {
   try {
@@ -51,11 +64,15 @@ export function resolveOutputPath(targetPath) {
   return resolve(realPath(parent), relative(parent, abs));
 }
 
+function pathKey(p) {
+  return process.platform === 'win32' ? p.toLowerCase() : p;
+}
+
 export function isPathInside(candidatePath, rootDir) {
   const cand = resolveOutputPath(candidatePath);
   const root = realPath(rootDir);
-  const a = process.platform === 'win32' ? cand.toLowerCase() : cand;
-  const b = process.platform === 'win32' ? root.toLowerCase() : root;
+  const a = pathKey(cand);
+  const b = pathKey(root);
   return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
 }
 
@@ -79,29 +96,177 @@ export function normalizeItemId(raw) {
   return prefix + text;
 }
 
+export function shortHash(sha256) {
+  return sha256.slice(0, SHORT_HASH_LEN);
+}
+
+export function writeFileAtomic(targetPath, content) {
+  const dir = dirname(targetPath);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmpPath = join(dir, `.${basename(targetPath)}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`);
+  try {
+    writeFileSync(tmpPath, content, { flag: 'wx', mode: 0o600 });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        renameSync(tmpPath, targetPath);
+        return;
+      } catch (err) {
+        if (process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(err?.code) && attempt < 4) {
+          syncSleep(10);
+          continue;
+        }
+        throw err;
+      }
+    }
+  } catch (err) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup errors when temp file was never created or already renamed.
+    }
+    throw err;
+  }
+}
+
+export function withManifestLock(manifestPath, fn, {
+  timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
+  staleMs = DEFAULT_STALE_LOCK_MS,
+} = {}) {
+  const lockPath = `${manifestPath}.lock`;
+  const token = `${process.pid}:${Date.now()}:${randomBytes(8).toString('hex')}`;
+  const payload = JSON.stringify({ token, pid: process.pid, at: Date.now() }) + '\n';
+  const deadline = Date.now() + timeoutMs;
+
+  mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 });
+  let acquired = false;
+  while (!acquired) {
+    try {
+      const fd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+      try {
+        writeSync(fd, payload);
+      } finally {
+        closeSync(fd);
+      }
+      acquired = true;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') throw err;
+      const st = lstatSync(lockPath, { throwIfNoEntry: false });
+      if (st && Date.now() - st.mtimeMs > staleMs) {
+        try {
+          const existing = readFileSync(lockPath, 'utf8');
+          const stAgain = lstatSync(lockPath, { throwIfNoEntry: false });
+          if (stAgain && Date.now() - stAgain.mtimeMs > staleMs && existing) {
+            unlinkSync(lockPath);
+            continue;
+          }
+        } catch {
+          // Another process may have already cleaned or replaced the lock.
+        }
+      }
+      if (Date.now() >= deadline) {
+        throw new CoverageError(`Timed out waiting for manifest lock: ${basename(lockPath)}`);
+      }
+      syncSleep(5 + Math.floor(Math.random() * 20));
+    }
+  }
+
+  try {
+    return fn();
+  } finally {
+    // Release ONLY our own lock file (verify token matches before unlinking).
+    try {
+      const current = readFileSync(lockPath, 'utf8');
+      if (current === payload) unlinkSync(lockPath);
+    } catch {
+      // Lock already removed or unreadable; never unlink an unknown owner's lock.
+    }
+  }
+}
+
 export function scanLibraryFiles(rootDir) {
   const root = realPath(rootDir);
   const files = [];
-  const walk = (dir) => {
+  const brokenSymlinks = [];
+  const symlinkCycles = [];
+  const dirRoots = new Set([root]);
+  const dirRootKeys = new Set([pathKey(root)]);
+
+  const recordDirRoot = (rp) => {
+    const k = pathKey(rp);
+    if (!dirRootKeys.has(k)) {
+      dirRootKeys.add(k);
+      dirRoots.add(rp);
+    }
+  };
+
+  const walk = (dir, relPrefix, activeAncestors, depth) => {
+    if (depth > MAX_WALK_DEPTH) {
+      symlinkCycles.push(relPrefix || '.');
+      return;
+    }
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => compareStrings(a.name, b.name));
     for (const entry of entries) {
       const full = join(dir, entry.name);
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        walk(full);
+        const nextReal = realPath(full);
+        const nextKey = pathKey(nextReal);
+        if (activeAncestors.has(nextKey)) {
+          symlinkCycles.push(rel);
+          continue;
+        }
+        recordDirRoot(nextReal);
+        activeAncestors.add(nextKey);
+        walk(full, rel, activeAncestors, depth + 1);
+        activeAncestors.delete(nextKey);
       } else if (entry.isFile()) {
         if (OS_JUNK_FILES.has(entry.name.toLowerCase())) continue;
-        const rel = relative(root, full).split(sep).join('/');
         const data = readFileSync(full);
         const sha256 = createHash('sha256').update(data).digest('hex');
         files.push({ path: rel, bytes: data.length, sha256 });
+      } else if (entry.isSymbolicLink()) {
+        let targetStat;
+        try {
+          targetStat = statSync(full);
+        } catch (err) {
+          brokenSymlinks.push({ path: rel, code: err?.code || 'BROKEN' });
+          continue;
+        }
+        if (targetStat.isDirectory()) {
+          const targetReal = realPath(full);
+          const targetKey = pathKey(targetReal);
+          if (activeAncestors.has(targetKey)) {
+            symlinkCycles.push(rel);
+            continue;
+          }
+          recordDirRoot(targetReal);
+          activeAncestors.add(targetKey);
+          walk(full, rel, activeAncestors, depth + 1);
+          activeAncestors.delete(targetKey);
+        } else if (targetStat.isFile()) {
+          if (OS_JUNK_FILES.has(entry.name.toLowerCase())) continue;
+          const data = readFileSync(full);
+          const sha256 = createHash('sha256').update(data).digest('hex');
+          files.push({ path: rel, bytes: data.length, sha256 });
+        }
       }
     }
   };
-  walk(root);
+
+  walk(root, '', new Set([pathKey(root)]), 0);
   files.sort((a, b) => compareStrings(a.path, b.path));
+  brokenSymlinks.sort((a, b) => compareStrings(a.path, b.path));
+  symlinkCycles.sort(compareStrings);
   const treeHash = createHash('sha256');
   for (const f of files) treeHash.update(`${f.path}\0${f.bytes}\0${f.sha256}\n`);
-  return { root, files, tree_sha256: treeHash.digest('hex') };
+  return {
+    root,
+    dirRoots: [...dirRoots],
+    files,
+    brokenSymlinks,
+    symlinkCycles,
+    tree_sha256: treeHash.digest('hex'),
+  };
 }
 
 export function discoverLibraries({ dirs = [], cwd = process.cwd(), env = process.env, includeDefault = dirs.length === 0 } = {}) {
@@ -123,16 +288,19 @@ export function discoverLibraries({ dirs = [], cwd = process.cwd(), env = proces
       }
       if (!st.isDirectory()) continue;
       const rp = realPath(cand.path);
-      const key = process.platform === 'win32' ? rp.toLowerCase() : rp;
+      const key = pathKey(rp);
       if (seenRoots.has(key)) continue;
       seenRoots.add(key);
       const scanned = scanLibraryFiles(rp);
-      if (scanned.files.length === 0) continue;
+      if (scanned.files.length === 0 && scanned.brokenSymlinks.length === 0) continue;
       libraries.push({
         label: cand.label,
         kind: cand.kind,
         root: scanned.root,
+        dirRoots: scanned.dirRoots,
         files: scanned.files,
+        brokenSymlinks: scanned.brokenSymlinks,
+        symlinkCycles: scanned.symlinkCycles,
         tree_sha256: scanned.tree_sha256,
       });
     }
@@ -149,7 +317,7 @@ export function discoverLibraries({ dirs = [], cwd = process.cwd(), env = proces
         throw new CoverageError(`Library directory not found or not a directory: ${dir}`);
       }
       const rp = realPath(abs);
-      const key = process.platform === 'win32' ? rp.toLowerCase() : rp;
+      const key = pathKey(rp);
       if (seenRoots.has(key)) continue;
       seenRoots.add(key);
       explicitDirs.push(rp);
@@ -161,7 +329,10 @@ export function discoverLibraries({ dirs = [], cwd = process.cwd(), env = proces
         label: multiTotal ? `dir${i + 1}` : 'library',
         kind: 'explicit',
         root: scanned.root,
+        dirRoots: scanned.dirRoots,
         files: scanned.files,
+        brokenSymlinks: scanned.brokenSymlinks,
+        symlinkCycles: scanned.symlinkCycles,
         tree_sha256: scanned.tree_sha256,
       });
     }
@@ -188,6 +359,33 @@ export function buildInventory(libraries) {
   }
   items.sort((a, b) => compareStrings(a.id, b.id));
   return items;
+}
+
+function collectAllDirRoots(libraries, { cwd = process.cwd(), env = process.env } = {}) {
+  const roots = new Set();
+  for (const lib of libraries) {
+    if (Array.isArray(lib.dirRoots)) {
+      for (const r of lib.dirRoots) roots.add(r);
+    } else if (typeof lib.root === 'string' && existsSync(lib.root)) {
+      roots.add(realPath(lib.root));
+      try {
+        for (const r of scanLibraryFiles(lib.root).dirRoots) roots.add(r);
+      } catch {
+        // Ignore scan errors during extra root collection.
+      }
+    }
+  }
+  for (const p of [resolve(cwd, '.recast', 'references'), resolve(resolveHomeDir(env), '.recast', 'references')]) {
+    if (!existsSync(p)) continue;
+    try {
+      if (statSync(p).isDirectory()) {
+        for (const r of scanLibraryFiles(p).dirRoots) roots.add(r);
+      }
+    } catch {
+      roots.add(realPath(p));
+    }
+  }
+  return [...roots];
 }
 
 export function assertSafeManifestWritePath(outPath, libraryRoots, { allowExisting = false } = {}) {
@@ -218,17 +416,36 @@ export function assertSafeManifestWritePath(outPath, libraryRoots, { allowExisti
 export function createCoverageManifest({
   dirs = [],
   outPath,
-  exhaustive = false,
+  exhaustive = true,
+  partialReason = null,
   includeDefault = dirs.length === 0,
   cwd = process.cwd(),
   env = process.env,
 } = {}) {
-  const discovered = discoverLibraries({ dirs, includeDefault, cwd, env });
-  const roots = discovered.libraries.map((l) => l.root);
-  // Also protect default directories when writing.
-  for (const p of [resolve(cwd, '.recast', 'references'), resolve(resolveHomeDir(env), '.recast', 'references')]) {
-    if (existsSync(p)) roots.push(realPath(p));
+  if (typeof exhaustive !== 'boolean') {
+    throw new CoverageError('Option "exhaustive" must be a boolean.');
   }
+  const cleanReason = typeof partialReason === 'string' ? partialReason.trim() : '';
+  if (!exhaustive && !cleanReason) {
+    throw new CoverageError('Partial manifest requires a non-empty --reason.');
+  }
+  if (exhaustive && cleanReason) {
+    throw new CoverageError('Cannot combine --exhaustive with a partial reason.');
+  }
+
+  const discovered = discoverLibraries({ dirs, includeDefault, cwd, env });
+  const allBroken = [];
+  const multi = discovered.libraries.length > 1;
+  for (const lib of discovered.libraries) {
+    for (const b of lib.brokenSymlinks) {
+      allBroken.push(multi ? `${lib.label}:${b.path}` : b.path);
+    }
+  }
+  if (allBroken.length > 0) {
+    throw new CoverageError(`Broken symlink(s) in library: ${allBroken.slice(0, 10).join(', ')}`);
+  }
+
+  const roots = collectAllDirRoots(discovered.libraries, { cwd, env });
   const out = assertSafeManifestWritePath(outPath, roots, { allowExisting: false });
   const items = buildInventory(discovered.libraries);
   const now = new Date().toISOString();
@@ -237,7 +454,8 @@ export function createCoverageManifest({
     created_at: now,
     updated_at: now,
     mode: discovered.mode,
-    exhaustive: Boolean(exhaustive),
+    exhaustive,
+    partial_reason: exhaustive ? null : cleanReason,
     libraries: discovered.libraries.map((lib) => {
       const entry = {
         label: lib.label,
@@ -283,12 +501,64 @@ function readManifestObject(manifestPath) {
   if (typeof parsed.exhaustive !== 'boolean') {
     throw new CoverageError('Manifest field "exhaustive" must be a boolean.');
   }
+  if (parsed.partial_reason !== undefined && parsed.partial_reason !== null && typeof parsed.partial_reason !== 'string') {
+    throw new CoverageError('Manifest field "partial_reason" must be a string or null.');
+  }
   if (!Array.isArray(parsed.libraries) || !Array.isArray(parsed.items) ||
       !Array.isArray(parsed.checked) || !Array.isArray(parsed.shortlist) || !Array.isArray(parsed.opened) ||
       (parsed.skipped !== undefined && !Array.isArray(parsed.skipped))) {
     throw new CoverageError('Manifest is missing required arrays (libraries, items, checked, shortlist, opened).');
   }
   return parsed;
+}
+
+function resolveLibraryRootForManifest(lib, { cwd = process.cwd(), env = process.env } = {}) {
+  if (!lib || typeof lib !== 'object') return null;
+  if (lib.kind === 'project') return resolve(cwd, '.recast', 'references');
+  if (lib.kind === 'global') return resolve(resolveHomeDir(env), '.recast', 'references');
+  if (lib.kind === 'explicit' && typeof lib.root === 'string' && lib.root.trim()) return lib.root;
+  return null;
+}
+
+function hashLibraryItemLive(manifest, item, { cwd = process.cwd(), env = process.env } = {}) {
+  const lib = manifest.libraries.find((l) => l?.label === item.library);
+  const libRoot = resolveLibraryRootForManifest(lib, { cwd, env });
+  if (!libRoot || !existsSync(libRoot)) {
+    throw new CoverageError(`Cannot locate library "${item.library}" on disk to hash item: ${item.id}`);
+  }
+  const relPath = typeof item.path === 'string' && item.path ? item.path : item.id;
+  const fullPath = join(realPath(libRoot), ...relPath.split('/'));
+  let st;
+  try {
+    st = statSync(fullPath);
+  } catch {
+    throw new CoverageError(`Library item missing on disk while recording: ${item.id}`);
+  }
+  if (!st.isFile()) {
+    throw new CoverageError(`Library item is not a readable file: ${item.id}`);
+  }
+  const data = readFileSync(fullPath);
+  return shortHash(createHash('sha256').update(data).digest('hex'));
+}
+
+function entryMapFromHashedList(list) {
+  const map = new Map();
+  for (const entry of list) {
+    if (entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id) {
+      map.set(entry.id, entry);
+    }
+  }
+  return map;
+}
+
+function entryMapFromSkippedList(list) {
+  const map = new Map();
+  for (const entry of list) {
+    if (entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id) {
+      map.set(entry.id, entry);
+    }
+  }
+  return map;
 }
 
 export function recordCoverageEntries({
@@ -298,110 +568,156 @@ export function recordCoverageEntries({
   shortlist = [],
   open = [],
   exhaustive,
+  partialReason,
   cwd = process.cwd(),
   env = process.env,
 } = {}) {
   if (typeof manifestPath !== 'string' || !manifestPath.trim()) {
     throw new CoverageError('Manifest path is required.');
   }
-  const absPath = resolve(cwd, manifestPath);
-  const manifest = readManifestObject(absPath);
+  if (exhaustive === false) {
+    const clean = typeof partialReason === 'string' ? partialReason.trim() : '';
+    if (!clean) throw new CoverageError('Partial opt-out requires a non-empty --reason.');
+  }
+  const absPath = resolveOutputPath(resolve(cwd, manifestPath));
 
-  const protectedRoots = [];
-  for (const lib of manifest.libraries) {
-    if (lib?.kind === 'explicit' && typeof lib.root === 'string' && existsSync(lib.root)) {
-      protectedRoots.push(realPath(lib.root));
+  return withManifestLock(absPath, () => {
+    const manifest = readManifestObject(absPath);
+
+    const protectedRoots = collectAllDirRoots(
+      manifest.libraries.map((lib) => ({ root: resolveLibraryRootForManifest(lib, { cwd, env }) })).filter((x) => x.root),
+      { cwd, env },
+    );
+    const safePath = assertSafeManifestWritePath(absPath, protectedRoots, { allowExisting: true });
+
+    const itemById = new Map();
+    for (const item of manifest.items) {
+      if (typeof item?.id === 'string' && item.id) itemById.set(item.id, item);
     }
-  }
-  for (const p of [resolve(cwd, '.recast', 'references'), resolve(resolveHomeDir(env), '.recast', 'references')]) {
-    if (existsSync(p)) protectedRoots.push(realPath(p));
-  }
-  const safePath = assertSafeManifestWritePath(absPath, protectedRoots, { allowExisting: true });
 
-  const knownIds = new Set();
-  for (const item of manifest.items) {
-    if (typeof item?.id === 'string' && item.id) knownIds.add(item.id);
-  }
-
-  const normalizeList = (values, flagName) => {
-    const out = [];
-    for (const raw of values) {
-      const id = normalizeItemId(raw);
-      if (!id) continue;
-      if (!knownIds.has(id)) {
-        throw new CoverageError(`Unknown manifest item for ${flagName}: ${raw}`);
+    const normalizeList = (values, flagName) => {
+      const out = [];
+      for (const raw of values) {
+        const id = normalizeItemId(raw);
+        if (!id) continue;
+        if (!itemById.has(id)) {
+          throw new CoverageError(`Unknown manifest item for ${flagName}: ${raw}`);
+        }
+        out.push(id);
       }
-      out.push(id);
+      return out;
+    };
+
+    const addChecked = normalizeList(check, '--check');
+    const addShortlist = normalizeList(shortlist, '--shortlist');
+    const addOpened = normalizeList(open, '--open');
+
+    // Normalize skip entries: each must be { id, reason } with non-blank reason.
+    const addSkipped = [];
+    for (const entry of skip) {
+      const rawId = typeof entry === 'string' ? entry : entry?.id;
+      const rawReason = typeof entry === 'string' ? '' : entry?.reason;
+      const id = normalizeItemId(rawId);
+      if (!id) continue;
+      if (!itemById.has(id)) {
+        throw new CoverageError(`Unknown manifest item for --skip: ${rawId}`);
+      }
+      const cleanReason = typeof rawReason === 'string' ? rawReason.trim() : '';
+      if (!cleanReason) {
+        throw new CoverageError(`--skip requires a non-empty --reason for item: ${id}`);
+      }
+      addSkipped.push({ id, reason: cleanReason });
     }
-    return out;
-  };
 
-  const addChecked = normalizeList(check, '--check');
-  const addSkipped = normalizeList(skip, '--skip');
-  const addShortlist = normalizeList(shortlist, '--shortlist');
-  const addOpened = normalizeList(open, '--open');
-
-  const addCheckSet = new Set(addChecked);
-  for (const id of addSkipped) {
-    if (addCheckSet.has(id)) {
-      throw new CoverageError(`Item cannot be both checked and skipped in the same command: ${id}`);
+    const addCheckSet = new Set(addChecked);
+    const addOpenSet = new Set(addOpened);
+    for (const { id } of addSkipped) {
+      if (addCheckSet.has(id)) {
+        throw new CoverageError(`Item cannot be both checked and skipped in the same command: ${id}`);
+      }
+      if (addOpenSet.has(id)) {
+        throw new CoverageError(`Item cannot be both opened and skipped in the same command: ${id}`);
+      }
     }
-  }
-  const addOpenSet = new Set(addOpened);
-  for (const id of addSkipped) {
-    if (addOpenSet.has(id)) {
-      throw new CoverageError(`Item cannot be both opened and skipped in the same command: ${id}`);
+
+    const now = new Date().toISOString();
+    const checkedMap = entryMapFromHashedList(manifest.checked);
+    const openedMap = entryMapFromHashedList(manifest.opened);
+    const skippedMap = entryMapFromSkippedList(manifest.skipped ?? []);
+    const shortlistSet = new Set(manifest.shortlist.filter((s) => typeof s === 'string' && s));
+
+    // Cache live hashes within this single record invocation.
+    const liveHashCache = new Map();
+    const getLiveShortHash = (id) => {
+      if (!liveHashCache.has(id)) {
+        liveHashCache.set(id, hashLibraryItemLive(manifest, itemById.get(id), { cwd, env }));
+      }
+      return liveHashCache.get(id);
+    };
+
+    for (const id of addChecked) {
+      checkedMap.set(id, { id, sha256_prefix: getLiveShortHash(id), recorded_at: now });
+      skippedMap.delete(id);
     }
-  }
+    for (const id of addOpened) {
+      openedMap.set(id, { id, sha256_prefix: getLiveShortHash(id), recorded_at: now });
+      skippedMap.delete(id);
+    }
+    for (const { id, reason } of addSkipped) {
+      skippedMap.set(id, { id, reason, recorded_at: now });
+      checkedMap.delete(id);
+      openedMap.delete(id);
+    }
+    for (const id of addShortlist) shortlistSet.add(id);
 
-  const checkedSet = new Set(manifest.checked);
-  const skippedSet = new Set(manifest.skipped ?? []);
-  const shortlistSet = new Set(manifest.shortlist);
-  const openedSet = new Set(manifest.opened);
+    manifest.checked = [...checkedMap.values()].sort((a, b) => compareStrings(a.id, b.id));
+    manifest.skipped = [...skippedMap.values()].sort((a, b) => compareStrings(a.id, b.id));
+    manifest.shortlist = [...shortlistSet].sort(compareStrings);
+    manifest.opened = [...openedMap.values()].sort((a, b) => compareStrings(a.id, b.id));
+    if (exhaustive === false) {
+      manifest.exhaustive = false;
+      manifest.partial_reason = partialReason.trim();
+    } else if (exhaustive === true) {
+      manifest.exhaustive = true;
+      manifest.partial_reason = null;
+    }
+    manifest.updated_at = now;
 
-  for (const id of addChecked) {
-    checkedSet.add(id);
-    skippedSet.delete(id);
-  }
-  for (const id of addSkipped) {
-    skippedSet.add(id);
-    checkedSet.delete(id);
-    openedSet.delete(id);
-  }
-  for (const id of addShortlist) shortlistSet.add(id);
-  for (const id of addOpened) {
-    openedSet.add(id);
-    skippedSet.delete(id);
-  }
+    writeFileAtomic(safePath, JSON.stringify(manifest, null, 2) + '\n');
 
-  manifest.checked = [...checkedSet].sort(compareStrings);
-  manifest.skipped = [...skippedSet].sort(compareStrings);
-  manifest.shortlist = [...shortlistSet].sort(compareStrings);
-  manifest.opened = [...openedSet].sort(compareStrings);
-  if (typeof exhaustive === 'boolean') manifest.exhaustive = exhaustive;
-  manifest.updated_at = new Date().toISOString();
+    const total = itemById.size;
+    const checkedCount = manifest.checked.length;
+    return {
+      out: safePath,
+      manifest,
+      counts: {
+        total,
+        checked: checkedCount,
+        skipped: Math.max(0, total - checkedCount),
+        explicitly_skipped: manifest.skipped.length,
+        shortlisted: manifest.shortlist.length,
+        opened: manifest.opened.length,
+      },
+    };
+  });
+}
 
-  writeFileSync(safePath, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
-  const total = knownIds.size;
-  const checkedCount = manifest.checked.length;
-  return {
-    out: safePath,
-    manifest,
-    counts: {
-      total,
-      checked: checkedCount,
-      skipped: Math.max(0, total - checkedCount),
-      explicitly_skipped: manifest.skipped.length,
-      shortlisted: manifest.shortlist.length,
-      opened: manifest.opened.length,
-    },
-  };
+export function recordPartialOptOut({ manifestPath, reason, cwd = process.cwd(), env = process.env } = {}) {
+  const cleanReason = typeof reason === 'string' ? reason.trim() : '';
+  if (!cleanReason) {
+    throw new CoverageError('Partial audit requires a non-empty --reason.');
+  }
+  return recordCoverageEntries({
+    manifestPath,
+    exhaustive: false,
+    partialReason: cleanReason,
+    cwd,
+    env,
+  });
 }
 
 function sameRootPath(a, b) {
-  const ra = realPath(a);
-  const rb = realPath(b);
-  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+  return pathKey(realPath(a)) === pathKey(realPath(b));
 }
 
 export function validateCoverage({
@@ -411,9 +727,19 @@ export function validateCoverage({
   cwd = process.cwd(),
   env = process.env,
   exhaustive = false,
+  partial = false,
+  partialReason = '',
   requireOpened = false,
   requireOpenedIfNonEmpty = false,
 } = {}) {
+  if (partial && exhaustive) {
+    throw new CoverageError('Cannot combine --partial and --exhaustive.');
+  }
+  const cliPartialReason = typeof partialReason === 'string' ? partialReason.trim() : '';
+  if (partial && !cliPartialReason) {
+    throw new CoverageError('--partial requires a non-empty --reason.');
+  }
+
   let expected;
   try {
     expected = discoverLibraries({ dirs, includeDefault: includeDefaultLibraries, cwd, env });
@@ -422,9 +748,12 @@ export function validateCoverage({
       applicable: true,
       ok: false,
       verdict: 'FAIL',
-      exhaustive: Boolean(exhaustive),
+      exhaustive: !partial,
+      partial: Boolean(partial),
+      partial_reason: partial ? cliPartialReason : null,
       libraries: [],
       counts: { total: 0, checked: 0, skipped: 0, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+      warnings: [],
       issues: [{ code: 'invalid_library', message: err instanceof Error ? err.message : 'Invalid library directory.' }],
     };
   }
@@ -433,7 +762,7 @@ export function validateCoverage({
   // - Without a manifest:
   //   - If --exhaustive or --require-opened was explicitly requested, fail (no audit coverage supplied).
   //   - Otherwise coverage gate is not applicable (preserves existing empty-library behavior).
-  // - With a manifest whose mode is 'explicit' or 'combined': validate against its recorded explicit library roots.
+  // - With a manifest whose mode is 'explicit': validate against its recorded explicit library roots.
   if (dirs.length === 0 && expected.libraries.length === 0) {
     if (!manifestPath) {
       if (exhaustive || requireOpened) {
@@ -454,9 +783,12 @@ export function validateCoverage({
           applicable: true,
           ok: false,
           verdict: 'FAIL',
-          exhaustive: Boolean(exhaustive),
+          exhaustive: true,
+          partial: false,
+          partial_reason: null,
           libraries: [],
           counts: { total: 0, checked: 0, skipped: 0, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+          warnings: [],
           issues,
         };
       }
@@ -464,9 +796,12 @@ export function validateCoverage({
         applicable: false,
         ok: true,
         verdict: 'PASS',
-        exhaustive: false,
+        exhaustive: true,
+        partial: false,
+        partial_reason: null,
         libraries: [],
         counts: { total: 0, checked: 0, skipped: 0, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+        warnings: [],
         issues: [],
       };
     }
@@ -479,9 +814,12 @@ export function validateCoverage({
             applicable: true,
             ok: false,
             verdict: 'FAIL',
-            exhaustive: Boolean(exhaustive || peek.exhaustive),
+            exhaustive: !partial,
+            partial: Boolean(partial),
+            partial_reason: partial ? cliPartialReason : null,
             libraries: [],
             counts: { total: 0, checked: 0, skipped: 0, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+            warnings: [],
             issues: [{ code: 'invalid_manifest', message: 'Explicit manifest library entry is missing its root directory.' }],
           };
         }
@@ -495,6 +833,13 @@ export function validateCoverage({
   const liveItems = buildInventory(expected.libraries);
   const liveById = new Map(liveItems.map((item) => [item.id, item]));
   const totalLive = liveById.size;
+  const multi = expected.libraries.length > 1;
+  const brokenSymlinks = [];
+  for (const lib of expected.libraries) {
+    for (const b of lib.brokenSymlinks ?? []) {
+      brokenSymlinks.push(multi ? `${lib.label}:${b.path}` : b.path);
+    }
+  }
   const librarySummary = expected.libraries.map((l) => ({
     label: l.label,
     kind: l.kind,
@@ -502,18 +847,28 @@ export function validateCoverage({
   }));
 
   if (!manifestPath) {
-    if (totalLive === 0 && !exhaustive && !requireOpened) {
+    if (totalLive === 0 && brokenSymlinks.length === 0 && !exhaustive && !requireOpened) {
       return {
         applicable: false,
         ok: true,
         verdict: 'PASS',
-        exhaustive: false,
+        exhaustive: !partial,
+        partial: Boolean(partial),
+        partial_reason: partial ? cliPartialReason : null,
         libraries: librarySummary,
         counts: { total: 0, checked: 0, skipped: 0, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+        warnings: [],
         issues: [],
       };
     }
     const issues = [];
+    if (brokenSymlinks.length > 0) {
+      issues.push({
+        code: 'broken_symlinks',
+        message: `${brokenSymlinks.length} broken symlink(s) found in library.`,
+        items: brokenSymlinks.slice(0, 10),
+      });
+    }
     if (totalLive > 0 || exhaustive) {
       issues.push({
         code: 'missing_manifest',
@@ -532,7 +887,9 @@ export function validateCoverage({
       applicable: true,
       ok: false,
       verdict: 'FAIL',
-      exhaustive: Boolean(exhaustive),
+      exhaustive: !partial,
+      partial: Boolean(partial),
+      partial_reason: partial ? cliPartialReason : null,
       libraries: librarySummary,
       counts: {
         total: totalLive,
@@ -542,21 +899,49 @@ export function validateCoverage({
         shortlisted: 0,
         opened: 0,
       },
+      warnings: [],
       issues,
     };
   }
 
   const absManifest = resolve(cwd, manifestPath);
-  for (const lib of expected.libraries) {
-    if (isPathInside(absManifest, lib.root)) {
+  const allExpectedDirRoots = collectAllDirRoots(expected.libraries, { cwd, env });
+  for (const dirRoot of allExpectedDirRoots) {
+    if (isPathInside(absManifest, dirRoot)) {
       return {
         applicable: true,
         ok: false,
         verdict: 'FAIL',
-        exhaustive: Boolean(exhaustive),
+        exhaustive: !partial,
+        partial: Boolean(partial),
+        partial_reason: partial ? cliPartialReason : null,
         libraries: librarySummary,
         counts: { total: totalLive, checked: 0, skipped: totalLive, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+        warnings: [],
         issues: [{ code: 'manifest_inside_library', message: 'Coverage manifest must live outside the read-only library directory.' }],
+      };
+    }
+  }
+
+  // If checker-time --partial --reason was supplied, record it into the manifest under the same lock first.
+  if (partial) {
+    try {
+      recordPartialOptOut({ manifestPath: absManifest, reason: cliPartialReason, cwd, env });
+    } catch (err) {
+      return {
+        applicable: true,
+        ok: false,
+        verdict: 'FAIL',
+        exhaustive: false,
+        partial: true,
+        partial_reason: cliPartialReason,
+        libraries: librarySummary,
+        counts: { total: totalLive, checked: 0, skipped: totalLive, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+        warnings: [],
+        issues: [{
+          code: existsSync(absManifest) ? 'invalid_manifest' : 'missing_manifest',
+          message: err instanceof Error ? err.message : 'Unable to record partial opt-out in manifest.',
+        }],
       };
     }
   }
@@ -569,9 +954,12 @@ export function validateCoverage({
       applicable: true,
       ok: false,
       verdict: 'FAIL',
-      exhaustive: Boolean(exhaustive),
+      exhaustive: !partial,
+      partial: Boolean(partial),
+      partial_reason: partial ? cliPartialReason : null,
       libraries: librarySummary,
       counts: { total: totalLive, checked: 0, skipped: totalLive, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
+      warnings: [],
       issues: [{
         code: existsSync(absManifest) ? 'invalid_manifest' : 'missing_manifest',
         message: err instanceof Error ? err.message : 'Invalid coverage manifest.',
@@ -580,11 +968,29 @@ export function validateCoverage({
   }
 
   const issues = [];
+  const warnings = [];
 
-  // Ensure manifest is not inside any explicit root it declared either.
+  if (brokenSymlinks.length > 0) {
+    issues.push({
+      code: 'broken_symlinks',
+      message: `${brokenSymlinks.length} broken symlink(s) found in library.`,
+      items: brokenSymlinks.slice(0, 10),
+    });
+  }
+
+  // Ensure manifest is not inside any explicit root (or symlinked subdir of it) declared in manifest.
   for (const lib of manifest.libraries) {
-    if (lib?.kind === 'explicit' && typeof lib.root === 'string' && existsSync(lib.root) && isPathInside(absManifest, lib.root)) {
-      issues.push({ code: 'manifest_inside_library', message: 'Coverage manifest must live outside the read-only library directory.' });
+    if (lib?.kind === 'explicit' && typeof lib.root === 'string' && existsSync(lib.root)) {
+      const rootsToCheck = [lib.root];
+      try {
+        rootsToCheck.push(...scanLibraryFiles(lib.root).dirRoots);
+      } catch {
+        // Keep root check even if scan fails.
+      }
+      if (rootsToCheck.some((r) => isPathInside(absManifest, r))) {
+        issues.push({ code: 'manifest_inside_library', message: 'Coverage manifest must live outside the read-only library directory.' });
+        break;
+      }
     }
   }
 
@@ -643,7 +1049,7 @@ export function validateCoverage({
     const valid = Boolean(
       item && typeof item === 'object' && !Array.isArray(item) &&
       typeof item.id === 'string' && item.id.length > 0 && item.id === item.id.trim() &&
-      typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.sha256) &&
+      typeof item.sha256 === 'string' && FULL_HASH_RE.test(item.sha256) &&
       Number.isInteger(item.bytes) && item.bytes >= 0
     );
     if (!valid) {
@@ -689,13 +1095,139 @@ export function validateCoverage({
     issues.push({ code: 'removed_items', message: `${removed.length} manifest item(s) no longer exist in the library.`, items: removed.slice(0, 10) });
   }
 
-  // Validate recorded lists strictly (never trust self-declared counts).
-  const inspectRecordedList = (field, list) => {
+  // Validate recorded hashed lists (checked, opened): require object { id, sha256_prefix } matching live file hash.
+  const inspectHashedList = (field, list) => {
+    const seen = new Set();
+    const validSet = new Set();
+    const duplicates = [];
+    const unknown = [];
+    const missingHash = [];
+    const staleHash = [];
+    let invalid = 0;
+
+    for (const entry of list) {
+      if (typeof entry === 'string') {
+        missingHash.push(entry);
+        continue;
+      }
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+          typeof entry.id !== 'string' || !entry.id.trim() || entry.id !== entry.id.trim()) {
+        invalid++;
+        continue;
+      }
+      const id = entry.id;
+      if (seen.has(id)) {
+        duplicates.push(id);
+        continue;
+      }
+      seen.add(id);
+      if (typeof entry.sha256_prefix !== 'string' || !SHORT_HASH_RE.test(entry.sha256_prefix)) {
+        missingHash.push(id);
+        continue;
+      }
+      const live = liveById.get(id);
+      const inv = manifestById.get(id);
+      if (!live || !inv) {
+        unknown.push(id);
+        continue;
+      }
+      // Compare against live content hash (detects changed content even if manifest.items was edited!).
+      if (entry.sha256_prefix !== shortHash(live.sha256)) {
+        staleHash.push(id);
+        continue;
+      }
+      validSet.add(id);
+    }
+
+    if (invalid) {
+      issues.push({ code: 'invalid_entries', message: `Manifest.${field} contains ${invalid} invalid entry(ies).` });
+    }
+    if (missingHash.length) {
+      issues.push({
+        code: 'missing_record_hash',
+        message: `Manifest.${field} contains ${missingHash.length} entry(ies) missing a valid ${SHORT_HASH_LEN}-char content hash.`,
+        items: missingHash.slice(0, 10),
+      });
+    }
+    if (staleHash.length) {
+      issues.push({
+        code: 'stale_recorded_hash',
+        message: `Manifest.${field} contains ${staleHash.length} entry(ies) whose content hash does not match the current library file.`,
+        items: staleHash.slice(0, 10),
+      });
+    }
+    if (duplicates.length) {
+      issues.push({ code: 'duplicate_entries', message: `Manifest.${field} contains ${duplicates.length} duplicate entry(ies).`, items: duplicates.slice(0, 10) });
+    }
+    if (unknown.length) {
+      issues.push({ code: 'unknown_entries', message: `Manifest.${field} contains ${unknown.length} unknown entry(ies).`, items: unknown.slice(0, 10) });
+    }
+    return validSet;
+  };
+
+  // Validate skipped list: require object { id, reason } with non-blank reason.
+  const inspectSkippedList = (list) => {
+    const seen = new Set();
+    const validSet = new Set();
+    const duplicates = [];
+    const unknown = [];
+    const missingReason = [];
+    let invalid = 0;
+
+    for (const entry of list) {
+      if (typeof entry === 'string') {
+        missingReason.push(entry);
+        continue;
+      }
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+          typeof entry.id !== 'string' || !entry.id.trim() || entry.id !== entry.id.trim()) {
+        invalid++;
+        continue;
+      }
+      const id = entry.id;
+      if (seen.has(id)) {
+        duplicates.push(id);
+        continue;
+      }
+      seen.add(id);
+      if (typeof entry.reason !== 'string' || !entry.reason.trim()) {
+        missingReason.push(id);
+        continue;
+      }
+      if (!liveById.has(id) || !manifestById.has(id)) {
+        unknown.push(id);
+        continue;
+      }
+      validSet.add(id);
+    }
+
+    if (invalid) {
+      issues.push({ code: 'invalid_entries', message: `Manifest.skipped contains ${invalid} invalid entry(ies).` });
+    }
+    if (missingReason.length) {
+      issues.push({
+        code: 'missing_skip_reason',
+        message: `Manifest.skipped contains ${missingReason.length} entry(ies) without a non-empty reason.`,
+        items: missingReason.slice(0, 10),
+      });
+    }
+    if (duplicates.length) {
+      issues.push({ code: 'duplicate_entries', message: `Manifest.skipped contains ${duplicates.length} duplicate entry(ies).`, items: duplicates.slice(0, 10) });
+    }
+    if (unknown.length) {
+      issues.push({ code: 'unknown_entries', message: `Manifest.skipped contains ${unknown.length} unknown entry(ies).`, items: unknown.slice(0, 10) });
+    }
+    return validSet;
+  };
+
+  // Validate shortlist (string item IDs).
+  const inspectShortlist = (list) => {
     const seen = new Set();
     const validSet = new Set();
     const duplicates = [];
     const unknown = [];
     let invalid = 0;
+
     for (const entry of list) {
       if (typeof entry !== 'string' || !entry.trim() || entry !== entry.trim()) {
         invalid++;
@@ -708,26 +1240,27 @@ export function validateCoverage({
       seen.add(entry);
       if (!liveById.has(entry) || !manifestById.has(entry)) {
         unknown.push(entry);
-      } else {
-        validSet.add(entry);
+        continue;
       }
+      validSet.add(entry);
     }
+
     if (invalid) {
-      issues.push({ code: 'invalid_entries', message: `Manifest.${field} contains ${invalid} invalid entry(ies).` });
+      issues.push({ code: 'invalid_entries', message: `Manifest.shortlist contains ${invalid} invalid entry(ies).` });
     }
     if (duplicates.length) {
-      issues.push({ code: 'duplicate_entries', message: `Manifest.${field} contains ${duplicates.length} duplicate entry(ies).`, items: duplicates.slice(0, 10) });
+      issues.push({ code: 'duplicate_entries', message: `Manifest.shortlist contains ${duplicates.length} duplicate entry(ies).`, items: duplicates.slice(0, 10) });
     }
     if (unknown.length) {
-      issues.push({ code: 'unknown_entries', message: `Manifest.${field} contains ${unknown.length} unknown entry(ies).`, items: unknown.slice(0, 10) });
+      issues.push({ code: 'unknown_entries', message: `Manifest.shortlist contains ${unknown.length} unknown entry(ies).`, items: unknown.slice(0, 10) });
     }
     return validSet;
   };
 
-  const checkedSet = inspectRecordedList('checked', manifest.checked);
-  const skippedSet = inspectRecordedList('skipped', manifest.skipped ?? []);
-  const shortlistSet = inspectRecordedList('shortlist', manifest.shortlist);
-  const openedSet = inspectRecordedList('opened', manifest.opened);
+  const checkedSet = inspectHashedList('checked', manifest.checked);
+  const skippedSet = inspectSkippedList(manifest.skipped ?? []);
+  const shortlistSet = inspectShortlist(manifest.shortlist);
+  const openedSet = inspectHashedList('opened', manifest.opened);
 
   const conflicts = [];
   for (const id of skippedSet) {
@@ -741,14 +1274,53 @@ export function validateCoverage({
     });
   }
 
+  // Exhaustive is the DEFAULT. A partial audit requires an explicit non-empty partial_reason
+  // AND cannot be bypassed by an old/hand-written manifest with exhaustive: false alone.
+  const manifestPartialReason = typeof manifest.partial_reason === 'string' ? manifest.partial_reason.trim() : '';
+  if (manifest.exhaustive === true && manifestPartialReason) {
+    issues.push({
+      code: 'invalid_manifest',
+      message: 'Exhaustive manifest must not carry a partial_reason.',
+    });
+  }
+
+  let effectiveExhaustive = true;
+  let effectivePartial = false;
+  let effectivePartialReason = null;
+
+  if (exhaustive) {
+    effectiveExhaustive = true;
+    effectivePartial = false;
+    effectivePartialReason = null;
+  } else if (manifest.exhaustive === false) {
+    if (!manifestPartialReason) {
+      issues.push({
+        code: 'missing_partial_reason',
+        message: 'Partial audit requires an explicit non-empty partial_reason (exhaustive=false alone cannot bypass exhaustive default).',
+      });
+      effectiveExhaustive = true;
+      effectivePartial = false;
+    } else {
+      effectiveExhaustive = false;
+      effectivePartial = true;
+      effectivePartialReason = manifestPartialReason;
+    }
+  }
+
   const checkedCount = checkedSet.size;
   const skippedCount = Math.max(0, totalLive - checkedCount);
   const explicitlySkippedCount = skippedSet.size;
   const shortlistedCount = shortlistSet.size;
   const openedCount = openedSet.size;
-  const isExhaustive = manifest.exhaustive === true || exhaustive === true;
 
-  if (isExhaustive && (checkedCount < totalLive || explicitlySkippedCount > 0)) {
+  if (totalLive > 0 && checkedCount === 0 && !effectivePartial) {
+    issues.push({
+      code: 'zero_checked_items',
+      message: `Library has ${totalLive} item(s) but 0 items were checked (use --partial --reason "<text>" to explicitly opt out).`,
+    });
+  }
+
+  if (effectiveExhaustive && (checkedCount < totalLive || explicitlySkippedCount > 0)) {
     issues.push({
       code: 'incomplete_exhaustive_audit',
       message: `Exhaustive audit incomplete: ${checkedCount}/${totalLive} checked (${skippedCount} skipped).`,
@@ -762,12 +1334,19 @@ export function validateCoverage({
     });
   }
 
+  if (totalLive > 0 && checkedCount < totalLive) {
+    const reasonSuffix = effectivePartialReason ? ` Reason: ${effectivePartialReason}` : '';
+    warnings.push(`Partial coverage: ${checkedCount}/${totalLive} checked (${skippedCount} skipped).${reasonSuffix}`);
+  }
+
   const ok = issues.length === 0;
   return {
     applicable: true,
     ok,
     verdict: ok ? 'PASS' : 'FAIL',
-    exhaustive: isExhaustive,
+    exhaustive: effectiveExhaustive,
+    partial: effectivePartial,
+    partial_reason: effectivePartialReason,
     libraries: librarySummary,
     counts: {
       total: totalLive,
@@ -777,6 +1356,7 @@ export function validateCoverage({
       shortlisted: shortlistedCount,
       opened: openedCount,
     },
+    warnings,
     issues,
   };
 }

@@ -16,11 +16,15 @@ const ENDPOINT = `https://${TARGET_HOST}/v1/systemone`;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB per image capture
 
 const usage = `Offline coverage manifests (no network, works on all library file types):
-  node ref-triage.mjs manifest --out MANIFEST.json [--dir DIR]... [--include-defaults] [--exhaustive] [--json]
+  node ref-triage.mjs manifest --out MANIFEST.json [--dir DIR]... [--include-defaults] [--exhaustive | --partial --reason TEXT] [--json]
   node ref-triage.mjs record --manifest MANIFEST.json [--check ID]... [--check-file LIST]...
     [--skip ID]... [--skip-file LIST]... [--shortlist ID]... [--shortlist-file LIST]...
-    [--open ID]... [--open-file LIST]... [--exhaustive] [--json]
+    [--open ID]... [--open-file LIST]... [--reason TEXT] [--skip-reason TEXT]
+    [--exhaustive | --partial --reason TEXT] [--json]
   Default libraries (when --dir is omitted, or with --include-defaults): .recast/references/ and ~/.recast/references/.
+  Manifests default to exhaustive=true; partial audits require --partial --reason "<text>".
+  --skip and --skip-file require a non-empty --reason (or tab-separated ID<TAB>REASON lines).
+  --check and --open record a 12-char SHA-256 prefix of each live file at record time.
   Keep MANIFEST.json outside the read-only library; manifest refuses to overwrite existing files.
   Generating a manifest never marks items checked or opened.
 
@@ -151,6 +155,30 @@ function readIdFiles(filePaths = []) {
   return ids;
 }
 
+function readSkipFiles(filePaths = [], defaultReason = '') {
+  const entries = [];
+  for (const filePath of filePaths) {
+    const st = lstatSync(filePath, { throwIfNoEntry: false });
+    if (!st || !st.isFile() || st.isSymbolicLink()) {
+      throw new TriageError(`Expected a readable regular file for skip list: ${filePath}`);
+    }
+    const content = readFileSync(filePath, 'utf8');
+    for (const line of content.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const tabIdx = trimmed.indexOf('\t');
+      if (tabIdx >= 0) {
+        const id = trimmed.slice(0, tabIdx).trim();
+        const reason = trimmed.slice(tabIdx + 1).trim();
+        if (id) entries.push({ id, reason: reason || defaultReason });
+      } else {
+        entries.push({ id: trimmed, reason: defaultReason });
+      }
+    }
+  }
+  return entries;
+}
+
 function runManifestCommand(args) {
   const { values } = parseArgs({
     args,
@@ -159,22 +187,37 @@ function runManifestCommand(args) {
       out: { type: 'string' },
       'include-defaults': { type: 'boolean' },
       exhaustive: { type: 'boolean' },
+      partial: { type: 'boolean' },
+      reason: { type: 'string' },
       json: { type: 'boolean' },
     },
   });
   if (!values.out) throw new TriageError(usage);
+  if (values.partial && values.exhaustive) {
+    throw new TriageError('Cannot combine --partial and --exhaustive.');
+  }
+  const reason = values.reason?.trim() ?? '';
+  if (values.partial && !reason) {
+    throw new TriageError('--partial requires a non-empty --reason.');
+  }
+  if (!values.partial && values.reason !== undefined) {
+    throw new TriageError('--reason on manifest requires --partial.');
+  }
   const dirs = values.dir ?? [];
   const { out, manifest } = createCoverageManifest({
     dirs,
     outPath: values.out,
     includeDefault: dirs.length === 0 || Boolean(values['include-defaults']),
-    exhaustive: Boolean(values.exhaustive),
+    exhaustive: !values.partial,
+    partialReason: values.partial ? reason : null,
   });
   const summary = {
     out,
     schema: manifest.schema,
     mode: manifest.mode,
     exhaustive: manifest.exhaustive,
+    partial: !manifest.exhaustive,
+    partial_reason: manifest.partial_reason,
     libraries: manifest.libraries.map((l) => ({ label: l.label, kind: l.kind, item_count: l.item_count })),
     counts: {
       total: manifest.items.length,
@@ -187,8 +230,9 @@ function runManifestCommand(args) {
   if (values.json) {
     console.log(JSON.stringify(summary, null, 2));
   } else {
+    const modeLabel = manifest.exhaustive ? 'exhaustive=true' : `partial (${manifest.partial_reason})`;
     console.log(
-      `Wrote coverage manifest (${manifest.items.length} item(s) across ${manifest.libraries.length} library(ies), exhaustive=${manifest.exhaustive}; 0 checked, 0 shortlisted, 0 opened).`
+      `Wrote coverage manifest (${manifest.items.length} item(s) across ${manifest.libraries.length} library(ies), ${modeLabel}; 0 checked, 0 shortlisted, 0 opened).`
     );
   }
 }
@@ -207,16 +251,31 @@ function runRecordCommand(args) {
       open: { type: 'string', multiple: true },
       'open-file': { type: 'string', multiple: true },
       exhaustive: { type: 'boolean' },
+      partial: { type: 'boolean' },
+      reason: { type: 'string' },
+      'skip-reason': { type: 'string' },
       json: { type: 'boolean' },
     },
   });
   if (!values.manifest) throw new TriageError(usage);
+  if (values.partial && values.exhaustive) {
+    throw new TriageError('Cannot combine --partial and --exhaustive.');
+  }
+  const hasPartialFlag = Boolean(values.partial);
+  const hasExhaustiveFlag = Boolean(values.exhaustive);
+  const partialReason = values.reason?.trim() ?? '';
+  if (hasPartialFlag && !partialReason) {
+    throw new TriageError('--partial requires a non-empty --reason.');
+  }
+  const skipReason = (values['skip-reason'] ?? values.reason)?.trim() ?? '';
   const check = [...(values.check ?? []), ...readIdFiles(values['check-file'] ?? [])];
-  const skip = [...(values.skip ?? []), ...readIdFiles(values['skip-file'] ?? [])];
+  const skip = [
+    ...(values.skip ?? []).map((id) => ({ id, reason: skipReason })),
+    ...readSkipFiles(values['skip-file'] ?? [], skipReason),
+  ];
   const shortlist = [...(values.shortlist ?? []), ...readIdFiles(values['shortlist-file'] ?? [])];
   const open = [...(values.open ?? []), ...readIdFiles(values['open-file'] ?? [])];
-  const hasExhaustiveFlag = args.includes('--exhaustive');
-  if (!check.length && !skip.length && !shortlist.length && !open.length && !hasExhaustiveFlag) {
+  if (!check.length && !skip.length && !shortlist.length && !open.length && !hasExhaustiveFlag && !hasPartialFlag) {
     throw new TriageError(usage);
   }
   const { out, manifest, counts } = recordCoverageEntries({
@@ -225,9 +284,16 @@ function runRecordCommand(args) {
     skip,
     shortlist,
     open,
-    exhaustive: hasExhaustiveFlag ? true : undefined,
+    exhaustive: hasExhaustiveFlag ? true : hasPartialFlag ? false : undefined,
+    partialReason: hasPartialFlag ? partialReason : undefined,
   });
-  const summary = { out, exhaustive: manifest.exhaustive, counts };
+  const summary = {
+    out,
+    exhaustive: manifest.exhaustive,
+    partial: !manifest.exhaustive,
+    partial_reason: manifest.partial_reason ?? null,
+    counts,
+  };
   if (values.json) {
     console.log(JSON.stringify(summary, null, 2));
   } else {
