@@ -2,7 +2,7 @@
 // Behavioral tests for the Hanster Suite: check-suite, codebase-map, dual-protocol guard hooks, and 4-agent installer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +14,7 @@ import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hook
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
 import { runInstall } from '../scripts/install.mjs';
+import { detectTools, formatReport, readCodexQuota, recommend } from '../scripts/model-router.mjs';
 import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -1822,6 +1823,297 @@ await test('compass defines external questionnaires (fog-mode and one-shot) and 
       checkNoObsoleteWording(join(REPO_ROOT, ent.name));
     }
   }
+});
+
+await test('model-router reads Codex quota tails, handles resets/fallbacks, and stays strictly read-only', () => {
+  const nowMs = Date.parse('2026-12-29T12:00:00Z');
+  const future5h = Math.floor(Date.parse('2026-12-29T16:00:00Z') / 1000);
+  const futureWeek = Math.floor(Date.parse('2027-01-04T12:00:00Z') / 1000);
+  const pastReset = Math.floor(Date.parse('2026-12-29T11:00:00Z') / 1000);
+
+  const tokenLine = (ts, rl) => JSON.stringify({
+    timestamp: ts,
+    type: 'event_msg',
+    payload: { type: 'token_count', rate_limits: rl },
+  });
+
+  // 1. Fixture HOME with nested sessions, archived_sessions, premium/null-primary noise, malformed lines, and >256KB prefix
+  const home = mkdtempSync(join(tmpdir(), 'hanster-router-home-'));
+  try {
+    const sessDir = join(home, '.codex', 'sessions', '2026', '12', '29');
+    const archDir = join(home, '.codex', 'archived_sessions');
+    mkdirSync(sessDir, { recursive: true });
+    mkdirSync(archDir, { recursive: true });
+
+    // Older archived file
+    const archFile = join(archDir, 'older.jsonl');
+    writeFileSync(archFile, [
+      tokenLine('2026-12-29T10:00:00Z', {
+        limit_id: 'codex',
+        primary: { used_percent: 85, window_minutes: 300, resets_at: future5h },
+        secondary: { used_percent: 40, window_minutes: 10080, resets_at: futureWeek },
+      }),
+    ].join('\n') + '\n');
+
+    // Newer session file with >300KB prefix to confirm tail-only reading, plus malformed lines, premium, and null primary
+    const sessFile = join(sessDir, 'rollout-latest.jsonl');
+    const bigPrefix = '{"type":"filler","data":"' + 'x'.repeat(300 * 1024) + '"}\n';
+    writeFileSync(sessFile, bigPrefix + [
+      '{malformed json line',
+      tokenLine('2026-12-29T11:30:00Z', {
+        limit_id: 'codex',
+        primary: { used_percent: 32, window_minutes: 300, resets_at: future5h },
+        secondary: { used_percent: 18, window_minutes: 10080, resets_at: futureWeek },
+      }),
+      // Newer timestamp but limit_id "premium" -> must be ignored
+      tokenLine('2026-12-29T11:45:00Z', {
+        limit_id: 'premium',
+        primary: { used_percent: 99, window_minutes: 300, resets_at: future5h },
+        secondary: { used_percent: 99, window_minutes: 10080, resets_at: futureWeek },
+      }),
+      // Newer timestamp with null primary -> must be ignored
+      tokenLine('2026-12-29T11:50:00Z', {
+        limit_id: 'codex',
+        primary: null,
+        secondary: { used_percent: 99, window_minutes: 10080, resets_at: futureWeek },
+      }),
+    ].join('\n') + '\n');
+
+    const healthyQuota = readCodexQuota(home, { nowMs });
+    assert.equal(healthyQuota.status, 'ok');
+    assert.equal(healthyQuota.fiveHour.usedPercent, 32);
+    assert.equal(healthyQuota.weekly.usedPercent, 18);
+    assert.equal(healthyQuota.fiveHour.resetsAt, future5h);
+    assert.equal(healthyQuota.weekly.resetsAt, futureWeek);
+
+    // Archived file with strictly newer timestamp must win across files
+    writeFileSync(archFile, tokenLine('2026-12-29T11:55:00Z', {
+      limit_id: 'codex',
+      primary: { used_percent: 92, window_minutes: 300, resets_at: pastReset },
+      secondary: { used_percent: 25, window_minutes: 10080, resets_at: futureWeek },
+    }) + '\n');
+    const nowDate = new Date(nowMs);
+    utimesSync(archFile, nowDate, nowDate);
+
+    const expiredQuota = readCodexQuota(home, { nowMs });
+    assert.equal(expiredQuota.status, 'ok');
+    assert.equal(expiredQuota.fiveHour.usedPercent, 0, 'Expired 5-hour window must reset to 0%');
+    assert.equal(expiredQuota.fiveHour.expired, true);
+    assert.equal(expiredQuota.weekly.usedPercent, 25);
+
+    // 2. Unit tests for recommend() across all quota and tool availability states
+    const allTools = { codex: '/usr/local/bin/codex', claude: '/usr/local/bin/claude', agy: '/usr/local/bin/agy', antigravity: true };
+    const noCodex = { codex: null, claude: '/usr/local/bin/claude', agy: '/usr/local/bin/agy', antigravity: true };
+    const noNeonClaudeOnly = { codex: null, claude: '/usr/local/bin/claude', agy: null, antigravity: false };
+    const noNeonCodexOnly = { codex: '/usr/local/bin/codex', claude: null, agy: null, antigravity: false };
+    const noTools = { codex: null, claude: null, agy: null, antigravity: false };
+
+    const qHealthy = {
+      status: 'ok',
+      timestamp: '2026-12-29T11:30:00Z',
+      fiveHour: { usedPercent: 32, resetsAt: future5h, expired: false },
+      weekly: { usedPercent: 18, resetsAt: futureWeek, expired: false },
+    };
+    const qHigh5h = {
+      status: 'ok',
+      fiveHour: { usedPercent: 80, resetsAt: future5h, expired: false },
+      weekly: { usedPercent: 20, resetsAt: futureWeek, expired: false },
+    };
+    const qHighWeekly = {
+      status: 'ok',
+      fiveHour: { usedPercent: 10, resetsAt: future5h, expired: false },
+      weekly: { usedPercent: 90, resetsAt: futureWeek, expired: false },
+    };
+    const qUnknown = { status: 'unknown', fiveHour: null, weekly: null };
+
+    // routine -> Neon high
+    const recRoutine = recommend({ workType: 'routine', tools: allTools, codexQuota: qHealthy });
+    assert.equal(recRoutine.subscription, 'antigravity');
+    assert.match(recRoutine.model, /neon/i);
+    assert.equal(recRoutine.effort, 'high');
+
+    // complex & review with healthy Codex -> Codex strongest model xhigh
+    for (const wt of ['complex', 'review']) {
+      const rec = recommend({ workType: wt, tools: allTools, codexQuota: qHealthy });
+      assert.equal(rec.subscription, 'codex', `${wt} with healthy Codex must pick codex`);
+      assert.equal(rec.effort, 'xhigh');
+    }
+
+    // complex with expired reset (from fixture above) -> treated as 0% -> picks Codex xhigh
+    const recExpired = recommend({ workType: 'complex', tools: allTools, codexQuota: expiredQuota });
+    assert.equal(recExpired.subscription, 'codex');
+    assert.equal(recExpired.effort, 'xhigh');
+
+    // 5-hour >= 80% -> fallback to Neon high with reason
+    const rec5h = recommend({ workType: 'complex', tools: allTools, codexQuota: qHigh5h });
+    assert.equal(rec5h.subscription, 'antigravity');
+    assert.equal(rec5h.effort, 'high');
+    assert.equal(rec5h.fallback, true);
+    assert.match(rec5h.reason, /5-hour|80%/i);
+
+    // weekly >= 90% -> fallback to Neon high with reason
+    const recWeekly = recommend({ workType: 'review', tools: allTools, codexQuota: qHighWeekly });
+    assert.equal(recWeekly.subscription, 'antigravity');
+    assert.equal(recWeekly.effort, 'high');
+    assert.equal(recWeekly.fallback, true);
+    assert.match(recWeekly.reason, /weekly|90%/i);
+
+    // missing/unknown quota -> fallback to Neon high and say unknown
+    const recUnknown = recommend({ workType: 'complex', tools: allTools, codexQuota: qUnknown });
+    assert.equal(recUnknown.subscription, 'antigravity');
+    assert.equal(recUnknown.fallback, true);
+    assert.match(recUnknown.reason, /unknown/i);
+
+    // Codex not installed -> fallback to Neon high
+    const recNoCodex = recommend({ workType: 'complex', tools: noCodex, codexQuota: qUnknown });
+    assert.equal(recNoCodex.subscription, 'antigravity');
+    assert.equal(recNoCodex.fallback, true);
+    assert.match(recNoCodex.reason, /codex.*not installed|unavailable/i);
+
+    // Neon not installed -> Claude-only falls back to Claude and says check /usage
+    const recClaudeOnly = recommend({ workType: 'complex', tools: noNeonClaudeOnly, codexQuota: qUnknown });
+    assert.equal(recClaudeOnly.subscription, 'claude');
+    assert.match(recClaudeOnly.reason, /\/usage/i);
+
+    // Neon not installed -> Codex-only uses Codex with effort per table (and flags unknown when quota missing)
+    const recCodexRoutine = recommend({ workType: 'routine', tools: noNeonCodexOnly, codexQuota: qHealthy });
+    assert.equal(recCodexRoutine.subscription, 'codex');
+    assert.equal(recCodexRoutine.effort, 'medium');
+    const recCodexUnknown = recommend({ workType: 'complex', tools: noNeonCodexOnly, codexQuota: qUnknown });
+    assert.equal(recCodexUnknown.subscription, 'codex');
+    assert.match(recCodexUnknown.reason, /unknown/i);
+
+    // formatReport includes local-time snapshot timestamp when status is ok, and omits it when unknown
+    const okFormatted = formatReport({
+      workType: 'complex',
+      tools: allTools,
+      quotas: { codex: qHealthy, claude: 'check /usage', antigravity: 'available' },
+      recommendation: recommend({ workType: 'complex', tools: allTools, codexQuota: qHealthy }),
+    });
+    assert.match(okFormatted, /Codex quota:[^\n]*snapshot from \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}/);
+    const unknownFormatted = formatReport({
+      workType: 'complex',
+      tools: allTools,
+      quotas: { codex: qUnknown, claude: 'check /usage', antigravity: 'available' },
+      recommendation: recUnknown,
+    });
+    assert.doesNotMatch(unknownFormatted, /snapshot from/);
+
+    // No tools at all -> graceful none
+    const recNone = recommend({ workType: 'routine', tools: noTools, codexQuota: qUnknown });
+    assert.equal(recNone.subscription, 'none');
+
+    // detectTools treats ~/.gemini/antigravity dir as Antigravity available even without agy in PATH
+    const agyHome = mkdtempSync(join(tmpdir(), 'hanster-router-agy-'));
+    try {
+      mkdirSync(join(agyHome, '.gemini', 'antigravity'), { recursive: true });
+      const detected = detectTools({ pathEnv: '', homeDir: agyHome });
+      assert.equal(detected.agy, null);
+      assert.equal(detected.antigravity, true);
+    } finally {
+      rmSync(agyHome, { recursive: true, force: true });
+    }
+
+    // 3. CLI strictly read-only check: snapshot dir tree & mtimes before and after
+    const snapshotDir = (rootDir) => {
+      const entries = [];
+      const walk = (d) => {
+        for (const ent of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          const full = join(d, ent.name);
+          const st = statSync(full);
+          entries.push({ path: full.slice(rootDir.length), isDir: ent.isDirectory(), mtimeMs: st.mtimeMs, size: st.size });
+          if (ent.isDirectory()) walk(full);
+        }
+      };
+      walk(rootDir);
+      return entries;
+    };
+
+    const beforeSnap = snapshotDir(home);
+    const cliJson = execFileSync(process.execPath, [
+      join(REPO_ROOT, 'scripts/model-router.mjs'),
+      '--work-type', 'complex',
+      '--home', home,
+      '--json',
+    ], {
+      encoding: 'utf8',
+      env: { PATH: '', HOME: home },
+    });
+    const afterSnap = snapshotDir(home);
+    assert.deepEqual(afterSnap, beforeSnap, 'model-router.mjs must never write or modify files in HOME');
+    const parsed = JSON.parse(cliJson);
+    assert.equal(parsed.workType, 'complex');
+    assert.equal(parsed.quotas.codex.status, 'ok');
+    assert.equal(parsed.quotas.claude, 'check /usage');
+
+    // Empty HOME + empty PATH -> exits 0, reports unknown Codex quota & Claude /usage, writes nothing
+    const emptyHome = mkdtempSync(join(tmpdir(), 'hanster-router-empty-'));
+    try {
+      const emptyBefore = snapshotDir(emptyHome);
+      const cliOut = execFileSync(process.execPath, [
+        join(REPO_ROOT, 'scripts/model-router.mjs'),
+        'routine',
+        '--home', emptyHome,
+      ], {
+        encoding: 'utf8',
+        env: { PATH: '', HOME: emptyHome },
+      });
+      assert.deepEqual(snapshotDir(emptyHome), emptyBefore, 'model-router.mjs must write nothing to empty HOME');
+      assert.match(cliOut, /Claude quota:\s*check \/usage/i);
+      assert.match(cliOut, /unknown/i);
+    } finally {
+      rmSync(emptyHome, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+await test('model-router docs cover routing table, single-subscription rows, mid-task rule, ask-hanster link, and NOTICE credit', () => {
+  const refPath = join(REPO_ROOT, 'skills/ask-hanster/references/model-router.md');
+  assert.ok(existsSync(refPath), 'skills/ask-hanster/references/model-router.md must exist');
+  const refMd = readFileSync(refPath, 'utf8');
+
+  // Routing table covering work types and all three subscriptions
+  assert.match(refMd, /\|[^\n]*work type[^\n]*\|/i, 'model-router.md must include a work-type routing table');
+  for (const term of ['routine', 'complex', 'review', 'Codex', 'Claude Code', 'Antigravity', 'Neon']) {
+    assert.match(refMd, new RegExp(term, 'i'), `model-router.md must cover "${term}"`);
+  }
+
+  // Single-subscription rows
+  for (const row of ['Codex-only', 'Claude-only', 'Antigravity-only']) {
+    assert.match(refMd, new RegExp(`\\|[^\\n]*${row}`, 'i'), `model-router.md must include a "${row}" table row`);
+  }
+
+  // Script mention
+  assert.match(refMd, /node scripts\/model-router\.mjs/, 'model-router.md must document node scripts/model-router.mjs');
+
+  // Mid-task rule: never switch model mid-session (context resent) + Claude-only subagent/opusplan
+  assert.match(refMd, /never switch model mid-session/i, 'model-router.md must state the "never switch model mid-session" rule');
+  assert.match(refMd, /context[^\n]*resent|resent[^\n]*context/i, 'model-router.md must explain that switching models resends the context');
+  assert.match(refMd, /subagent[^\n]*pinned model|pinned model[^\n]*subagent/i, 'model-router.md must document pinned-model subagent for Claude-Code-only users');
+  assert.match(refMd, /\bopusplan\b/i, 'model-router.md must document opusplan mode for Claude-Code-only users');
+
+  // Link from skills/ask-hanster/SKILL.md
+  const askSkillMd = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
+  assert.ok(
+    askSkillMd.includes('(./references/model-router.md)'),
+    'skills/ask-hanster/SKILL.md must link ./references/model-router.md'
+  );
+
+  // Mid-task rule in rules/AGENTS.md
+  const agentsMd = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
+  assert.match(agentsMd, /never switch model mid-session/i, 'rules/AGENTS.md must include the mid-task model-switch rule');
+
+  // README.md lists model-router.mjs in scripts/
+  const readmeMd = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
+  assert.match(readmeMd, /scripts\/[^\n]*model-router\.mjs/, 'README.md must list model-router.mjs under scripts/');
+
+  // NOTICE.md extends the existing pstack entry without duplicating it
+  const noticeMd = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
+  const pstackEntries = noticeMd.match(/^- \*\*`cursor\/plugins` \(`pstack`\)\*\*/gm) || [];
+  assert.equal(pstackEntries.length, 1, 'NOTICE.md must have exactly one pstack entry');
+  assert.match(noticeMd, /setup-pstack/, 'NOTICE.md must credit setup-pstack concept under the pstack entry');
 });
 
 await test('forge documents pre-work drift check and reversible deviation logging with matching MIT NOTICE entries', () => {

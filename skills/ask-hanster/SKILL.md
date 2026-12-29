@@ -50,6 +50,7 @@ Use this when the user wants work done now.
 3. **Show the route and ask first.** Before non-trivial work, name the skill for each step in one line (`xray → recast → prove`). Then ask what only the user can decide, with a recommended answer for each: the outcome they want, what must stay, and what they dislike today. Skip what they already answered. A quick "go" approves the plan as shown, not costs or steps you left out.
 4. **Mentor inline (1–3 sentences):** before starting, briefly explain *why* we begin at that stage and what failure it prevents, so the user builds engineering instinct without reading a lecture.
 5. **Start Step 1 once the route is clear:**
+   - When picking which subscription, model, or effort fits the work type (or checking Codex quota first), follow [model-router.md](./references/model-router.md).
    - If the matched **Worker Skill** is installed in this host, invoke or read and follow its `SKILL.md` directly.
    - If the matched capability is a user-invoked **Orchestrator Skill**, carry out its core discipline directly in this session (or suggest running its slash command in a fresh turn) without claiming that slash command ran.
    - Keep following the chosen path on subsequent turns in this chat so the user does not need to type `/ask-hanster` again for the same task.
