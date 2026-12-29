@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Behavioral tests for the Hanster Suite: check-suite, codebase-map, dual-protocol guard hooks, and 4-agent installer.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,6 +12,7 @@ import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
 import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hooks/lib.mjs';
+import { scanPrivateData } from './private-data.mjs';
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
 import { runInstall } from '../scripts/install.mjs';
@@ -28,6 +30,11 @@ for (const key of Object.keys(process.env)) {
     delete process.env[key];
   }
 }
+// Keep suite fixtures independent of per-machine privacy rules and CI secrets.
+for (const key of ['HANSTER_PRIVATE_DATA', 'HANSTER_PRIVATE_DATA_2', 'HANSTER_PRIVATE_DATA_3', 'HANSTER_PRIVATE_DATA_4']) {
+  delete process.env[key];
+}
+process.env.XDG_CONFIG_HOME = join(GUARDED_REPO, 'config');
 const results = [];
 
 async function test(name, fn) {
@@ -60,6 +67,275 @@ await test('check-suite invariants pass on repository', () => {
     'launch', 'prove', 'recast', 'repro', 'setup-hanster', 'slice',
     'verdict', 'xray',
   ]);
+});
+
+await test('private data scan covers tracked names, binary content and nested snapshots without disclosing matches', () => {
+  const root = mkdtempSync(join(tmpdir(), 'hanster-scan-'));
+  const env = { XDG_CONFIG_HOME: root, HANSTER_PRIVATE_DATA: '' };
+  const scan = () => scanPrivateData(root, env);
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    const account = 'synthetic-42';
+    const paths = ['/Users/', '/home/', 'C:\\Users\\'].map(prefix => prefix + account);
+    writeFileSync(join(root, 'README.md'), ['/Users/alice', '/home/dev', '/home/workspace', '/Users/Shared',
+      'C:\\Users\\Public', '/home/<name>', ...paths].join('\n'));
+    const snapshot = join(root, 'snapshot');
+    mkdirSync(snapshot);
+    writeFileSync(join(snapshot, 'file'), paths[0]);
+    assert.deepEqual(scan(), []);
+    assert.deepEqual(scanPrivateData(snapshot, env), ['file:1: home path']);
+    execFileSync('git', ['add', 'README.md'], { cwd: root });
+    assert.deepEqual(scan(), [7, 8, 9].map(n => `README.md:${n}: home path`));
+
+    const term = 'fixture+[42]';
+    const bytes = Buffer.from([0, 255, 1, 128]);
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    mkdirSync(join(root, 'hanster'));
+    const file = join(root, 'hanster/private-data.json');
+    writeFileSync(file, JSON.stringify({ terms: [term], sha256: [hash] }));
+    env.HANSTER_PRIVATE_DATA = JSON.stringify({ terms: ['mock-label'], sha256: [] });
+    mkdirSync(join(root, 'tests'));
+    writeFileSync(join(root, 'tests/data.bin'), bytes);
+    writeFileSync(join(root, 'tests', term), `\0MOCK-LABEL\n${hash.toUpperCase()}\n${term.toUpperCase()}`);
+    execFileSync('git', ['add', 'tests'], { cwd: root });
+    const result = scan().join('\n');
+    assert.match(result, /tests\/data.bin:1: private file hash/);
+    assert.match(result, /\[redacted file \d+\]:1: filename contains private term/);
+    assert.match(result, /:1: private term/);
+    assert.match(result, /:2: private hash/);
+    assert.match(result, /:3: private term/);
+    for (const value of [term, account, hash, 'mock-label']) assert.ok(!result.toLowerCase().includes(value));
+
+    if (process.platform !== 'win32') {
+      symlinkSync('../README.md', join(snapshot, 'outside'));
+      symlinkSync(paths[0], join(snapshot, 'target'));
+      assert.deepEqual(scanPrivateData(snapshot, env).sort(), ['file:1: home path', 'target:1: home path']);
+    }
+    const invalid = ['Invalid or unreadable private-data configuration'];
+    env.HANSTER_PRIVATE_DATA = term;
+    assert.deepEqual(scan(), invalid);
+    env.HANSTER_PRIVATE_DATA = '';
+    writeFileSync(file, JSON.stringify({ terms: [], sha256: [term] }));
+    assert.deepEqual(scan(), invalid);
+    writeFileSync(file, term);
+    assert.deepEqual(scan(), invalid);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test('private data scan merges optional HANSTER_PRIVATE_DATA_2..4 and fails closed on malformed values', () => {
+  const root = mkdtempSync(join(tmpdir(), 'hanster-scan-env-'));
+  try {
+    const target = join(root, 'snapshot');
+    mkdirSync(target);
+    const bytes2 = Buffer.from([7, 8, 9, 10]);
+    const hash2 = createHash('sha256').update(bytes2).digest('hex');
+    writeFileSync(join(target, 'doc.txt'), 'token-one\ntoken-two\ntoken-three\ntoken-four\n');
+    writeFileSync(join(target, 'blob.bin'), bytes2);
+
+    const baseEnv = {
+      XDG_CONFIG_HOME: join(root, 'empty-config'),
+      HANSTER_PRIVATE_DATA: '',
+      HANSTER_PRIVATE_DATA_2: '',
+      HANSTER_PRIVATE_DATA_3: '',
+      HANSTER_PRIVATE_DATA_4: '',
+    };
+    assert.deepEqual(scanPrivateData(target, baseEnv), []);
+
+    const mergedEnv = {
+      ...baseEnv,
+      HANSTER_PRIVATE_DATA: JSON.stringify({ terms: ['token-one'], sha256: [] }),
+      HANSTER_PRIVATE_DATA_2: JSON.stringify({ terms: ['token-two'], sha256: [hash2] }),
+      HANSTER_PRIVATE_DATA_3: JSON.stringify({ terms: ['token-three'], sha256: [] }),
+      HANSTER_PRIVATE_DATA_4: JSON.stringify({ terms: ['token-four'], sha256: [] }),
+    };
+    const merged = scanPrivateData(target, mergedEnv).sort();
+    assert.deepEqual(merged, [
+      'blob.bin:1: private file hash',
+      'doc.txt:1: private term',
+      'doc.txt:2: private term',
+      'doc.txt:3: private term',
+      'doc.txt:4: private term',
+    ]);
+    for (const secret of ['token-one', 'token-two', 'token-three', 'token-four', hash2]) {
+      assert.ok(!merged.join('\n').includes(secret));
+    }
+
+    const invalid = ['Invalid or unreadable private-data configuration'];
+    for (const key of ['HANSTER_PRIVATE_DATA_2', 'HANSTER_PRIVATE_DATA_3', 'HANSTER_PRIVATE_DATA_4']) {
+      for (const bad of ['not-json', '   ', JSON.stringify({ terms: ['ok'] })]) {
+        const res = scanPrivateData(target, { ...baseEnv, [key]: bad });
+        assert.deepEqual(res, invalid, `Expected redacted failure for malformed ${key}`);
+      }
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test('private data scan detects staged index and HEAD content after working-tree cleanup or deletion', () => {
+  const root = mkdtempSync(join(tmpdir(), 'hanster-scan-git-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const commit = (msg) => git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', 'commit', '-q', '-m', msg);
+  const env = {
+    XDG_CONFIG_HOME: join(root, 'empty-config'),
+    HANSTER_PRIVATE_DATA: JSON.stringify({ terms: ['synth-secret-term'], sha256: [] }),
+    HANSTER_PRIVATE_DATA_2: '',
+    HANSTER_PRIVATE_DATA_3: '',
+    HANSTER_PRIVATE_DATA_4: '',
+  };
+  try {
+    git('init', '-q');
+
+    // 1. Staged private content, then working tree cleaned without staging
+    writeFileSync(join(root, 'staged.txt'), 'synth-secret-term\n');
+    git('add', 'staged.txt');
+    writeFileSync(join(root, 'staged.txt'), 'clean working copy\n');
+    let res = scanPrivateData(root, env);
+    assert.ok(res.some((e) => e.startsWith('staged.txt:1: private term') && e.includes('index')), `Expected index match, got: ${res}`);
+    assert.ok(!res.join('\n').includes('synth-secret-term'));
+
+    // 2. Clean index and working tree -> passes
+    git('add', 'staged.txt');
+    assert.deepEqual(scanPrivateData(root, env), []);
+
+    // 3. Committed private content, then cleaned in working tree without staging -> caught in index/HEAD
+    writeFileSync(join(root, 'committed.txt'), 'synth-secret-term\n');
+    git('add', 'committed.txt');
+    commit('add committed secret');
+    writeFileSync(join(root, 'committed.txt'), 'clean now\n');
+    res = scanPrivateData(root, env);
+    assert.ok(res.some((e) => e.startsWith('committed.txt:1: private term') && e.includes('index') && e.includes('HEAD')), `Expected index/HEAD match, got: ${res}`);
+    assert.ok(!res.join('\n').includes('synth-secret-term'));
+
+    // 4. Staged clean copy without committing -> still caught in HEAD
+    git('add', 'committed.txt');
+    res = scanPrivateData(root, env);
+    assert.ok(res.some((e) => e.startsWith('committed.txt:1: private term') && e.includes('HEAD')), `Expected HEAD match, got: ${res}`);
+    assert.ok(!res.join('\n').includes('synth-secret-term'));
+
+    // 5. Committed private content, git rm from index and working tree -> still caught in HEAD
+    git('rm', '-qf', 'committed.txt');
+    res = scanPrivateData(root, env);
+    assert.ok(res.some((e) => e.startsWith('committed.txt:1: private term') && e.includes('HEAD')), `Expected HEAD match after git rm, got: ${res}`);
+
+    // 6. Commit the removal so HEAD is clean again
+    commit('remove committed secret');
+    assert.deepEqual(scanPrivateData(root, env), []);
+
+    // 7. Committed file with private filename removed via git rm -> redacted filename match still caught in HEAD
+    writeFileSync(join(root, 'synth-secret-term.txt'), 'ok\n');
+    git('add', 'synth-secret-term.txt');
+    commit('add private filename');
+    git('rm', '-qf', 'synth-secret-term.txt');
+    res = scanPrivateData(root, env);
+    assert.ok(res.some((e) => /^\[redacted file \d+\]:1: filename contains private term$/.test(e)), `Expected redacted HEAD filename match, got: ${res}`);
+    assert.ok(!res.join('\n').includes('synth-secret-term'));
+    commit('remove private filename');
+    assert.deepEqual(scanPrivateData(root, env), []);
+
+    // 6. Tracked file with private binary hash in index, working tree cleaned -> caught
+    const bin = Buffer.from([1, 2, 3, 4, 5]);
+    const binHash = createHash('sha256').update(bin).digest('hex');
+    const hashEnv = {
+      ...env,
+      HANSTER_PRIVATE_DATA_2: JSON.stringify({ terms: [], sha256: [binHash] }),
+    };
+    writeFileSync(join(root, 'blob.bin'), bin);
+    git('add', 'blob.bin');
+    writeFileSync(join(root, 'blob.bin'), 'clean text');
+    res = scanPrivateData(root, hashEnv);
+    assert.ok(res.some((e) => e.startsWith('blob.bin:1: private file hash') && e.includes('index')), `Expected index file hash match, got: ${res}`);
+    assert.ok(!res.join('\n').includes(binHash));
+    git('rm', '-qf', 'blob.bin');
+
+    // 7. Tracked file deleted from working tree: private retained Git content is caught without false read error
+    writeFileSync(join(root, 'deleted-secret.txt'), 'synth-secret-term\n');
+    git('add', 'deleted-secret.txt');
+    rmSync(join(root, 'deleted-secret.txt'));
+    res = scanPrivateData(root, env);
+    assert.ok(res.some((e) => e.startsWith('deleted-secret.txt:1: private term')), `Expected retained secret match, got: ${res}`);
+    assert.ok(!res.some((e) => e.includes('cannot safely read file')), `Unexpected read error on normal deletion: ${res}`);
+    git('rm', '-qf', 'deleted-secret.txt');
+
+    // 8. Tracked file (and parent directory) deleted from working tree with clean Git content -> passes
+    mkdirSync(join(root, 'nested'), { recursive: true });
+    writeFileSync(join(root, 'nested/clean.txt'), 'perfectly clean\n');
+    git('add', 'nested/clean.txt');
+    commit('add clean nested file');
+    rmSync(join(root, 'nested'), { recursive: true, force: true });
+    assert.deepEqual(scanPrivateData(root, env), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+await test('private-data.mjs and check-suite.mjs run when invoked via symlinks and stay silent when imported', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hanster-cli-link-'));
+  try {
+    const cleanEnv = {
+      ...process.env,
+      XDG_CONFIG_HOME: join(tmp, 'empty-config'),
+      HANSTER_PRIVATE_DATA: '',
+      HANSTER_PRIVATE_DATA_2: '',
+      HANSTER_PRIVATE_DATA_3: '',
+      HANSTER_PRIVATE_DATA_4: '',
+    };
+    const dirtyDir = join(tmp, 'dirty');
+    const cleanDir = join(tmp, 'clean');
+    mkdirSync(dirtyDir);
+    mkdirSync(cleanDir);
+    writeFileSync(join(dirtyDir, 'leak.txt'), ['/Users/', 'synthetic-link-99/file\n'].join(''));
+    writeFileSync(join(cleanDir, 'ok.txt'), 'hello\n');
+
+    // Symlinked directory (junction on Windows, symlink on POSIX)
+    const linkedRepo = join(tmp, 'repo-link');
+    symlinkSync(REPO_ROOT, linkedRepo, process.platform === 'win32' ? 'junction' : 'dir');
+
+    const scanTargets = [join(linkedRepo, 'tests/private-data.mjs')];
+    const suiteTargets = [join(linkedRepo, 'tests/check-suite.mjs')];
+    if (process.platform !== 'win32') {
+      const scanFileLink = join(tmp, 'scan-link.mjs');
+      const suiteFileLink = join(tmp, 'suite-link.mjs');
+      symlinkSync(join(REPO_ROOT, 'tests/private-data.mjs'), scanFileLink);
+      symlinkSync(join(REPO_ROOT, 'tests/check-suite.mjs'), suiteFileLink);
+      scanTargets.push(scanFileLink);
+      suiteTargets.push(suiteFileLink);
+    }
+
+    for (const script of scanTargets) {
+      const dirtyRun = spawnSync(process.execPath, [script, dirtyDir], { encoding: 'utf8', env: cleanEnv });
+      assert.equal(dirtyRun.status, 1, `Expected exit 1 via symlink ${script}, got ${dirtyRun.status}`);
+      assert.match(dirtyRun.stderr, /leak\.txt:1: home path/);
+
+      const cleanRun = spawnSync(process.execPath, [script, cleanDir], { encoding: 'utf8', env: cleanEnv });
+      assert.equal(cleanRun.status, 0, `Expected exit 0 via symlink ${script}, stderr: ${cleanRun.stderr}`);
+      assert.equal(cleanRun.stderr.trim(), '');
+    }
+
+    for (const script of suiteTargets) {
+      const suiteRun = spawnSync(process.execPath, [script], { encoding: 'utf8', env: cleanEnv });
+      assert.equal(suiteRun.status, 0, `Expected check-suite exit 0 via symlink ${script}, stderr: ${suiteRun.stderr}`);
+      assert.match(suiteRun.stdout, /check-suite PASSED/);
+    }
+
+    // Importing either script as a module must not execute CLI logic
+    const importRun = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        `await import(${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'tests/private-data.mjs')).href)});` +
+        `await import(${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'tests/check-suite.mjs')).href)});`,
+      ],
+      { encoding: 'utf8', env: cleanEnv }
+    );
+    assert.equal(importRun.status, 0, importRun.stderr);
+    assert.equal(importRun.stdout.trim(), '');
+    assert.equal(importRun.stderr.trim(), '');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 await test('codebase-map extracts multi-language symbols, prioritizes shared dirs, and skips tests/node_modules', () => {
@@ -1405,7 +1681,31 @@ await test('check-suite enforces closing Next: handoffs and rejects unknown or m
     writeFileSync(panduanPath, `${readFileSync(panduanPath, 'utf8')}\n[Broken](./does-not-exist.md)\n`);
     const brokenDocRes = checkSuite(dir);
     assert.equal(brokenDocRes.ok, false);
-    assert.ok(brokenDocRes.errors.some((e) => e.includes('Broken relative link') && e.includes('does-not-exist.md')));
+    assert.ok(
+      brokenDocRes.errors.some((e) => e === 'Broken relative link in docs/panduan.md: "./does-not-exist.md"'),
+      `Expected repo-relative doc link error, got:\n${brokenDocRes.errors.join('\n')}`
+    );
+    assert.ok(!brokenDocRes.errors.some((e) => e.includes(dir) || e.includes('undefined')));
+
+    // Broken relative links in skill SKILL.md and skill references must also report repo-relative paths
+    const forgeMdOrig = readFileSync(forgePath, 'utf8');
+    const suiteMapPath = join(dir, 'skills/ask-hanster/references/suite-map.md');
+    const suiteMapOrig = readFileSync(suiteMapPath, 'utf8');
+    writeFileSync(forgePath, `${forgeMdOrig}\n[Broken skill](./missing-skill-target.md)\n`);
+    writeFileSync(suiteMapPath, `${suiteMapOrig}\n[Broken ref](./missing-ref-target.md)\n`);
+    const brokenSkillLinksRes = checkSuite(dir);
+    assert.equal(brokenSkillLinksRes.ok, false);
+    assert.ok(
+      brokenSkillLinksRes.errors.some((e) => e === 'Broken relative link in skills/forge/SKILL.md: "./missing-skill-target.md"'),
+      `Expected repo-relative skill link error, got:\n${brokenSkillLinksRes.errors.join('\n')}`
+    );
+    assert.ok(
+      brokenSkillLinksRes.errors.some((e) => e === 'Broken relative link in skills/ask-hanster/references/suite-map.md: "./missing-ref-target.md"'),
+      `Expected repo-relative reference link error, got:\n${brokenSkillLinksRes.errors.join('\n')}`
+    );
+    assert.ok(!brokenSkillLinksRes.errors.some((e) => e.includes(dir) || e.includes('undefined')));
+    writeFileSync(forgePath, forgeMdOrig);
+    writeFileSync(suiteMapPath, suiteMapOrig);
 
     // 9. Recast cleanliness guard rejects JSON/JSONL/HTML/image files and any shots directory
     writeFileSync(panduanPath, readFileSync(join(REPO_ROOT, 'docs/panduan.md'), 'utf8'));

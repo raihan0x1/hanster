@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Enforces Hanster Suite structural invariants across all shipped skills, manifests, hooks, and references.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { scanPrivateData } from './private-data.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 
@@ -80,15 +81,17 @@ function checkRecastCleanliness(recastDir, errors) {
   walk(recastDir);
 }
 
-function checkRelativeLinks(filePath, errors) {
+function checkRelativeLinks(root, relPath, errors) {
+  const filePath = join(root, relPath);
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
+  const displayPath = relPath.replace(/\\/g, '/');
   for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
     const target = match[1].split('#')[0].trim();
     if (!target || /^(https?:|mailto:|#)/.test(target)) continue;
     const resolved = resolve(dir, target);
     if (!existsSync(resolved)) {
-      errors.push(`Broken relative link in ${filePath}: "${target}"`);
+      errors.push(`Broken relative link in ${displayPath}: "${target}"`);
     }
   }
 }
@@ -158,7 +161,9 @@ function checkNextHandoff(slug, rawMd, shippedSet, errors) {
 }
 
 export function checkSuite(root = REPO_ROOT) {
-  const errors = [];
+  // Structural diagnostics can quote filenames or excerpts from invalid files.
+  const errors = scanPrivateData(root);
+  if (errors.length) return { ok: false, shipped: [], errors };
   const skillsDir = join(root, 'skills');
   const shipped = existsSync(skillsDir)
     ? readdirSync(skillsDir).filter((d) => !d.startsWith('.') && existsSync(join(skillsDir, d, 'SKILL.md'))).sort()
@@ -222,11 +227,11 @@ export function checkSuite(root = REPO_ROOT) {
     }
 
     // Check internal links on every shipped skill
-    checkRelativeLinks(skillMdPath, errors);
+    checkRelativeLinks(root, `skills/${slug}/SKILL.md`, errors);
     const refsDir = join(skillsDir, slug, 'references');
     if (existsSync(refsDir)) {
       for (const f of readdirSync(refsDir)) {
-        if (f.endsWith('.md')) checkRelativeLinks(join(refsDir, f), errors);
+        if (f.endsWith('.md')) checkRelativeLinks(root, `skills/${slug}/references/${f}`, errors);
       }
     }
 
@@ -303,7 +308,7 @@ export function checkSuite(root = REPO_ROOT) {
   // Check relative links in root and user-facing docs
   for (const docRel of ['README.md', 'NOTICE.md', 'docs/panduan.md', 'docs/installation.md']) {
     const docPath = join(root, docRel);
-    if (existsSync(docPath)) checkRelativeLinks(docPath, errors);
+    if (existsSync(docPath)) checkRelativeLinks(root, docRel, errors);
   }
 
   if (agyHooks) {
@@ -352,7 +357,19 @@ export function checkSuite(root = REPO_ROOT) {
   return { ok: errors.length === 0, shipped, errors };
 }
 
-const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+function realPath(filePath) {
+  try {
+    return realpathSync.native(filePath);
+  } catch {
+    try {
+      return realpathSync(filePath);
+    } catch {
+      return resolve(filePath);
+    }
+  }
+}
+
+const isCli = process.argv[1] && realPath(process.argv[1]) === realPath(import.meta.filename);
 if (isCli) {
   const res = checkSuite();
   if (!res.ok) {
