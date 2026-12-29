@@ -3,7 +3,7 @@
 // TODO(PR #15 / evolve/headless-agent-gate): once the shared shell-analysis helpers land in
 // hooks/lib.mjs, rebase this hook onto them to cover generic bypass classes: pipe-to-shell,
 // base64|sh, here-strings, eval, setsid/stdbuf/script -c/find -exec/xargs, node -e child_process,
-// `bash ./install.sh` script reading, and nested bash -c depth > 2.
+// `bash ./install.sh` / direct `./setup.sh` script reading, and nested bash -c depth > 2.
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path';

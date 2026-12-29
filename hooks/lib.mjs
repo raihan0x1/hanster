@@ -410,6 +410,7 @@ export function parseGitInvocation(tokens, baseDir, resolveDir = (dir, base) => 
   return { gitCwd, workTree, subcommand, rest };
 }
 
+// Note: other guards still parse POSIX-style command syntax; only guard-install-isolation.mjs understands PowerShell `$env:` assignments.
 export function isShellTool(toolName) {
   return /^(Bash|PowerShell|run_command)$/i.test(toolName);
 }

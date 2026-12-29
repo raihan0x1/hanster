@@ -46,7 +46,7 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 - **Why only Claude Code prompts (`ask`):** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` under `--dangerously-skip-permissions`. On those agents, run the blocked command yourself.
 - **Zero interruptions** for feature-branch pushes and routine deletes inside the workspace.
 - **Unattended / AFK runs:** settle the plan first (Stop Point 1), work on a feature branch, and tell the agent to run unattended — hooks stay silent for safe feature-branch work and only gate irreversible boundaries.
-- **Limits:** the guards inspect command text to catch mistakes and are not a sandbox. A script file that pushes or deletes is not inspected, nor is code run through an agent's built-in REPL tool, and a crashing hook fails open.
+- **Limits:** the guards inspect command text to catch mistakes and are not a sandbox. A script file that pushes or deletes is not inspected, nor is code run through an agent's built-in REPL tool, and a crashing hook fails open. All shell-inspecting hooks match both `Bash` and `PowerShell`, though the other guards still parse POSIX-style syntax and only `guard-install-isolation.mjs` understands PowerShell `$env:` assignments.
 
 ---
 

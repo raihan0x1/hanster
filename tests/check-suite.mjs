@@ -449,6 +449,12 @@ export function checkSuite(root = REPO_ROOT) {
     if (!ccSecretsGroup || !String(ccSecretsGroup.matcher || '').split('|').includes('Grep')) {
       errors.push('hooks/claude-codex-hooks.json guard-secrets matcher must include Grep.');
     }
+    for (const group of ccHooks.hooks?.PreToolUse || []) {
+      const matchers = String(group.matcher || '').split('|').filter(Boolean);
+      if (matchers.includes('Bash') && !matchers.includes('PowerShell')) {
+        errors.push(`hooks/claude-codex-hooks.json PreToolUse matcher "${group.matcher}" includes Bash without PowerShell.`);
+      }
+    }
   }
 
   // 4. Verify suite-map.md lists every shipped skill as Shipped

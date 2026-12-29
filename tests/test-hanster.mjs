@@ -1524,6 +1524,33 @@ await test('guard-install-isolation handles -- in hasSkillsAdd, npm x, pnpm dlx,
   }
 });
 
+await test('guard-install-isolation denies PowerShell tool_name payloads installing outside isolation', () => {
+  const realHome = userInfo().homedir;
+  const baseEnv = { HOME: realHome, CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, XDG_CONFIG_HOME: undefined };
+
+  const psEnvOverride = runHook('hooks/guard-install-isolation.mjs', {
+    tool_name: 'PowerShell',
+    tool_input: { command: "$env:HOME='C:\\x'; npx skills add raihan0x1/hanster -g" },
+    cwd: REPO_ROOT,
+  }, baseEnv);
+  assert.equal(
+    psEnvOverride.hookSpecificOutput?.permissionDecision,
+    'deny',
+    'Expected PowerShell $env:HOME override without isolated config dirs to be denied'
+  );
+
+  const psBadIsolation = runHook('hooks/guard-install-isolation.mjs', {
+    tool_name: 'PowerShell',
+    tool_input: { command: 'npx skills add raihan0x1/hanster -g' },
+    cwd: REPO_ROOT,
+  }, { HOME: join(tmpdir(), 'hanster-ps-isolated'), CLAUDE_CONFIG_DIR: '/outside/profile', CODEX_HOME: undefined, XDG_CONFIG_HOME: undefined });
+  assert.equal(
+    psBadIsolation.hookSpecificOutput?.permissionDecision,
+    'deny',
+    'Expected PowerShell plain install with isolated HOME and outside CLAUDE_CONFIG_DIR to be denied'
+  );
+});
+
 await test('guard-install-isolation tracks deferred generic shell-bypass cases (waiting on PR #15 shared helpers)', () => {
   // TODO(PR #15 / evolve/headless-agent-gate): flip these to assert deny once shared hooks/lib.mjs helpers land.
   const deferredBypasses = [
@@ -1538,12 +1565,41 @@ await test('guard-install-isolation tracks deferred generic shell-bypass cases (
     ['xargs', 'echo scripts/install.mjs | xargs env HOME=/tmp/test node'],
     ['node -e child_process', 'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { ...process.env, HOME: \'/tmp/test\' } })"'],
     ['bash ./install.sh script reading', 'bash ./install.sh'],
+    ['direct script execution', 'HOME=/tmp/x ./setup.sh'],
     ['nested bash -c depth > 2', 'bash -c "bash -c \'bash -c \\"bash -c \\\\\\"HOME=/tmp/test node scripts/install.mjs\\\\\\"\\"\'"'],
   ];
   for (const [label, command] of deferredBypasses) {
     console.log(`  TODO  [deferred: PR #15 shared helpers] ${label}: ${command}`);
   }
-  assert.equal(deferredBypasses.length, 12);
+  assert.equal(deferredBypasses.length, 13);
+});
+
+await test('check-suite fails when hooks/claude-codex-hooks.json matches Bash without PowerShell', () => {
+  const fixture = mkdtempSync(join(tmpdir(), 'hanster-ps-matcher-'));
+  try {
+    for (const rel of [
+      'skills', 'rules', 'scripts', 'docs', 'hooks', '.claude-plugin', '.codex-plugin', '.agents',
+      'plugin.json', 'hooks.json', 'LICENSE', 'NOTICE.md', 'GLOSSARY.md', 'README.md',
+    ]) {
+      cpSync(join(REPO_ROOT, rel), join(fixture, rel), { recursive: true });
+    }
+    const ccPath = join(fixture, 'hooks/claude-codex-hooks.json');
+    const ccRaw = readFileSync(ccPath, 'utf8');
+    writeFileSync(ccPath, ccRaw.replaceAll('Bash|PowerShell', 'Bash'));
+
+    const res = checkSuite(fixture);
+    assert.equal(res.ok, false, 'Expected checkSuite to fail when Bash matchers omit PowerShell');
+    assert.ok(
+      res.errors.some(e => e.includes('PreToolUse matcher "Bash|Read|Write|Edit|MultiEdit|Grep" includes Bash without PowerShell')),
+      `Expected guard-secrets Bash-without-PowerShell error, got:\n${res.errors.join('\n')}`
+    );
+    assert.ok(
+      res.errors.some(e => e.includes('PreToolUse matcher "Bash" includes Bash without PowerShell')),
+      `Expected shell guards Bash-without-PowerShell error, got:\n${res.errors.join('\n')}`
+    );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
 });
 
 await test('check-suite fails on duplicate JSON keys in hooks.json and hooks/claude-codex-hooks.json', () => {
