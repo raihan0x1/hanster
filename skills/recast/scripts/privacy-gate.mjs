@@ -240,24 +240,27 @@ export function evaluateQualityGate(evidence = {}, plan = {}, { coverage = null 
   }
 
   let coverageSummary = null;
-  if (coverage && coverage.applicable) {
+  if (coverage && typeof coverage === 'object') {
     const covIssues = Array.isArray(coverage.issues) ? coverage.issues : [];
-    const integrityIssues = covIssues.filter(
-      (i) => i.code !== 'no_opened_references' && i.code !== 'incomplete_exhaustive_audit' && i.code !== 'zero_checked_items',
-    );
-    check('coverage_manifest', integrityIssues.length === 0, integrityIssues.length > 0);
-    const noOpened = covIssues.some((i) => i.code === 'no_opened_references');
-    check('references_opened', !noOpened, noOpened);
-    const incomplete = covIssues.some((i) => i.code === 'incomplete_exhaustive_audit' || i.code === 'zero_checked_items');
-    if (coverage.exhaustive || incomplete) {
-      check('exhaustive_coverage', !incomplete, incomplete);
+    if (coverage.applicable) {
+      const integrityIssues = covIssues.filter(
+        (i) => i.code !== 'no_opened_references' && i.code !== 'incomplete_exhaustive_audit' && i.code !== 'zero_checked_items',
+      );
+      check('coverage_manifest', integrityIssues.length === 0, integrityIssues.length > 0);
+      const noOpened = covIssues.some((i) => i.code === 'no_opened_references');
+      check('references_opened', !noOpened, noOpened);
+      const incomplete = covIssues.some((i) => i.code === 'incomplete_exhaustive_audit' || i.code === 'zero_checked_items');
+      if (coverage.exhaustive || incomplete) {
+        check('exhaustive_coverage', !incomplete, incomplete);
+      }
     }
     coverageSummary = {
+      applicable: Boolean(coverage.applicable),
       exhaustive: Boolean(coverage.exhaustive),
       partial: Boolean(coverage.partial),
       partial_reason: coverage.partial_reason ?? null,
       libraries: coverage.libraries ?? [],
-      counts: coverage.counts,
+      counts: coverage.counts ?? { total: 0, checked: 0, skipped: 0, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
       warnings: Array.isArray(coverage.warnings) ? coverage.warnings : [],
       issues: covIssues,
     };
@@ -471,7 +474,8 @@ if (isCli) {
         console.log('  Note: ' + res.note);
         if (res.coverage) {
           const c = res.coverage.counts;
-          console.log(`  Coverage (${res.coverage.partial ? 'partial' : 'exhaustive'}): total=${c.total} checked=${c.checked} skipped=${c.skipped} shortlisted=${c.shortlisted} opened=${c.opened}`);
+          const modeLabel = !res.coverage.applicable ? 'none' : res.coverage.partial ? 'partial' : 'exhaustive';
+          console.log(`  Coverage (${modeLabel}): total=${c.total} checked=${c.checked} skipped=${c.skipped} shortlisted=${c.shortlisted} opened=${c.opened}`);
           if (res.coverage.partial_reason) console.log(`  Partial reason: ${res.coverage.partial_reason}`);
           for (const w of res.coverage.warnings) console.log(`  Warning: ${w}`);
           for (const issue of res.coverage.issues) console.log(`  - [${issue.code}] ${issue.message}`);

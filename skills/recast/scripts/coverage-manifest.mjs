@@ -832,7 +832,6 @@ export function validateCoverage({
 
   const liveItems = buildInventory(expected.libraries);
   const liveById = new Map(liveItems.map((item) => [item.id, item]));
-  const totalLive = liveById.size;
   const multi = expected.libraries.length > 1;
   const brokenSymlinks = [];
   for (const lib of expected.libraries) {
@@ -840,10 +839,12 @@ export function validateCoverage({
       brokenSymlinks.push(multi ? `${lib.label}:${b.path}` : b.path);
     }
   }
+  const brokenCount = brokenSymlinks.length;
+  const totalLive = liveById.size + brokenCount;
   const librarySummary = expected.libraries.map((l) => ({
     label: l.label,
     kind: l.kind,
-    item_count: l.files.length,
+    item_count: l.files.length + (l.brokenSymlinks?.length ?? 0),
   }));
 
   if (!manifestPath) {

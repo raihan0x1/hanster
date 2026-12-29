@@ -112,7 +112,20 @@ function testEmptyLibrariesPreserveBehavior(ctx) {
   const out = JSON.parse(res.stdout);
   assert.equal(out.verdict, 'PASS');
   assert.equal(out.eligible, true);
-  assert.equal(out.coverage, undefined, 'empty-library check-quality should omit coverage block');
+  assert.equal(out.coverage.applicable, false);
+  assert.deepEqual(
+    { total: out.coverage.counts.total, checked: out.coverage.counts.checked, skipped: out.coverage.counts.skipped },
+    { total: 0, checked: 0, skipped: 0 },
+  );
+
+  // Text output of check-quality PASS with empty/absent library must also print checked/total/skipped counts.
+  const textRes = runScript(GATE, ['check-quality', '--plan', planPath, '--evidence', evidencePath], {
+    cwd: emptyProject,
+    home: emptyHome,
+  });
+  assert.equal(textRes.status, 0, `empty/absent text check-quality should PASS: ${textRes.stderr} ${textRes.stdout}`);
+  assert.match(textRes.stdout, /PASS/);
+  assert.match(textRes.stdout, /total=0 checked=0 skipped=0/);
 }
 
 function testExhaustiveDefaultAndPartialOptOut(ctx) {
@@ -629,7 +642,7 @@ function testSymlinkedLibraryItemsCyclesBrokenAndWriteProtection(ctx) {
   assert.ok(JSON.parse(sneakyCheck.stdout).issues.some((i) => i.code === 'manifest_inside_library'));
   unlinkSync(sneakyCopy);
 
-  // Broken symlink must be reported and fail (never silently disappear).
+  // Broken symlink must be reported, fail, AND count toward total and skipped (3 resolved + 1 broken = 4 total).
   symlinkSync(join(symCaseDir, 'does-not-exist.md'), join(lib, 'broken.md'));
   const brokenGen = runScript(TRIAGE, ['manifest', '--dir', lib, '--out', join(symCaseDir, 'broken-m.json')], {
     cwd: emptyProject,
@@ -642,7 +655,25 @@ function testSymlinkedLibraryItemsCyclesBrokenAndWriteProtection(ctx) {
     home: emptyHome,
   });
   assert.equal(brokenCheck.status, 1, 'broken symlink must fail check-coverage');
-  assert.ok(JSON.parse(brokenCheck.stdout).issues.some((i) => i.code === 'broken_symlinks'));
+  const brokenOut = JSON.parse(brokenCheck.stdout);
+  assert.ok(brokenOut.issues.some((i) => i.code === 'broken_symlinks'));
+  assert.equal(brokenOut.libraries[0].item_count, 4, 'broken symlink must count toward library item_count');
+  assert.deepEqual(
+    { total: brokenOut.counts.total, checked: brokenOut.counts.checked, skipped: brokenOut.counts.skipped },
+    { total: 4, checked: 3, skipped: 1 },
+    'unresolvable symlink must count toward total and skipped',
+  );
+  const brokenNoManifest = runScript(GATE, ['check-coverage', '--dir', lib, '--json'], {
+    cwd: emptyProject,
+    home: emptyHome,
+  });
+  assert.equal(brokenNoManifest.status, 1);
+  const brokenNoManOut = JSON.parse(brokenNoManifest.stdout);
+  assert.ok(brokenNoManOut.issues.some((i) => i.code === 'broken_symlinks'));
+  assert.deepEqual(
+    { total: brokenNoManOut.counts.total, checked: brokenNoManOut.counts.checked, skipped: brokenNoManOut.counts.skipped },
+    { total: 4, checked: 0, skipped: 4 },
+  );
   unlinkSync(join(lib, 'broken.md'));
 }
 
