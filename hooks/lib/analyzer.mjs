@@ -47,7 +47,9 @@ const ANALYZER_CMD_START_BOOL_FLAGS = new Set([
 const ANALYZER_CMD_START_VALUE_FLAGS = new Set(['/d', '/node', '/affinity', '/machine']);
 const ANALYZER_PS_START_FLAG_RE =
   /^-(?:fp|filepath|args|argumentlist|wd|workdir|workingdirectory|nonewwindow|wait|passthru|windowstyle|ws|verb|credential|cred|redirectstandard(?:error|input|output)|rse|rsi|rso)(?:[:=]|$)/i;
-const ANALYZER_PAREN_FREE_SPAWN_NAMES = new Set(['exec', 'system']);
+const ANALYZER_PAREN_FREE_SPAWN_NAMES = new Set([
+  'exec', 'system', 'spawn', 'popen', 'capture2', 'capture2e', 'capture3', 'popen2', 'popen2e', 'popen3',
+]);
 const ANALYZER_NON_EXEC_HEREDOC_CMDS = new Set([
   'git', 'gh', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'jq', 'sort', 'wc', 'diff',
   'tr', 'cut', 'head', 'tail', 'pgrep', 'pkill', 'echo', 'printf',
@@ -61,6 +63,7 @@ const ANALYZER_IGNORE_DEV_PATH_RE = /^\/dev\/(?:null|stdout|stderr|tty|stdin|fd\
 const ANALYZER_SPAWN_CALL_NAMES = new Set([
   'spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync',
   'Command', 'Popen', 'run', 'call', 'check_call', 'check_output', 'system', 'popen',
+  'capture2', 'capture2e', 'capture3', 'popen2', 'popen2e', 'popen3',
 ]);
 
 // Normalizes a command token to its lowercase executable basename (stripping leading escapes, paths, and Windows suffixes).
@@ -629,6 +632,139 @@ function unwrapPackageRunner(rawArgs, wrappers) {
   return makeUnwrapped(rawToken, rawPkg, normalizeBinName(stripPackageVersion(rawPkg)), rawArgs.slice(i + 1), wrappers);
 }
 
+function quoteEnvSplitToken(text, hasEnvVarExp) {
+  if (!text) return "''";
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(text)) {
+    const eq = text.indexOf('=');
+    const name = text.slice(0, eq);
+    const val = text.slice(eq + 1);
+    if (!val || (!hasEnvVarExp && /^[^\s'"\\$`]+$/.test(val))) return text;
+    return `${name}=${quoteEnvSplitToken(val, hasEnvVarExp)}`;
+  }
+  if (!hasEnvVarExp && /^[^\s'"\\$`]+$/.test(text)) return text;
+  if (hasEnvVarExp) {
+    if (!/[\s'"\\]/.test(text)) return text;
+    return `"${text.replace(/([\\"])/g, '\\$1')}"`;
+  }
+  if (!text.includes("'")) return `'${text}'`;
+  if (!/[\\"$`]/.test(text)) return `"${text}"`;
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+// Parses GNU/BSD `env -S` / `--split-string` arguments, honoring `\_` separators, `\t`/`\n`/`\r`/`\f`/`\v`,
+// `\\`/`\"`/`\'`/`\#`/`\$`, `\c` (stop processing), `#` word-start comments, and single/double quotes.
+function parseEnvSplitString(str) {
+  const tokens = [];
+  let buf = '';
+  let inWord = false;
+  let hasEnvVarExp = false;
+  let inSingle = false;
+  let inDouble = false;
+
+  const flush = () => {
+    if (inWord) {
+      tokens.push(quoteEnvSplitToken(buf, hasEnvVarExp));
+      buf = '';
+      inWord = false;
+      hasEnvVarExp = false;
+    }
+  };
+
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    const next = str[i + 1];
+
+    if (inSingle) {
+      if (ch === '\\' && (next === "'" || next === '\\')) {
+        buf += next;
+        i++;
+        continue;
+      }
+      if (ch === "'") {
+        inSingle = false;
+        continue;
+      }
+      buf += ch;
+      continue;
+    }
+
+    if (inDouble) {
+      if (ch === '\\' && next !== undefined) {
+        if (next === '_') { buf += ' '; i++; continue; }
+        if (next === 't') { buf += '\t'; i++; continue; }
+        if (next === 'n') { buf += '\n'; i++; continue; }
+        if (next === 'r') { buf += '\r'; i++; continue; }
+        if (next === 'f') { buf += '\f'; i++; continue; }
+        if (next === 'v') { buf += '\v'; i++; continue; }
+        if (next === '\\' || next === '"' || next === "'" || next === '#' || next === '$') {
+          buf += next;
+          i++;
+          continue;
+        }
+        if (next === 'c') {
+          flush();
+          return tokens;
+        }
+      }
+      if (ch === '"') {
+        inDouble = false;
+        continue;
+      }
+      if (ch === '$' && next === '{') hasEnvVarExp = true;
+      buf += ch;
+      continue;
+    }
+
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v') {
+      flush();
+      continue;
+    }
+    if (ch === '#' && !inWord) {
+      break;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      inWord = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      inWord = true;
+      continue;
+    }
+    if (ch === '\\' && next !== undefined) {
+      if (next === 'c') {
+        flush();
+        return tokens;
+      }
+      if (next === '_') {
+        flush();
+        i++;
+        continue;
+      }
+      inWord = true;
+      if (next === 't') { buf += '\t'; i++; continue; }
+      if (next === 'n') { buf += '\n'; i++; continue; }
+      if (next === 'r') { buf += '\r'; i++; continue; }
+      if (next === 'f') { buf += '\f'; i++; continue; }
+      if (next === 'v') { buf += '\v'; i++; continue; }
+      if (next === '\\' || next === '"' || next === "'" || next === '#' || next === '$') {
+        buf += next;
+        i++;
+        continue;
+      }
+      buf += next;
+      i++;
+      continue;
+    }
+    if (ch === '$' && next === '{') hasEnvVarExp = true;
+    inWord = true;
+    buf += ch;
+  }
+  flush();
+  return tokens;
+}
+
 // Strips shell keywords, leading assignments, and transparent/package wrappers (sudo, doas, env, command, exec, time,
 // timeout, nice, nohup, xargs, parallel, setsid, stdbuf, script, ionice, chrt, taskset, flock, busybox, su, runuser,
 // rtk, npx/bunx/pnpx/pnpm dlx/yarn dlx/npm exec) from clean words.
@@ -959,7 +1095,7 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
         }
         if (splitStr !== null && envSplitCount < 4) {
           envSplitCount++;
-          const splitTokens = tokenizeBalancedWords(splitStr);
+          const splitTokens = parseEnvSplitString(splitStr);
           rawTokens = [...splitTokens, ...rawTokens.slice(afterSplitIdx)];
           j = 0;
           splitUsed = true;
@@ -1577,6 +1713,10 @@ function isQuotedShellToken(raw) {
   );
 }
 
+function isGluedCmdStartDirFlag(raw) {
+  return /^\/d(?:[:=]|["']|[A-Za-z]:|\\|\/|\.)/i.test(raw);
+}
+
 function parseCmdStartArgs(rawArgs) {
   // In PowerShell, `start` is an alias for `Start-Process`; delegate if PowerShell named flags are used.
   if (rawArgs.some((r) => ANALYZER_PS_START_FLAG_RE.test(unquoteShellWord(r)))) {
@@ -1599,8 +1739,13 @@ function parseCmdStartArgs(rawArgs) {
       i++;
       continue;
     }
-    if (/^\/d[:=]/i.test(a)) {
+    if (/^\/d[:=]/i.test(raw)) {
       workingDir = unquotePathWord(raw.slice(3));
+      i++;
+      continue;
+    }
+    if (isGluedCmdStartDirFlag(raw)) {
+      workingDir = unquotePathWord(raw.slice(2));
       i++;
       continue;
     }
@@ -1623,12 +1768,13 @@ function parseCmdStartArgs(rawArgs) {
       }
       let look = i + 1;
       while (look < rawArgs.length) {
-        const la = unquoteShellWord(rawArgs[look]).toLowerCase();
+        const lraw = rawArgs[look];
+        const la = unquoteShellWord(lraw).toLowerCase();
         if (ANALYZER_CMD_START_VALUE_FLAGS.has(la)) {
           look += 2;
           continue;
         }
-        if (ANALYZER_CMD_START_BOOL_FLAGS.has(la) || /^\/d[:=]/i.test(la)) {
+        if (ANALYZER_CMD_START_BOOL_FLAGS.has(la) || isGluedCmdStartDirFlag(lraw)) {
           look++;
           continue;
         }
@@ -1855,10 +2001,101 @@ export function resolveScriptFile(
 }
 
 // Extracts top-level (non-string, non-comment) process-spawn/exec call argument lists from JS/TS/Python/Ruby/Perl source.
-// When `allowBacktickExec` / `allowPercentX` are set (Ruby/Perl), also extracts backtick and `%x(...)` shell executions.
+// When Ruby/Perl options are set, also extracts backticks, Ruby `%x(...)`, Perl `qx{}`/`qx//`, and Perl `open`.
 export function extractCodeCalls(code, options = {}) {
-  const { allowBacktickExec = false, allowPercentX = false } = options;
+  const {
+    allowBacktickExec = false,
+    allowPercentX = false,
+    allowPerlQx = false,
+    allowPerlOpen = false,
+  } = options;
   const calls = [];
+  const scanDelimitedBody = (startIdx) => {
+    if (startIdx >= code.length) return null;
+    const open = code[startIdx];
+    if (/[A-Za-z0-9_\s]/.test(open)) return null;
+    const pairs = { '(': ')', '[': ']', '{': '}', '<': '>' };
+    const close = pairs[open] || open;
+    const paired = Boolean(pairs[open]);
+    let m = startIdx + 1;
+    let depth = 1;
+    let esc = false;
+    const limit = Math.min(code.length, startIdx + 2000);
+    for (; m < limit && depth > 0; m++) {
+      const c = code[m];
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (c === '\\') {
+        esc = true;
+        continue;
+      }
+      if (paired && c === open) depth++;
+      else if (c === close) depth--;
+    }
+    if (depth !== 0) return null;
+    return { body: code.slice(startIdx + 1, m - 1), endIdx: m - 1 };
+  };
+  const scanParenArgs = (openIdx) => {
+    let depth = 1;
+    let m = openIdx + 1;
+    let s1 = false;
+    let s2 = false;
+    let s3 = false;
+    let esc = false;
+    const limit = Math.min(code.length, openIdx + 2000);
+    for (; m < limit && depth > 0; m++) {
+      const c = code[m];
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (s1 || s2 || s3) {
+        if (c === '\\') {
+          esc = true;
+          continue;
+        }
+        if (s1 && c === "'") s1 = false;
+        else if (s2 && c === '"') s2 = false;
+        else if (s3 && c === '`') s3 = false;
+        continue;
+      }
+      if (c === "'") s1 = true;
+      else if (c === '"') s2 = true;
+      else if (c === '`') s3 = true;
+      else if (c === '(') depth++;
+      else if (c === ')') depth--;
+    }
+    return depth === 0 ? { body: code.slice(openIdx + 1, m - 1), endIdx: m - 1 } : null;
+  };
+  const scanStatementTail = (startIdx) => {
+    let m = startIdx;
+    let s1 = false;
+    let s2 = false;
+    let esc = false;
+    const limit = Math.min(code.length, startIdx + 2000);
+    for (; m < limit; m++) {
+      const c = code[m];
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (s1 || s2) {
+        if (c === '\\') {
+          esc = true;
+          continue;
+        }
+        if (s1 && c === "'") s1 = false;
+        else if (s2 && c === '"') s2 = false;
+        continue;
+      }
+      if (c === "'") s1 = true;
+      else if (c === '"') s2 = true;
+      else if (c === ';' || c === '\n' || c === ')' || c === '}') break;
+    }
+    return { body: code.slice(startIdx, m).trim(), endIdx: m - 1 };
+  };
   let inSingle = false;
   let inDouble = false;
   let inTemplate = false;
@@ -1932,31 +2169,11 @@ export function extractCodeCalls(code, options = {}) {
       inTemplate = true;
       continue;
     }
-    if (allowPercentX && ch === '%' && next === 'x' && i + 2 < code.length && !/[A-Za-z0-9_\s]/.test(code[i + 2])) {
-      const open = code[i + 2];
-      const pairs = { '(': ')', '[': ']', '{': '}', '<': '>' };
-      const close = pairs[open] || open;
-      const paired = Boolean(pairs[open]);
-      let m = i + 3;
-      let depth = 1;
-      let esc = false;
-      const limit = Math.min(code.length, i + 2000);
-      for (; m < limit && depth > 0; m++) {
-        const c = code[m];
-        if (esc) {
-          esc = false;
-          continue;
-        }
-        if (c === '\\') {
-          esc = true;
-          continue;
-        }
-        if (paired && c === open) depth++;
-        else if (c === close) depth--;
-      }
-      if (depth === 0) {
-        calls.push({ name: 'percentX', body: code.slice(i + 3, m - 1) });
-        i = m - 1;
+    if (allowPercentX && ch === '%' && next === 'x') {
+      const res = scanDelimitedBody(i + 2);
+      if (res) {
+        calls.push({ name: 'percentX', body: res.body });
+        i = res.endIdx;
         continue;
       }
     }
@@ -1964,75 +2181,50 @@ export function extractCodeCalls(code, options = {}) {
       let j = i + 1;
       while (j < code.length && /[A-Za-z0-9_$]/.test(code[j])) j++;
       const ident = code.slice(i, j);
-      if (ANALYZER_SPAWN_CALL_NAMES.has(ident)) {
+      if (allowPerlQx && ident === 'qx') {
+        const prevChar = i > 0 ? code[i - 1] : '';
+        if (prevChar !== '$' && prevChar !== '@' && prevChar !== '%' && prevChar !== '>' && prevChar !== '.') {
+          let dIdx = j;
+          if (dIdx < code.length && /\s/.test(code[dIdx])) {
+            let k = dIdx;
+            while (k < code.length && /\s/.test(code[k])) k++;
+            if (k < code.length && /[{\/(\[<!'"]/.test(code[k])) dIdx = k;
+          }
+          const res = scanDelimitedBody(dIdx);
+          if (res) {
+            calls.push({ name: 'qx', body: res.body });
+            i = res.endIdx;
+            continue;
+          }
+        }
+      }
+      if (allowPerlOpen && ident === 'open') {
         let k = j;
         while (k < code.length && /\s/.test(code[k])) k++;
         if (code[k] === '(') {
-          let depth = 1;
-          let m = k + 1;
-          let s1 = false;
-          let s2 = false;
-          let s3 = false;
-          let esc = false;
-          const limit = Math.min(code.length, k + 2000);
-          for (; m < limit && depth > 0; m++) {
-            const c = code[m];
-            if (esc) {
-              esc = false;
-              continue;
-            }
-            if (s1 || s2 || s3) {
-              if (c === '\\') {
-                esc = true;
-                continue;
-              }
-              if (s1 && c === "'") s1 = false;
-              else if (s2 && c === '"') s2 = false;
-              else if (s3 && c === '`') s3 = false;
-              continue;
-            }
-            if (c === "'") s1 = true;
-            else if (c === '"') s2 = true;
-            else if (c === '`') s3 = true;
-            else if (c === '(') depth++;
-            else if (c === ')') depth--;
-          }
-          if (depth === 0) {
-            calls.push({ name: ident, body: code.slice(k + 1, m - 1) });
-          }
+          const res = scanParenArgs(k);
+          if (res) calls.push({ name: 'perlOpen', body: res.body });
+        } else if (k > j && k < code.length && /[A-Za-z_$'"\\]/.test(code[k])) {
+          const res = scanStatementTail(k);
+          if (res.body) calls.push({ name: 'perlOpen', body: res.body });
+          i = Math.max(j - 1, res.endIdx);
+          continue;
+        }
+      } else if (ANALYZER_SPAWN_CALL_NAMES.has(ident)) {
+        let k = j;
+        while (k < code.length && /\s/.test(code[k])) k++;
+        if (code[k] === '(') {
+          const res = scanParenArgs(k);
+          if (res) calls.push({ name: ident, body: res.body });
         } else if (
           ANALYZER_PAREN_FREE_SPAWN_NAMES.has(ident) &&
           k > j &&
           k < code.length &&
-          (code[k] === '"' || code[k] === "'")
+          (code[k] === '"' || code[k] === "'" || (allowPercentX && code[k] === '['))
         ) {
-          let m = k;
-          let s1 = false;
-          let s2 = false;
-          let esc = false;
-          const limit = Math.min(code.length, k + 2000);
-          for (; m < limit; m++) {
-            const c = code[m];
-            if (esc) {
-              esc = false;
-              continue;
-            }
-            if (s1 || s2) {
-              if (c === '\\') {
-                esc = true;
-                continue;
-              }
-              if (s1 && c === "'") s1 = false;
-              else if (s2 && c === '"') s2 = false;
-              continue;
-            }
-            if (c === "'") s1 = true;
-            else if (c === '"') s2 = true;
-            else if (c === ';' || c === '\n' || c === ')' || c === '}') break;
-          }
-          const body = code.slice(k, m).trim();
-          if (body) calls.push({ name: ident, body });
-          i = Math.max(j - 1, m - 1);
+          const res = scanStatementTail(k);
+          if (res.body) calls.push({ name: ident, body: res.body });
+          i = Math.max(j - 1, res.endIdx);
           continue;
         }
       }

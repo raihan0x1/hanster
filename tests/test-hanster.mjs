@@ -3552,6 +3552,96 @@ await test('guard-headless-agents unwraps cmd start/call and env -S/--split-stri
   }
 });
 
+await test('guard-headless-agents handles GNU env -S escapes and glued start /D<path> on both Bash and PowerShell', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-env-s-start-d-'));
+  try {
+    const subDir = join(scratch, 'sub');
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(join(subDir, 'launch.sh'), '#!/usr/bin/env bash\nclaude -p hi\n');
+
+    const guarded = [
+      "env -S 'claude\\_-p\\_hi'",
+      "env --split-string='claude\\_-p\\_hi'",
+      "env -S 'FOO=1\\_claude\\_-p\\_hi'",
+      `env -S 'bash\\_-c\\_"claude\\t-p\\thi"'`,
+      `env -S 'bash\\_-c\\_"echo ok\\nclaude -p hi"'`,
+      "env -S 'claude\\_-p\\_hi\\c ignored'",
+      "env -S 'claude\\_-p\\_\\#tag'",
+      "env -S 'claude\\_-p\\_\\$HOME'",
+      `env -S 'bash\\_-c\\_"claude\\_-p\\_\\"hi\\""'`,
+      "env -S 'claude\\_-p\\_a\\\\b'",
+      `env -S "claude\\_-p\\_\\'hi\\'"`,
+      'start /D"C:\\x" claude -p hi',
+      'cmd /c start /D"C:\\x" claude -p hi',
+      'start "Title" /D"C:\\x" claude -p hi',
+      `start /D"${subDir}" ./launch.sh`,
+    ];
+
+    for (const cmd of guarded) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const cc = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.equal(
+          cc.hookSpecificOutput?.permissionDecision,
+          'ask',
+          `Expected Claude ask on ${toolName} for: ${cmd}`
+        );
+        assert.match(
+          cc.hookSpecificOutput?.permissionDecisionReason || '',
+          /claude/i,
+          `Expected reason to identify claude (not unverified flag) on ${toolName} for: ${cmd}`
+        );
+
+        const codex = runHook(
+          'hooks/guard-headless-agents.mjs',
+          { cwd: scratch, tool_name: toolName, tool_input: { command: cmd } },
+          {},
+          ['--client', 'codex']
+        );
+        assert.equal(
+          codex.hookSpecificOutput?.permissionDecision,
+          'deny',
+          `Expected Codex deny on ${toolName} for: ${cmd}`
+        );
+      }
+
+      const agy = runHook('hooks/guard-headless-agents.mjs', {
+        conversationId: 'c-env-s-start-d',
+        cwd: scratch,
+        toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+      });
+      assert.equal(agy.decision, 'deny', `Expected Antigravity deny for: ${cmd}`);
+    }
+
+    const allowed = [
+      "env -S 'ls -la'",
+      "env -S 'ls\\_-la'",
+      "env -S 'echo\\_hi\\c\\_claude\\_-p\\_hi'",
+      "env -S 'echo hi # claude -p hi'",
+      "env -S 'claude\\_--help'",
+      "env -S 'claude\\_mcp\\_list'",
+      'start /D"C:\\x" notepad.exe',
+      'cmd /c start /D"C:\\x" notepad.exe',
+      'start "Title" /D"C:\\x" notepad.exe',
+    ];
+    for (const cmd of allowed) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const res = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.deepEqual(res, {}, `Expected allow on ${toolName} for: ${cmd}`);
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 await test('guard-headless-agents catches paren-free perl/ruby exec, ruby backticks, and ruby %x(...) on both Bash and PowerShell', () => {
   const guarded = [
     `perl -e 'exec "claude -p hi"'`,
@@ -3560,6 +3650,22 @@ await test('guard-headless-agents catches paren-free perl/ruby exec, ruby backti
     `ruby -e '%x(claude -p hi)'`,
     `ruby -e '%x{claude -p hi}'`,
     "perl -e '`claude -p hi`'",
+    `perl -e 'qx{claude -p hi}'`,
+    `perl -e 'qx/claude -p hi/'`,
+    `perl -e 'open(my $fh, "-|", "claude", "-p", "hi")'`,
+    `perl -e 'open my $fh, "-|", "claude -p hi"'`,
+    `perl -e 'open(my $fh, "claude -p hi |")'`,
+    `perl -e 'open my $fh, "claude -p hi |"'`,
+    `ruby -e 'spawn("claude -p hi")'`,
+    `ruby -e 'Process.spawn("claude", "-p", "hi")'`,
+    `ruby -e 'require "open3"; Open3.capture2("claude -p hi")'`,
+    `ruby -e 'require "open3"; Open3.capture2e("claude", "-p", "hi")'`,
+    `ruby -e 'require "open3"; Open3.capture3("claude -p hi")'`,
+    `ruby -e 'require "open3"; Open3.popen2("claude -p hi")'`,
+    `ruby -e 'require "open3"; Open3.popen2e("claude", "-p", "hi")'`,
+    `ruby -e 'require "open3"; Open3.popen3("claude -p hi")'`,
+    `ruby -e 'IO.popen(["claude", "-p", "hi"])'`,
+    `ruby -e 'IO.popen(["claude", "-p", "hi"], "r")'`,
   ];
 
   for (const cmd of guarded) {
@@ -3595,6 +3701,16 @@ await test('guard-headless-agents catches paren-free perl/ruby exec, ruby backti
     `ruby -e 'exec "ls -la"'`,
     `ruby -e '%x(ls -la)'`,
     "node -e 'console.log(`claude -p hi`)'",
+    `perl -e 'qx{ls -la}'`,
+    `perl -e 'qx/ls -la/'`,
+    `perl -e 'open(my $fh, "<", "claude.txt")'`,
+    `perl -e 'open(my $fh, "-|", "ls", "-la")'`,
+    `perl -e 'open(my $fh, "ls -la |")'`,
+    `ruby -e 'spawn("ls -la")'`,
+    `ruby -e 'Process.spawn("ls", "-la")'`,
+    `ruby -e 'require "open3"; Open3.capture3("ls -la")'`,
+    `ruby -e 'require "open3"; Open3.popen3("ls", "-la")'`,
+    `ruby -e 'IO.popen(["ls", "-la"])'`,
   ];
   for (const cmd of allowed) {
     for (const toolName of ['Bash', 'PowerShell']) {

@@ -294,6 +294,10 @@ function checkCodeArgv(rawBin, rawArgs, ctx) {
   return null;
 }
 
+const RUBY_MULTIARG_CALLS = new Set([
+  'spawn', 'popen', 'capture2', 'capture2e', 'capture3', 'popen2', 'popen2e', 'popen3',
+]);
+
 function codeCallOptions(runtime = '', filePath = '', content = '') {
   const rt = String(runtime || '').toLowerCase();
   const ext = String(filePath || '').toLowerCase();
@@ -302,6 +306,8 @@ function codeCallOptions(runtime = '', filePath = '', content = '') {
   return {
     allowBacktickExec: isRuby || isPerl,
     allowPercentX: isRuby,
+    allowPerlQx: isPerl,
+    allowPerlOpen: isPerl,
   };
 }
 
@@ -312,20 +318,41 @@ function scanCodeText(code, ctx) {
     if (/\bprobe-live-guards\.mjs\b/.test(body)) {
       return reasonForProbe(ctx.sourceLabel);
     }
-    if (name === 'backtick' || name === 'percentX') {
+    if (name === 'backtick' || name === 'percentX' || name === 'qx') {
       if (body) {
         const hit = checkCommandText(body, { ...ctx, depth: ctx.depth + 1 });
         if (hit) return hit;
       }
       continue;
     }
-    if (name === 'exec' || name === 'execSync' || name === 'system' || name === 'popen') {
-      const allStrs = extractStringLiterals(body);
+    if (name === 'perlOpen') {
+      const strs = extractStringLiterals(body);
+      if (strs.length >= 2 && (strs[0] === '-|' || strs[0] === '|-')) {
+        if (strs.length >= 3) {
+          const hit = checkCodeArgv(strs[1], strs.slice(2), ctx);
+          if (hit) return hit;
+        }
+        if (strs[1]) {
+          const hit = checkCommandText(strs[1], { ...ctx, depth: ctx.depth + 1 });
+          if (hit) return hit;
+        }
+      } else if (strs.length >= 1 && (/\|\s*$/.test(strs[0]) || /^\s*\|/.test(strs[0]))) {
+        const cmd = strs[0].replace(/^\s*\|\s*|\s*\|\s*$/g, '').trim();
+        if (cmd) {
+          const hit = checkCommandText(cmd, { ...ctx, depth: ctx.depth + 1 });
+          if (hit) return hit;
+        }
+      }
+      continue;
+    }
+    if (name === 'exec' || name === 'execSync' || name === 'system') {
+      const effectiveBody = body.replace(/^\s*\{[^{}]*\}\s*,\s*/, '');
+      const allStrs = extractStringLiterals(effectiveBody);
       if (allStrs.length >= 2 && (name === 'system' || name === 'exec')) {
         const hit = checkCodeArgv(allStrs[0], allStrs.slice(1), ctx);
         if (hit) return hit;
       }
-      const firstStr = body.match(/^\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`)/);
+      const firstStr = effectiveBody.match(/^\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`)/);
       const cmdStr = firstStr ? (firstStr[1] ?? firstStr[2] ?? firstStr[3] ?? '') : '';
       if (cmdStr) {
         const hit = checkCommandText(cmdStr, { ...ctx, depth: ctx.depth + 1 });
@@ -343,16 +370,26 @@ function scanCodeText(code, ctx) {
         continue;
       }
     }
-    const arrayArg = body.match(/^\s*\[([^\]]*)\]/);
+    const effectiveBody = RUBY_MULTIARG_CALLS.has(name)
+      ? body.replace(/^\s*\{[^{}]*\}\s*,\s*/, '')
+      : body;
+    const arrayArg = effectiveBody.match(/^\s*\[([^\]]*)\]/);
     if (arrayArg) {
       const parts = extractStringLiterals(arrayArg[1]);
       if (parts.length) {
         const hit = checkCodeArgv(parts[0], parts.slice(1), ctx);
         if (hit) return hit;
+        if (RUBY_MULTIARG_CALLS.has(name) && parts.length === 2) {
+          const restStrs = extractStringLiterals(effectiveBody.slice(arrayArg[0].length));
+          if (restStrs.length) {
+            const pairHit = checkCodeArgv(parts[0], restStrs, ctx);
+            if (pairHit) return pairHit;
+          }
+        }
       }
       continue;
     }
-    const binAndArray = body.match(/^\s*(?:'([^']+)'|"([^"]+)"|`([^`]+)`)\s*,\s*\[([^\]]*)\]/);
+    const binAndArray = effectiveBody.match(/^\s*(?:'([^']+)'|"([^"]+)"|`([^`]+)`)\s*,\s*\[([^\]]*)\]/);
     if (binAndArray) {
       const bin = binAndArray[1] ?? binAndArray[2] ?? binAndArray[3] ?? '';
       const argList = extractStringLiterals(binAndArray[4]);
@@ -360,7 +397,21 @@ function scanCodeText(code, ctx) {
       if (hit) return hit;
       continue;
     }
-    const firstStr = body.match(/^\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`)/);
+    if (RUBY_MULTIARG_CALLS.has(name)) {
+      const allStrs = extractStringLiterals(effectiveBody);
+      if (allStrs.length >= 2) {
+        const hit = checkCodeArgv(allStrs[0], allStrs.slice(1), ctx);
+        if (hit) return hit;
+      }
+      const firstStr = effectiveBody.match(/^\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`)/);
+      const cmdStr = firstStr ? (firstStr[1] ?? firstStr[2] ?? firstStr[3] ?? '') : '';
+      if (cmdStr) {
+        const hit = checkCommandText(cmdStr, { ...ctx, depth: ctx.depth + 1 });
+        if (hit) return hit;
+      }
+      continue;
+    }
+    const firstStr = effectiveBody.match(/^\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`)/);
     if (firstStr && (name === 'run' || name === 'Popen' || name === 'call' || name === 'check_call' || name === 'check_output')) {
       const cmdStr = firstStr[1] ?? firstStr[2] ?? firstStr[3] ?? '';
       if (cmdStr) {
