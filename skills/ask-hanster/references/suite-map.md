@@ -28,7 +28,7 @@ All 15 skills use unique one-word names (except `ask-hanster` and `setup-hanster
 | **4. Test** | `verdict` | Worker | Shipped | Unbiased 6-dimension + spec review, proof-backed blast radius, PR security checks |
 | **5. Deploy** | `/launch` | Orchestrator | Shipped | Visual evidence PRs, review-loop babysitting, human-step bash wizards, rollout & rollback plans |
 | **6. Maintain** | `/checkup` | Orchestrator | Shipped | Whole-repo health audit, architecture deepening report, `shortcut:` debt ledger, observability & issue intake |
-| **6. Maintain** | `/evolve` | Orchestrator | Shipped | Turn recurring mistakes into structural gates (architecture → types/lint/hooks → tests → standards) and prune dead prose |
+| **6. Maintain** | `/evolve` | Orchestrator | Shipped | Turn recurring mistakes into structural gates (architecture → types/lint/hooks → tests → standards), prune dead prose, or draft/update a personal `<handle>-mode` working-style skill |
 
 ## Non-Skill Guardrails & Stack Guides (Layer 3)
 

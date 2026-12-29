@@ -132,7 +132,7 @@ flowchart TB
 | **4. Test** | [`verdict`](./skills/verdict/SKILL.md) | Worker | Independent read-only 6-dimension + spec review, blast-radius proof, diff security review |
 | **5. Deploy** | [`/launch`](./skills/launch/SKILL.md) | Orchestrator | Visual-evidence PRs, review-loop babysitting, human-step bash wizards, rollout & rollback gates |
 | **6. Maintain** | [`/checkup`](./skills/checkup/SKILL.md) | Orchestrator | Read-only whole-repo health audit, `shortcut:` debt ledger, deepening survey, issue intake |
-| **6. Maintain** | [`/evolve`](./skills/evolve/SKILL.md) | Orchestrator | Convert recurring mistakes into structural gates (types/lint/hooks/tests) and prune dead prose |
+| **6. Maintain** | [`/evolve`](./skills/evolve/SKILL.md) | Orchestrator | Convert recurring mistakes into structural gates (types/lint/hooks/tests), prune dead prose, or draft/update a personal `<handle>-mode` working-style skill |
 
 <details>
 <summary><strong>Examples &amp; reference links for all 15 skills</strong></summary>
@@ -191,7 +191,7 @@ flowchart TB
 - **`/checkup`** — *Use periodically* or on inherited repos to audit quality, `shortcut:` debt, and bug reports read-only.
   - **Example:** `/checkup Audit this bookstore API repo and list shortcut debt missing triggers.`
   - **References:** [Audit checklist](./skills/checkup/references/audit-checklist.md)
-- **`/evolve`** — *Use after* recurring mistakes (2+ occurrences) to turn lessons into mechanical gates and trim stale rules.
+- **`/evolve`** — *Use after* recurring mistakes (2+ occurrences) to turn lessons into mechanical gates and trim stale rules, or to draft/update a personal `<handle>-mode` working-style skill.
   - **Example:** `/evolve Three PRs missed tenant filters on new queries; turn this into a gate and trim AGENTS.md.`
   - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Session sources](./skills/evolve/references/session-sources.md)
 

@@ -1,6 +1,6 @@
 ---
 name: evolve
-description: Retrospective and structural self-improvement. Mines recurring agent or team mistakes (2+ occurrences) and converts them into the strongest durable gate (architecture, types/lint/hooks, tests, review standards, then prose last) while pruning stale instruction bloat.
+description: Retrospective and structural self-improvement. Mines recurring agent or team mistakes (2+ occurrences) and converts them into the strongest durable gate (architecture, types/lint/hooks, tests, review standards, then prose last) while pruning stale instruction bloat, or drafts and updates a personal <handle>-mode working-style skill.
 disable-model-invocation: true
 ---
 
@@ -47,4 +47,18 @@ Present findings ordered **most severe first**, showing for each item:
 
 After a skill edit, call the problem fixed only once the original case passes. Prefer the user's next real task as the test. An extra agent run needs its cost approved first.
 
-**Wait for explicit user approval** before editing any rule, lint config, hook, or skill file (keep rule/skill changes in their own clean commit separate from feature code). Once approved changes are applied and verified, end with `Next: /launch` to ship the commit (or `Next: Done` once shipped / if no changes were needed).
+**Wait for explicit user approval** before editing any rule, lint config, hook, or skill file (keep rule/skill changes in their own clean commit separate from feature code).
+
+## Personal Working-Style Mode (`<handle>-mode`)
+
+Use this mode only when the user asks to capture or refresh their personal working style as a skill; for recurring mistakes, missing checks, or stale rules, use the gate flow in sections 1–4 instead.
+
+1. **Keep one skill per handle:** Create or update one personal working-style skill named `<handle>-mode` in whichever skill folder the user's agent uses (project or user scope). Check for an existing `<handle>-mode` skill first — if it exists, update it in place and never create a second one.
+2. **Mine this workspace's history only:** Read agent chat history from this workspace only (using [session-sources.md](./references/session-sources.md) or the active agent's local session logs, never unrelated projects), covering roughly the last 2–4 weeks or the period since `<handle>-mode` was last changed. Look for patterns in answer style, delegation habits, verification standards, code and prose discipline, and git and PR process. Record a new pattern only if it appears at least twice.
+3. **Interview briefly:** Ask the user 1–2 multiple-choice questions to confirm priorities and fill gaps, followed by one open question for anything missed.
+4. **Write short, operational rules:** Keep the skill short and operational. Reference other skills by path instead of copying their contents, and add a section only when the user has a concrete non-default rule. Configure the skill so it is not auto-activated and is invoked explicitly (`disable-model-invocation: true`, and `allow_implicit_invocation: false` when the agent uses `agents/openai.yaml`).
+5. **Review and land safely:** Present the draft for user review and iterate until it matches how they work. When the skill folder lives in a git repository, land the final change through a branch or PR — never commit or push directly to `main`. For a user-scope skill folder outside a git repository, write the file only after the user approves the draft and do not create a new repo or branch there.
+
+## Closing
+
+For either the gate flow (sections 1–4) or Personal Working-Style Mode, once approved changes are applied and verified, end with `Next: /launch` to ship a git-repo commit — or `Next: Done` when saved to user scope, already shipped, or no changes were needed.

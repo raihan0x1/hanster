@@ -1060,6 +1060,92 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.doesNotMatch(globalRule, /^---\r?\n/, 'rules/AGENTS.md must stay free of client-specific YAML frontmatter');
   assert.match(globalRule, /failed fixes or flat iterations sharing one assumption or inherited constraint/i);
   assert.match(globalRule, /parallel headless agent CLI/i);
+  const decisionNotesLine = globalRule.split(/\r?\n/).find((line) => line.includes('Decision notes on long work:'));
+  assert.ok(decisionNotesLine, 'rules/AGENTS.md must define the Decision notes on long work guardrail');
+  assert.ok(decisionNotesLine.includes('.scratch/<task>/decisions.md'), 'Decision notes must name .scratch/<task>/decisions.md');
+  assert.match(decisionNotesLine, /separate from the issue tracker/i, 'Decision notes must stay separate from the issue tracker');
+  assert.doesNotMatch(decisionNotesLine, /existing tracker/i, 'Decision notes must not be placed in the issue tracker');
+  assert.match(decisionNotesLine, /decision points only.*not every action/i, 'Decision notes must log decision points only, not every action');
+  assert.match(decisionNotesLine, /evidence pointer.*path, command, or commit.*not prose/i, 'Decision notes must require an evidence pointer (path, command, or commit, not prose)');
+  assert.match(decisionNotesLine, /and the result/i, 'Decision notes must include the result');
+  assert.match(decisionNotesLine, /append-only.*never edit or delete earlier lines/i, 'Decision notes must be append-only and never edit or delete earlier lines');
+  assert.match(decisionNotesLine, /new line that names the line it corrects/i, 'Decision notes must fix mistakes with a new line naming the corrected line');
+
+  const returnReportLine = askSkill.split(/\r?\n/).find((line) => line.includes('Report when the user comes back:'));
+  assert.ok(returnReportLine, 'ask-hanster/SKILL.md must define the return-report format');
+  assert.match(returnReportLine, /one sentence.*waiting on the user/i, 'Return report must open with one sentence about what is waiting on the user');
+  assert.match(returnReportLine, /summarize what happened/i, 'Return report must briefly summarize what happened');
+  assert.match(returnReportLine, /decisions.*belong to the user/i, 'Return report must list decisions that belong to the user');
+  assert.match(returnReportLine, /recommendation.*evidence.*risk/i, 'Return report must include recommendation, evidence, and risk');
+  assert.match(returnReportLine, /one reply/i, 'Return report must let the user decide everything in one reply');
+
+  const recallLine = askSkill.split(/\r?\n/).find((line) => line.includes('Recall before starting or resuming work:'));
+  assert.ok(recallLine, 'ask-hanster/SKILL.md must define the pre-work recall brief');
+  assert.match(recallLine, /time range and topic/i, 'Recall brief must set the time range and topic');
+  assert.match(recallLine, /PRs and branches.*`git` or `gh`/i, 'Recall brief must check PRs and branches with git or gh');
+  assert.match(recallLine, /short summary/i, 'Recall brief must include a short summary');
+  assert.match(recallLine, /status of each thread/i, 'Recall brief must include the status of each thread');
+  assert.match(recallLine, /recurring problems/i, 'Recall brief must include recurring problems');
+  assert.match(recallLine, /one next step/i, 'Recall brief must end with one next step');
+
+  const buildLeverLine = globalRule.split(/\r?\n/).find((line) => line.includes('Build the lever:'));
+  assert.ok(buildLeverLine, 'rules/AGENTS.md must define the Build the lever guardrail');
+  assert.match(buildLeverLine, /first unit by hand/i, 'Build the lever must start with the first unit by hand');
+  assert.match(buildLeverLine, /smallest rerunnable tool/i, 'Build the lever must build the smallest rerunnable tool');
+  assert.match(buildLeverLine, /rerunning it on that same unit/i, 'Build the lever must prove the tool on that same unit');
+
+  const blueprintSkill = readFileSync(join(REPO_ROOT, 'skills/blueprint/SKILL.md'), 'utf8');
+  const idempotentLine = blueprintSkill.split(/\r?\n/).find((line) => line.includes('Make operations idempotent:'));
+  assert.ok(idempotentLine, 'blueprint/SKILL.md must define the idempotent operations rule');
+  assert.match(idempotentLine, /derive each step from the current state/i, 'Idempotent rule must derive each step from current state');
+  assert.match(idempotentLine, /leftovers.*earlier run.*stale/i, 'Idempotent rule must require earlier-run leftovers to be recognizable as stale');
+  assert.match(idempotentLine, /temp file.*rename/i, 'Idempotent rule must write to a temp file then rename');
+  assert.match(idempotentLine, /runs twice or crashes at each point/i, 'Idempotent rule must ask what happens if it runs twice or crashes at each point');
+
+  const forgeSkill = readFileSync(join(REPO_ROOT, 'skills/forge/SKILL.md'), 'utf8');
+  const multiAttemptLine = forgeSkill.split(/\r?\n/).find((line) => line.startsWith('4. ') && line.includes('more than one approach'));
+  assert.ok(multiAttemptLine, 'forge/SKILL.md must define step 4 for competing approaches');
+  assert.match(multiAttemptLine, /before trying.*three to six criteria you can score/i, 'Forge step 4 must require three to six scorable criteria before trying');
+  assert.match(multiAttemptLine, /score each attempt against each criterion/i, 'Forge step 4 must require scoring each attempt against each criterion');
+  assert.doesNotMatch(multiAttemptLine, /judge|another model/i, 'Forge step 4 must not require a judge from another model');
+
+  const evolveSkill = readFileSync(join(REPO_ROOT, 'skills/evolve/SKILL.md'), 'utf8');
+  const personalModeMatch = evolveSkill.match(/## Personal Working-Style Mode \(`<handle>-mode`\)[\s\S]*$/);
+  assert.ok(personalModeMatch, 'evolve/SKILL.md must define a Personal Working-Style Mode (`<handle>-mode`) section');
+  const personalMode = personalModeMatch[0];
+  assert.match(personalMode, /recurring mistakes.*gate flow/i, 'Personal working-style mode must separate itself from evolve gate flow');
+  assert.match(personalMode, /one personal working-style skill named `<handle>-mode`/i, 'Mode must create or update one <handle>-mode skill');
+  assert.match(personalMode, /if it exists, update it.*never create a second/i, 'Mode must update an existing skill and never create a second one');
+  assert.match(personalMode, /chat history from this workspace only/i, 'Mode must mine chat history from this workspace only');
+  assert.match(personalMode, /2–4 weeks or.*since.*last changed/i, 'Mode must scope history to 2-4 weeks or since last changed');
+  for (const area of [/answer style/i, /delegation habits/i, /verification standards/i, /code and prose discipline/i, /git and PR process/i]) {
+    assert.match(personalMode, area, `Mode must look for pattern area: ${area}`);
+  }
+  assert.match(personalMode, /at least twice/i, 'Mode must record a new pattern only if it appears at least twice');
+  assert.match(personalMode, /1–2 multiple-choice questions.*one open question/i, 'Mode must ask 1-2 multiple-choice questions then one open question');
+  assert.match(personalMode, /short and operational/i, 'Mode must keep the skill short and operational');
+  assert.match(personalMode, /reference other skills by path instead of copying/i, 'Mode must reference other skills by path instead of copying them');
+  assert.match(personalMode, /add a section only when.*non-default rule/i, 'Mode must add sections only for non-default rules');
+  assert.match(personalMode, /not auto-activated and is invoked explicitly/i, 'Mode must keep the skill explicitly invoked, not auto-activated');
+  assert.match(personalMode, /user review/i, 'Mode must have the user review the result');
+  assert.match(personalMode, /branch or PR.*never.*directly to `main`/i, 'Mode must land via a branch or PR, never directly on main');
+  assert.match(personalMode, /whichever skill folder the user's agent uses/i, 'Mode must use agent-neutral skill placement');
+  assert.doesNotMatch(personalMode, /\bcursor\b|\.cursor|AskQuestion|create-skill|unslop|agent-transcripts|poteto-mode/i, 'Mode must not require Cursor-specific tools, skills, or folders');
+  const askWorkingStyleRoute = askSkill.split(/\r?\n/).find((line) => /working style.*`\/evolve`/i.test(line));
+  assert.ok(askWorkingStyleRoute, 'ask-hanster/SKILL.md routing list must route working-style skill requests to /evolve');
+  const personalModeStep5 = personalMode.split(/\r?\n/).find((line) => /^5\.\s/.test(line));
+  assert.ok(personalModeStep5, 'Personal Working-Style Mode must define step 5');
+  assert.match(personalModeStep5, /when the skill folder lives in a git repository.*branch or PR/i, 'Mode step 5 must scope the branch/PR rule to a git repository');
+  assert.match(personalModeStep5, /user-scope.*outside a git repository.*write the file only after the user approves the draft/i, 'Mode step 5 must write user-scope files outside a git repo only after user approval');
+  assert.match(personalModeStep5, /do not create a new (?:git )?repo(?:sitory)? or branch/i, 'Mode step 5 must not create a new repo or branch in user scope');
+  assert.doesNotMatch(personalModeStep5, /~\/\.claude|~\/\.codex|~\/\.gemini|\.cursor/i, 'Mode step 5 must stay agent-neutral');
+  const evolveClosingMatch = evolveSkill.match(/## Closing\b[\s\S]*$/);
+  assert.ok(evolveClosingMatch, 'evolve/SKILL.md must end with a shared Closing section');
+  const evolveClosing = evolveClosingMatch[0];
+  assert.match(evolveClosing, /gate flow.*sections 1–4/i, 'Shared closing must cover the gate flow (sections 1–4)');
+  assert.match(evolveClosing, /Personal Working-Style Mode/i, 'Shared closing must cover Personal Working-Style Mode');
+  assert.match(evolveClosing, /`Next: \/launch`/, 'Shared closing must keep Next: /launch handoff');
+  assert.match(evolveClosing, /`Next: Done`/, 'Shared closing must keep Next: Done handoff');
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);

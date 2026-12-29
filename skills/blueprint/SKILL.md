@@ -19,6 +19,7 @@ Inspect `GLOSSARY.md`, `docs/adr/`, existing callers, and the module's current e
 2. **Design deep modules & Tell, Don't Ask:** pack meaningful behavior behind a small, stable interface and keep domain decisions with the type or module that owns the data (e.g., `order.total()` or `orderTotal(order)` in `domain/order`) rather than letting callers pull raw fields and recompute the same rule. Balance this with the **Deletion Test** — if deleting a proposed module or wrapper makes callers no harder to read, collapse it.
 3. **Earn every seam (and isolate third-party SDKs):** wrap external third-party SDKs (payments, auth, LLMs) in one concrete boundary module so vendor imports do not scatter across features; split into a shared interface with one module per implementation once **2+ real implementations or providers** exist (for example, production adapter + test fake or multiple LLM/storage backends) instead of piling `if/else` branches into one file. A single-implementation interface is speculative indirection.
 4. **Minimize reader load:** count hops between question and answer; collapse one-caller pass-through wrappers and shrink mutable shared state (separate writers by key/file before reaching for locks).
+5. **Make operations idempotent:** derive each step from the current state rather than assuming a clean start; make leftovers from an earlier run recognizable as stale; write outputs to a temp file then rename into place; and ask at each step, "What happens if this runs twice or crashes at each point?"
 
 ## 3. Design-It-Twice (When Lock-In Is High)
 
