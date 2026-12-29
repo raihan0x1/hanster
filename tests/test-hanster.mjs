@@ -1108,7 +1108,13 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(multiAttemptLine, 'forge/SKILL.md must define step 4 for competing approaches');
   assert.match(multiAttemptLine, /before trying.*three to six criteria you can score/i, 'Forge step 4 must require three to six scorable criteria before trying');
   assert.match(multiAttemptLine, /score each attempt against each criterion/i, 'Forge step 4 must require scoring each attempt against each criterion');
-  assert.doesNotMatch(multiAttemptLine, /judge|another model/i, 'Forge step 4 must not require a judge from another model');
+  assert.match(multiAttemptLine, /only when the quota for an extra model is approved/i, 'Forge step 4 must require approved quota before running an extra judge model');
+  assert.match(multiAttemptLine, /different model.*took no part in the attempts/i, 'Forge step 4 must use a judge on a different model that took no part in the attempts');
+  assert.ok(multiAttemptLine.includes('../ask-hanster/references/model-router.md'), 'Forge step 4 must link ../ask-hanster/references/model-router.md for picking the judge model');
+  assert.match(multiAttemptLine, /criteria.*diffs\/results.*never the authors' self-scores/i, 'Forge step 4 must give the judge only criteria and candidate diffs/results, never authors\' self-scores');
+  assert.match(multiAttemptLine, /pick a different winner or (?:say to |recommend )?combin/i, 'Forge step 4 must allow the judge to pick a different winner or combine parts');
+  assert.match(multiAttemptLine, /otherwise.*score.*yourself.*same-model judge/i, 'Forge step 4 must fall back to self-scoring and note same-model judge when extra-model quota is not approved');
+  assert.match(multiAttemptLine, /\.scratch\/<task>\/decisions\.md.*creating it if missing.*append-only/i, 'Forge step 4 must record the verdict in .scratch/<task>/decisions.md (creating if missing, append-only)');
 
   const verdictSkill = readFileSync(join(REPO_ROOT, 'skills/verdict/SKILL.md'), 'utf8');
   const missingTestLine = verdictSkill.split(/\r?\n/).find((line) => line.startsWith('4. **Missing Test:**'));
