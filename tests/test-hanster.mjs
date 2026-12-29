@@ -14,7 +14,7 @@ import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hook
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
 import { runInstall } from '../scripts/install.mjs';
-import { detectTools, readCodexQuota, recommend } from '../scripts/model-router.mjs';
+import { detectTools, formatReport, readCodexQuota, recommend } from '../scripts/model-router.mjs';
 import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -1910,18 +1910,19 @@ await test('model-router reads Codex quota tails, handles resets/fallbacks, and 
 
     const qHealthy = {
       status: 'ok',
-      fiveHour: { usedPercent: 32, windowMinutes: 300, resetsAt: future5h, expired: false },
-      weekly: { usedPercent: 18, windowMinutes: 10080, resetsAt: futureWeek, expired: false },
+      timestamp: '2026-12-29T11:30:00Z',
+      fiveHour: { usedPercent: 32, resetsAt: future5h, expired: false },
+      weekly: { usedPercent: 18, resetsAt: futureWeek, expired: false },
     };
     const qHigh5h = {
       status: 'ok',
-      fiveHour: { usedPercent: 80, windowMinutes: 300, resetsAt: future5h, expired: false },
-      weekly: { usedPercent: 20, windowMinutes: 10080, resetsAt: futureWeek, expired: false },
+      fiveHour: { usedPercent: 80, resetsAt: future5h, expired: false },
+      weekly: { usedPercent: 20, resetsAt: futureWeek, expired: false },
     };
     const qHighWeekly = {
       status: 'ok',
-      fiveHour: { usedPercent: 10, windowMinutes: 300, resetsAt: future5h, expired: false },
-      weekly: { usedPercent: 90, windowMinutes: 10080, resetsAt: futureWeek, expired: false },
+      fiveHour: { usedPercent: 10, resetsAt: future5h, expired: false },
+      weekly: { usedPercent: 90, resetsAt: futureWeek, expired: false },
     };
     const qUnknown = { status: 'unknown', fiveHour: null, weekly: null };
 
@@ -1981,6 +1982,22 @@ await test('model-router reads Codex quota tails, handles resets/fallbacks, and 
     const recCodexUnknown = recommend({ workType: 'complex', tools: noNeonCodexOnly, codexQuota: qUnknown });
     assert.equal(recCodexUnknown.subscription, 'codex');
     assert.match(recCodexUnknown.reason, /unknown/i);
+
+    // formatReport includes local-time snapshot timestamp when status is ok, and omits it when unknown
+    const okFormatted = formatReport({
+      workType: 'complex',
+      tools: allTools,
+      quotas: { codex: qHealthy, claude: 'check /usage', antigravity: 'available' },
+      recommendation: recommend({ workType: 'complex', tools: allTools, codexQuota: qHealthy }),
+    });
+    assert.match(okFormatted, /Codex quota:[^\n]*snapshot from \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}/);
+    const unknownFormatted = formatReport({
+      workType: 'complex',
+      tools: allTools,
+      quotas: { codex: qUnknown, claude: 'check /usage', antigravity: 'available' },
+      recommendation: recUnknown,
+    });
+    assert.doesNotMatch(unknownFormatted, /snapshot from/);
 
     // No tools at all -> graceful none
     const recNone = recommend({ workType: 'routine', tools: noTools, codexQuota: qUnknown });

@@ -19,8 +19,8 @@ If you only use one subscription, pick effort by work type instead of switching 
 
 | Setup | Work type | Subscription | Model | Effort | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **Codex-only** | Routine / Complex / Review | Codex | Default (routine) / Strongest (complex, review) | `medium` / `xhigh` / `xhigh` | Check Codex 5-hour and weekly limits before `xhigh`; step down to `high` or wait for reset when low. |
-| **Claude-only** | Routine / Complex / Review | Claude Code | Sonnet (routine) / Opus or `opusplan` (complex, review) | `default` / `high` / `high` | Check `/usage` first; use `opusplan` mode or a subagent with a pinned model for heavy steps. |
+| **Codex-only** | Routine / Complex / Review | Codex | Default (routine) / Strongest (complex, review) | `medium` / `xhigh` / `xhigh` | Check Codex 5-hour and weekly limits before `xhigh`; step down to `high` or wait for reset when low. Start a fresh session for independent reviews and after two failed attempts on a hard bug. |
+| **Claude-only** | Routine / Complex / Review | Claude Code | Sonnet (routine) / Opus or `opusplan` (complex, review) | `default` / `high` / `high` | Check `/usage` first; use `opusplan` mode or a subagent with a pinned model for heavy steps. Start a fresh session for independent reviews and after two failed attempts on a hard bug. |
 | **Antigravity-only** | Routine / Complex / Review | Antigravity | Neon | `high` / `high` / `high` | Start a fresh session for independent reviews and after two failed attempts on a hard bug. |
 
 ## Check Quota Before Starting

@@ -43,15 +43,9 @@ function readFileTail(filePath, maxBytes) {
     const size = fstatSync(fd).size;
     if (size <= 0) return '';
     const start = Math.max(0, size - maxBytes);
-    const len = size - start;
-    const buf = Buffer.allocUnsafe(len);
-    let offset = 0;
-    while (offset < len) {
-      const n = readSync(fd, buf, offset, len - offset, start + offset);
-      if (n <= 0) break;
-      offset += n;
-    }
-    const text = buf.subarray(0, offset).toString('utf8');
+    const buf = Buffer.allocUnsafe(size - start);
+    const bytesRead = readSync(fd, buf, 0, buf.length, start);
+    const text = buf.subarray(0, bytesRead).toString('utf8');
     if (start > 0) {
       const firstNewline = text.indexOf('\n');
       return firstNewline >= 0 ? text.slice(firstNewline + 1) : '';
@@ -66,16 +60,15 @@ function readFileTail(filePath, maxBytes) {
   }
 }
 
-function parseWindow(raw, nowMs, defaultMinutes) {
+function parseWindow(raw, nowMs) {
   if (!raw || typeof raw !== 'object') return null;
   const rawUsed = Number(raw.used_percent);
   if (!Number.isFinite(rawUsed)) return null;
   const resetsAt = typeof raw.resets_at === 'number' && Number.isFinite(raw.resets_at) ? raw.resets_at : null;
   const expired = resetsAt !== null && resetsAt * 1000 <= nowMs;
   const usedPercent = expired ? 0 : rawUsed;
-  const windowMinutes = Number.isFinite(Number(raw.window_minutes)) ? Number(raw.window_minutes) : defaultMinutes;
   const resetsAtIso = resetsAt !== null ? new Date(resetsAt * 1000).toISOString() : null;
-  return { usedPercent, rawUsedPercent: rawUsed, windowMinutes, resetsAt, resetsAtIso, expired };
+  return { usedPercent, resetsAt, resetsAtIso, expired };
 }
 
 function parseTimestampMs(raw, fallbackMs) {
@@ -134,8 +127,8 @@ export function readCodexQuota(homeDir = homedir(), { nowMs = Date.now(), maxFil
     return { status: 'unknown', sourceFile: null, timestamp: null, fiveHour: null, weekly: null };
   }
 
-  const fiveHour = parseWindow(best.rl.primary, nowMs, 300);
-  const weekly = parseWindow(best.rl.secondary, nowMs, 10080);
+  const fiveHour = parseWindow(best.rl.primary, nowMs);
+  const weekly = parseWindow(best.rl.secondary, nowMs);
   if (!fiveHour) {
     return { status: 'unknown', sourceFile: null, timestamp: null, fiveHour: null, weekly: null };
   }
@@ -185,15 +178,13 @@ export function detectTools({
   const codex = findInPath('codex', { pathEnv, platform, pathExt });
   const claude = findInPath('claude', { pathEnv, platform, pathExt });
   const agy = findInPath('agy', { pathEnv, platform, pathExt });
-  const agyDir = join(homeDir, '.gemini', 'antigravity');
-  const hasAgyDir = existsSync(agyDir);
+  const hasAgyDir = existsSync(join(homeDir, '.gemini', 'antigravity'));
 
   return {
     codex,
     claude,
     agy,
     antigravity: Boolean(agy) || hasAgyDir,
-    antigravityDir: hasAgyDir ? agyDir : null,
   };
 }
 
@@ -356,6 +347,17 @@ function formatWindow(label, win) {
   return `${label} ${win.usedPercent}% used (${resetText})`;
 }
 
+function formatLocalTimestamp(raw) {
+  if (!raw) return null;
+  const d = new Date(raw);
+  if (!Number.isFinite(d.getTime())) return String(raw);
+  const pad = (n) => String(n).padStart(2, '0');
+  const offsetMin = -d.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const absMin = Math.abs(offsetMin);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${sign}${pad(Math.floor(absMin / 60))}:${pad(absMin % 60)}`;
+}
+
 export function formatReport(report) {
   const { workType, tools, quotas, recommendation } = report;
   const toolParts = [
@@ -363,8 +365,9 @@ export function formatReport(report) {
     `codex=${tools.codex ? 'installed' : 'missing'}`,
     `claude=${tools.claude ? 'installed' : 'missing'}`,
   ];
+  const snapshotText = quotas.codex.timestamp ? `, snapshot from ${formatLocalTimestamp(quotas.codex.timestamp)}` : '';
   const codexLine = quotas.codex.status === 'ok'
-    ? `${formatWindow('5-hour', quotas.codex.fiveHour)}, ${formatWindow('weekly', quotas.codex.weekly)}`
+    ? `${formatWindow('5-hour', quotas.codex.fiveHour)}, ${formatWindow('weekly', quotas.codex.weekly)}${snapshotText}`
     : 'unknown (no recent codex rate_limits entry found)';
   const recLabel = recommendation.subscription === 'none'
     ? 'none (no supported tool detected)'
