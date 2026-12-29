@@ -1,14 +1,15 @@
 // Thin re-export barrel for Hanster Suite hook helpers (Claude Code, Codex, Antigravity, OpenCode).
 //
 // Fail-open vs fail-closed contract per hook:
-// - hooks/session-context.mjs:       Fail-open (`{}`) on empty/malformed stdin or internal error.
-// - hooks/guard-secrets.mjs:         Fail-open (`{}`) on empty/malformed stdin or internal error.
-// - hooks/guard-delete-outside.mjs:  Fail-open (`{}`) on empty/malformed stdin or internal error.
-// - hooks/guard-protected-push.mjs:  Fail-open (`{}`) on empty/malformed stdin or internal error.
-// - hooks/guard-headless-agents.mjs: Fail-closed on empty/malformed stdin, unreadable/unverified scripts,
-//                                    depth overflow, or internal error (asks on Claude Code, denies on Codex
-//                                    and Antigravity, and emits dual-client deny+ask when client is unknown).
-// - hooks/opencode-guards.mjs:       Runs the four PreToolUse guards in-process (throws to deny); wrapper errors fail open.
+// - hooks/session-context.mjs:         Fail-open (`{}`) on empty/malformed stdin or internal error.
+// - hooks/guard-secrets.mjs:           Fail-open (`{}`) on empty/malformed stdin or internal error.
+// - hooks/guard-delete-outside.mjs:    Fail-open (`{}`) on empty/malformed stdin or internal error.
+// - hooks/guard-protected-push.mjs:    Fail-open (`{}`) on empty/malformed stdin or internal error.
+// - hooks/guard-install-isolation.mjs: Fail-open (`{}`) on empty/malformed stdin or internal error.
+// - hooks/guard-headless-agents.mjs:   Fail-closed on empty/malformed stdin, unreadable/unverified scripts,
+//                                      depth overflow, or internal error (asks on Claude Code, denies on Codex
+//                                      and Antigravity, and emits dual-client deny+ask when client is unknown).
+// - hooks/opencode-guards.mjs:         Runs the five PreToolUse guards in-process (throws to deny); wrapper errors fail open.
 export {
   denyInsteadOfAsk,
   detectExplicitClient,
@@ -26,6 +27,7 @@ export {
 } from './lib/io.mjs';
 
 export {
+  dropRedirects,
   findShellCArg,
   parseGitInvocation,
   SHELL_WORD_RE,

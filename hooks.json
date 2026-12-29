@@ -33,6 +33,11 @@
           },
           {
             "type": "command",
+            "command": "node ./hooks/guard-install-isolation.mjs",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "node ./hooks/guard-headless-agents.mjs",
             "timeout": 5
           }

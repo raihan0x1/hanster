@@ -21,9 +21,9 @@ const SCRIPTS_DIR = join(ROOT, 'skills/recast/scripts');
 const runNode = (...args) =>
   execFileSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8' });
 
-const spawnNode = (args, { env = process.env } = {}) =>
+const spawnNode = (args, { env = process.env, cwd = ROOT } = {}) =>
   new Promise((resolvePromise) => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -579,17 +579,20 @@ export async function runRecastCoreTests() {
     writeFileSync(goodEvidencePath, JSON.stringify(goodEvidence));
     writeFileSync(badEvidencePath, JSON.stringify({ ...goodEvidence, wiring_dropped: 2, critic_verdict: 'fix' }));
 
+    const isolatedHome = join(work, 'isolated-home');
+    mkdirSync(isolatedHome, { recursive: true });
+    const isolatedOpts = { cwd: isolatedHome, env: { ...process.env, HOME: isolatedHome, USERPROFILE: isolatedHome } };
     const quality = [join(SCRIPTS_DIR, 'privacy-gate.mjs'), 'check-quality', '--json'];
-    const missingPlan = await spawnNode([...quality, '--evidence', goodEvidencePath]);
+    const missingPlan = await spawnNode([...quality, '--evidence', goodEvidencePath], isolatedOpts);
     assert.equal(missingPlan.code, 2);
     assert.match(missingPlan.stderr, /--plan/);
-    const passProc = await spawnNode([...quality, '--plan', planPath, '--evidence', goodEvidencePath]);
+    const passProc = await spawnNode([...quality, '--plan', planPath, '--evidence', goodEvidencePath], isolatedOpts);
     assert.equal(passProc.code, 0);
     assert.equal(JSON.parse(passProc.stdout).verdict, 'PASS');
     assert.equal(JSON.parse(passProc.stdout).target, 'app');
 
     const receipt = [...quality, '--plan', planPath, '--evidence', goodEvidencePath, '--snapshot', keptSnap];
-    assert.equal((await spawnNode(receipt)).code, 0);
+    assert.equal((await spawnNode(receipt, isolatedOpts)).code, 0);
     assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS, current/);
     const later = new Date(Date.now() + 60_000);
     utimesSync(join(keptUi, 'Card.tsx'), later, later);
@@ -597,11 +600,11 @@ export async function runRecastCoreTests() {
     // Reset future mtime to now, refresh QA receipt, then verify deleting a file AND reverting a file (even with old mtime) both mark QA stale.
     const now = new Date();
     utimesSync(join(keptUi, 'Card.tsx'), now, now);
-    assert.equal((await spawnNode(receipt)).code, 0);
+    assert.equal((await spawnNode(receipt, isolatedOpts)).code, 0);
     assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS, current/);
     rmSync(join(keptUi, 'card.css'));
     assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: PASS is stale.*1 file/, 'deleting a file after QA must mark QA stale');
-    assert.equal((await spawnNode(receipt)).code, 0);
+    assert.equal((await spawnNode(receipt, isolatedOpts)).code, 0);
     writeUi('client.ts', 'export const list = () => studio.get<Item[]>("/items");\n');
     const past = new Date(Date.now() - 60_000);
     utimesSync(join(keptUi, 'client.ts'), past, past);
@@ -611,10 +614,10 @@ export async function runRecastCoreTests() {
     assert.equal((await spawnNode([join(SCRIPTS_DIR, 'slop-scan.mjs'), keptUi, '--before', keptSnap, '--json'])).code, 0);
     assert.match((await scanKept('--kept', keptSnap, '--json')).tail, /QA: not run\./, 'new snapshot must invalidate stale .qa.json');
     // Snapshot path validation must reject missing files AND directories.
-    assert.equal((await spawnNode([...receipt.slice(0, -1), join(work, 'missing.json')])).code, 2, 'reject a receipt for an unknown snapshot');
-    assert.equal((await spawnNode([...receipt.slice(0, -1), keptUi])).code, 2, 'reject a directory passed to --snapshot');
+    assert.equal((await spawnNode([...receipt.slice(0, -1), join(work, 'missing.json')], isolatedOpts)).code, 2, 'reject a receipt for an unknown snapshot');
+    assert.equal((await spawnNode([...receipt.slice(0, -1), keptUi], isolatedOpts)).code, 2, 'reject a directory passed to --snapshot');
 
-    const failProc = await spawnNode([...quality, '--plan', planPath, '--evidence', badEvidencePath]);
+    const failProc = await spawnNode([...quality, '--plan', planPath, '--evidence', badEvidencePath], isolatedOpts);
     assert.equal(failProc.code, 1);
     assert.equal(JSON.parse(failProc.stdout).verdict, 'FAIL');
 

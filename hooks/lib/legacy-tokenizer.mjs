@@ -108,7 +108,7 @@ function commandName(token) {
   return token.replace(/^['"\\]+|['"]+$/g, '').replace(/^.*\//, '');
 }
 
-function dropRedirects(tokens) {
+export function dropRedirects(tokens) {
   const out = [];
   for (let i = 0; i < tokens.length; i++) {
     if (/^(\d*|&)[<>]/.test(tokens[i])) {
