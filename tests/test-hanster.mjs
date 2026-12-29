@@ -1108,6 +1108,29 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(multiAttemptLine, /before trying.*three to six criteria you can score/i, 'Forge step 4 must require three to six scorable criteria before trying');
   assert.match(multiAttemptLine, /score each attempt against each criterion/i, 'Forge step 4 must require scoring each attempt against each criterion');
   assert.doesNotMatch(multiAttemptLine, /judge|another model/i, 'Forge step 4 must not require a judge from another model');
+
+  const evolveSkill = readFileSync(join(REPO_ROOT, 'skills/evolve/SKILL.md'), 'utf8');
+  const personalModeMatch = evolveSkill.match(/## Personal Working-Style Mode \(`<handle>-mode`\)[\s\S]*$/);
+  assert.ok(personalModeMatch, 'evolve/SKILL.md must define a Personal Working-Style Mode (`<handle>-mode`) section');
+  const personalMode = personalModeMatch[0];
+  assert.match(personalMode, /recurring mistakes.*gate flow/i, 'Personal working-style mode must separate itself from evolve gate flow');
+  assert.match(personalMode, /one personal working-style skill named `<handle>-mode`/i, 'Mode must create or update one <handle>-mode skill');
+  assert.match(personalMode, /if it exists, update it.*never create a second/i, 'Mode must update an existing skill and never create a second one');
+  assert.match(personalMode, /chat history from this workspace only/i, 'Mode must mine chat history from this workspace only');
+  assert.match(personalMode, /2–4 weeks or.*since.*last changed/i, 'Mode must scope history to 2-4 weeks or since last changed');
+  for (const area of [/answer style/i, /delegation habits/i, /verification standards/i, /code and prose discipline/i, /git and PR process/i]) {
+    assert.match(personalMode, area, `Mode must look for pattern area: ${area}`);
+  }
+  assert.match(personalMode, /at least twice/i, 'Mode must record a new pattern only if it appears at least twice');
+  assert.match(personalMode, /1–2 multiple-choice questions.*one open question/i, 'Mode must ask 1-2 multiple-choice questions then one open question');
+  assert.match(personalMode, /short and operational/i, 'Mode must keep the skill short and operational');
+  assert.match(personalMode, /reference other skills by path instead of copying/i, 'Mode must reference other skills by path instead of copying them');
+  assert.match(personalMode, /add a section only when.*non-default rule/i, 'Mode must add sections only for non-default rules');
+  assert.match(personalMode, /not auto-activated and is invoked explicitly/i, 'Mode must keep the skill explicitly invoked, not auto-activated');
+  assert.match(personalMode, /user review/i, 'Mode must have the user review the result');
+  assert.match(personalMode, /branch or PR.*never.*directly to `main`/i, 'Mode must land via a branch or PR, never directly on main');
+  assert.match(personalMode, /whichever skill folder the user's agent uses/i, 'Mode must use agent-neutral skill placement');
+  assert.doesNotMatch(personalMode, /\bcursor\b|\.cursor|AskQuestion|create-skill|unslop|agent-transcripts|poteto-mode/i, 'Mode must not require Cursor-specific tools, skills, or folders');
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);
