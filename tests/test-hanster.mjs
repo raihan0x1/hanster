@@ -1191,7 +1191,7 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(evolveAblationLine, 'evolve/SKILL.md section 3 must define a Rule ablation test bullet');
   assert.match(evolveAblationLine, /run this only when the user asks for it, and only after the number of runs and their estimated cost are approved, per the Stop Point quota rule in `rules\/AGENTS\.md`/i, 'Rule ablation must run only on user request and only after run count and estimated cost are approved');
   assert.match(evolveAblationLine, /replay the user's real tasks, mined from old sessions via \[session-sources\.md\]\(\.\/references\/session-sources\.md\), not invented ones/i, 'Rule ablation must use real tasks mined from old sessions, not invented ones');
-  assert.match(evolveAblationLine, /on the weakest model the user actually runs/i, 'Rule ablation must test on the weakest model the user actually runs');
+  assert.match(evolveAblationLine, /on the weakest model the user actually runs; ask the user which models they run if it is not known/i, 'Rule ablation must test on the weakest model the user actually runs and ask which models they run if unknown');
   assert.match(evolveAblationLine, /score each rule separately by comparing the same task with the rule and without it/i, 'Rule ablation must score each rule separately with and without the rule');
   assert.match(evolveAblationLine, /report results in separate categories, and keep `untested` \(no task exercised the rule\) apart from `no difference`/i, 'Rule ablation must report separate categories and keep untested apart from no difference');
   assert.match(evolveAblationLine, /a rule that is violated both with and without it becomes a hook or a test, per the gate ladder in section 2; it is not deleted/i, 'Rule ablation must turn a rule violated in both arms into a hook or test, not delete it');
@@ -1199,6 +1199,8 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.doesNotMatch(evolveAblationLine, /without (?:user |quota )?approval|may skip quota|skip(?:ping)? (?:the )?quota/i, 'Rule ablation must not allow running or removing without approval');
   assert.doesNotMatch(evolveAblationLine, /delete the rule|remove the rule automatically|automatically (?:delete|remove)/i, 'Rule ablation must not delete rules on its own');
   assert.doesNotMatch(evolveAblationLine, /invented tasks are|made-up tasks/i, 'Rule ablation must not fall back to invented tasks');
+  assert.match(evolveAblationLine, /build the no-rule variant in a temporary copy or worktree outside the repo, and never edit the real rule files \(`AGENTS\.md` and rules files\) during the test/i, 'Rule ablation must build the no-rule variant outside the repo and never edit the real rule files');
+  assert.doesNotMatch(evolveAblationLine, /edit `?AGENTS\.md`? directly|remove the rule from the real file|edit the real (?:rule )?files? (?:in place|directly)/i, 'Rule ablation must not edit the real rule files directly');
   assert.match(evolveSkill, /^\*License, modifications & credits:.*coleam00\/skills.*ablate-ai-layer.*\(MIT\).*NOTICE\.md.*\*$/m, 'evolve/SKILL.md footer must name coleam00/skills ablate-ai-layer (MIT)');
   const coleNotice = notice.match(/- \*\*`coleam00\/skills` \(`ablate-ai-layer`\)\*\*[\s\S]*?(?=\n- \*\*|\n\n)/);
   assert.ok(coleNotice, 'NOTICE.md must credit coleam00/skills ablate-ai-layer');
