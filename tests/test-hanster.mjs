@@ -1065,6 +1065,11 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(decisionNotesLine.includes('.scratch/<task>/decisions.md'), 'Decision notes must name .scratch/<task>/decisions.md');
   assert.match(decisionNotesLine, /separate from the issue tracker/i, 'Decision notes must stay separate from the issue tracker');
   assert.doesNotMatch(decisionNotesLine, /existing tracker/i, 'Decision notes must not be placed in the issue tracker');
+  assert.match(decisionNotesLine, /decision points only.*not every action/i, 'Decision notes must log decision points only, not every action');
+  assert.match(decisionNotesLine, /evidence pointer.*path, command, or commit.*not prose/i, 'Decision notes must require an evidence pointer (path, command, or commit, not prose)');
+  assert.match(decisionNotesLine, /and the result/i, 'Decision notes must include the result');
+  assert.match(decisionNotesLine, /append-only.*never edit or delete earlier lines/i, 'Decision notes must be append-only and never edit or delete earlier lines');
+  assert.match(decisionNotesLine, /new line that names the line it corrects/i, 'Decision notes must fix mistakes with a new line naming the corrected line');
 
   const returnReportLine = askSkill.split(/\r?\n/).find((line) => line.includes('Report when the user comes back:'));
   assert.ok(returnReportLine, 'ask-hanster/SKILL.md must define the return-report format');
