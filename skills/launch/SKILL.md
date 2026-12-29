@@ -13,16 +13,17 @@ Read [release-templates.md](./references/release-templates.md) for the PR body f
 ## 1. Pre-Launch Gate (Run Before Writing the PR)
 
 1. Confirm `prove` (real-artifact checks) and `verdict` (independent review) have passed on the latest commit; if tests or build are stale or failing, stop and fix first.
-2. Check active milestone or handoff pointers (`.recast/brief.md`, `docs/agents/tracker.md`, `docs/HANDOFF.md`) if present, and surface any remaining screens or slices before shipping.
-3. Check diff hygiene: ensure commits are logical and readable (if commit history is messy, propose a cleanup plan and ask before rewriting commits; verify identical tree hash before/after).
-4. Inspect `.github/pull_request_template.md` (if present) and respect repo conventions.
-5. Audit stale docs against the branch diff: scan `README`, `CHANGELOG`, `docs/`, `AGENTS.md`, skills, and CLI/help text for statements the change broke or claims that cannot be verified against the code. Report each as a finding (`file:line`, what is stale or unverified, suggested fix) rather than rewriting docs silently (see [release-templates.md](./references/release-templates.md#4-stale-docs-audit-pre-launch)).
+2. **Large or multi-purpose diffs only:** write a brief impact summary grouped by goal (not by file) and list existing code paths whose behavior changed even though their files are not in the diff (callers, shared config, defaults, schemas, hooks) — see [release-templates.md](./references/release-templates.md#impact-summary-large-or-multi-purpose-diffs-only). Skip this for small, single-purpose diffs.
+3. Check active milestone or handoff pointers (`.recast/brief.md`, `docs/agents/tracker.md`, `docs/HANDOFF.md`) if present, and surface any remaining screens or slices before shipping.
+4. Check diff hygiene: ensure commits are logical and readable (if commit history is messy, propose a cleanup plan and ask before rewriting commits; verify identical tree hash before/after).
+5. Inspect `.github/pull_request_template.md` (if present) and respect repo conventions.
+6. Audit stale docs against the branch diff: scan `README`, `CHANGELOG`, `docs/`, `AGENTS.md`, skills, and CLI/help text for statements the change broke or claims that cannot be verified against the code. Report each as a finding (`file:line`, what is stale or unverified, suggested fix) rather than rewriting docs silently (see [release-templates.md](./references/release-templates.md#4-stale-docs-audit-pre-launch)).
 
 ## 2. Write a High-Signal PR Body
 
 Keep prose plain, active, and scannable across three core sections:
 1. **Summary:** lead with the smallest visual that makes the change unmistakable (pseudocode, call tree, component tree, shallow file tree, or short Mermaid flow — not a wall of prose).
-2. **Evidence:** concrete Before/After proof (live screenshots for UI, real failing → passing test/CLI output, or measured numbers).
+2. **Evidence:** concrete Before/After proof (live screenshots for UI, real failing → passing test/CLI output, or measured numbers). Before writing the PR, match every number, "passes" claim, and before/after delta in the report and PR body against saved raw output (test logs, CLI output, screenshots, measurements) — values and rounding must match, with no extra runs; downgrade any claim without backing raw output to `unverified` and label it that way in the PR instead of rerunning or guessing (see [release-templates.md](./references/release-templates.md#1-pr-body-shape)).
 3. **Merge Danger:** classify explicitly as a **two-way door** (easy to revert) or **one-way door** (schema drop, external webhook/API contract, data mutation, irreversible side effect) and name the exact **blast radius**.
 
 ## 3. Babysit an Open PR (When Requested)

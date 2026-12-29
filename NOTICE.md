@@ -51,6 +51,12 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
 - **`bmad-code-org/BMAD-METHOD` (`bmad-eval`)** — https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/bmad-eval
   - **Copyright:** `Copyright (c) 2025 BMad Code, LLC`
   - **Synthesized concepts:** idea of checking skill triggering with a matrix across every installed skill to catch routing collisions (`skills/evolve/SKILL.md` section 3); the idea was adapted and rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
+- **`wanshuiyin/Auto-claude-code-research-in-sleep`** — https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep
+  - **Copyright:** `Copyright (c) 2026 wanshuiyin`
+  - **Synthesized concepts:** Claim-vs-raw-evidence check before writing the PR (`skills/launch/SKILL.md` and `skills/launch/references/release-templates.md`); rewritten in Hanster's words, not copied.
+- **`Neeeophytee/finding-unknowns-skills`** — https://github.com/Neeeophytee/finding-unknowns-skills
+  - **Copyright:** `Copyright (c) 2026 Neeeophytee`
+  - **Synthesized concepts:** Impact summary grouped by goal plus changed behavior on untouched code paths for large diffs (`skills/launch/SKILL.md` and `skills/launch/references/release-templates.md`); rewritten in Hanster's words, not copied.
 
 ### MIT Permission Notice (Applies to All MIT Works Listed in Section 2)
 
