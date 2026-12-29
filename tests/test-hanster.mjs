@@ -1151,6 +1151,81 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);
 });
 
+await test('brief contract: rules/AGENTS.md, ask-hanster sharpen, phase-boundaries handoff, and slice template stay aligned without duplication', () => {
+  const globalRule = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
+  const briefRuleLine = globalRule.split(/\r?\n/).find((line) => line.includes('Brief contract:'));
+  assert.ok(briefRuleLine, 'rules/AGENTS.md must define the Brief contract guardrail');
+  for (const required of [
+    /non-trivial\b.*agent-to-agent/i,
+    /the goal/i,
+    /pass\/fail done check/i,
+    /evidence to show/i,
+    /what is already known/i,
+    /real constraints/i,
+    /the method/i,
+    /step(?:s|\s+or\s+|\/)skill/i,
+    /name a skill only to override one choice or (?:to )?point at the next stage/i,
+    /(?:hold back|withhold)[^.;]*guessed cause[^.;]*until[^.;]*reproduc/i,
+    /\bAFK\b.*inferred from the goal/i,
+    /writes its own pass\/fail check/i,
+    /records it as an assumption/i,
+    /continues/i,
+    /otherwise[^.]*asks once[^.]*before starting/i,
+  ]) {
+    assert.match(briefRuleLine, required, `Brief contract missing required clause: ${required}`);
+  }
+  assert.doesNotMatch(
+    briefRuleLine,
+    /\bevery brief\b/i,
+    'Brief contract must scope to non-trivial and agent-to-agent briefs, not every brief'
+  );
+  assert.doesNotMatch(
+    briefRuleLine,
+    /then proceeds/i,
+    'Brief contract must not use ambiguous "then proceeds" wording'
+  );
+  assert.doesNotMatch(
+    briefRuleLine,
+    /leave out[^.;]*guessed cause/i,
+    'Brief contract must hold back guessed causes until reproduction instead of banning them outright'
+  );
+
+  const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
+  const sharpenLine = askSkill.split(/\r?\n/).find((line) => line.includes('Sharpen before big work:'));
+  assert.ok(sharpenLine, 'ask-hanster/SKILL.md must define a sharpen step before big work');
+  assert.match(sharpenLine, /before big work/i, 'Sharpen step must trigger before big work');
+  assert.match(sharpenLine, /deeper.*not bigger/i, 'Sharpen step must make the request deeper, not bigger');
+  assert.match(sharpenLine, /brief/i, 'Sharpen step must output the rewritten request as a brief');
+  assert.match(sharpenLine, /ready to send/i, 'Sharpen step must output a brief ready to send to an agent');
+  assert.match(sharpenLine, /rules\/AGENTS\.md/, 'Sharpen step must reference rules/AGENTS.md by name');
+
+  const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
+  const handoffLine = phaseBoundaries.split(/\r?\n/).find((line) => line.includes('**Handoff note**'));
+  assert.ok(handoffLine, 'phase-boundaries.md must define the Handoff note entry');
+  assert.match(handoffLine, /rules\/AGENTS\.md/, 'Handoff note must reference rules/AGENTS.md by name');
+  assert.match(handoffLine, /next skill/i, 'Handoff note must require naming the next skill');
+
+  for (const forbidden of [/leave out the method/i, /the method/i, /list of steps or skills/i, /step\/skill lists/i, /guessed cause/i]) {
+    assert.doesNotMatch(
+      askSkill,
+      forbidden,
+      `ask-hanster/SKILL.md must reference rules/AGENTS.md instead of repeating forbidden-list wording: ${forbidden}`
+    );
+    assert.doesNotMatch(
+      phaseBoundaries,
+      forbidden,
+      `phase-boundaries.md must reference rules/AGENTS.md instead of repeating forbidden-list wording: ${forbidden}`
+    );
+  }
+
+  const sliceTemplates = readFileSync(join(REPO_ROOT, 'skills/slice/references/slice-templates.md'), 'utf8');
+  const ticketMatch = sliceTemplates.match(/## 2\. Vertical Slice Ticket[\s\S]*$/);
+  assert.ok(ticketMatch, 'slice-templates.md must contain section 2 (Vertical Slice Ticket)');
+  const ticketSection = ticketMatch[0];
+  assert.match(ticketSection, /^-\s+\*\*Evidence to show:\*\*/m, 'Vertical slice ticket template must include an Evidence to show line');
+  assert.match(ticketSection, /^-\s+\*\*Constraints:\*\*/m, 'Vertical slice ticket template must include a Constraints line');
+});
+
 await test('check-suite enforces closing Next: handoffs and rejects unknown or mistyped slash commands', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hanster-next-check-'));
   try {
