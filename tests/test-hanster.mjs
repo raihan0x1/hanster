@@ -2,6 +2,7 @@
 // Behavioral tests for the Hanster Suite: check-suite, codebase-map, dual-protocol guard hooks, and 4-agent installer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,6 +12,7 @@ import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
 import { parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hooks/lib.mjs';
+import { scanPrivateData } from './private-data.mjs';
 import { checkSuite } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
 import { runInstall } from '../scripts/install.mjs';
@@ -28,6 +30,9 @@ for (const key of Object.keys(process.env)) {
     delete process.env[key];
   }
 }
+// Keep suite fixtures independent of per-machine privacy rules and CI secrets.
+delete process.env.HANSTER_PRIVATE_DATA;
+process.env.XDG_CONFIG_HOME = join(GUARDED_REPO, 'config');
 const results = [];
 
 async function test(name, fn) {
@@ -60,6 +65,61 @@ await test('check-suite invariants pass on repository', () => {
     'launch', 'prove', 'recast', 'repro', 'setup-hanster', 'slice',
     'verdict', 'xray',
   ]);
+});
+
+await test('private data scan covers tracked names, binary content and nested snapshots without disclosing matches', () => {
+  const root = mkdtempSync(join(tmpdir(), 'hanster-scan-'));
+  const env = { XDG_CONFIG_HOME: root, HANSTER_PRIVATE_DATA: '' };
+  const scan = () => scanPrivateData(root, env);
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    const account = 'synthetic-42';
+    const paths = ['/Users/', '/home/', 'C:\\Users\\'].map(prefix => prefix + account);
+    writeFileSync(join(root, 'README.md'), ['/Users/alice', '/home/dev', '/home/workspace', '/Users/Shared',
+      'C:\\Users\\Public', '/home/<name>', ...paths].join('\n'));
+    const snapshot = join(root, 'snapshot');
+    mkdirSync(snapshot);
+    writeFileSync(join(snapshot, 'file'), paths[0]);
+    assert.deepEqual(scan(), []);
+    assert.deepEqual(scanPrivateData(snapshot, env), ['file:1: home path']);
+    execFileSync('git', ['add', 'README.md'], { cwd: root });
+    assert.deepEqual(scan(), [7, 8, 9].map(n => `README.md:${n}: home path`));
+
+    const term = 'fixture+[42]';
+    const bytes = Buffer.from([0, 255, 1, 128]);
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    mkdirSync(join(root, 'hanster'));
+    const file = join(root, 'hanster/private-data.json');
+    writeFileSync(file, JSON.stringify({ terms: [term], sha256: [hash] }));
+    env.HANSTER_PRIVATE_DATA = JSON.stringify({ terms: ['mock-label'], sha256: [] });
+    mkdirSync(join(root, 'tests'));
+    writeFileSync(join(root, 'tests/data.bin'), bytes);
+    writeFileSync(join(root, 'tests', term), `\0MOCK-LABEL\n${hash.toUpperCase()}\n${term.toUpperCase()}`);
+    execFileSync('git', ['add', 'tests'], { cwd: root });
+    const result = scan().join('\n');
+    assert.match(result, /tests\/data.bin:1: private file hash/);
+    assert.match(result, /\[redacted file \d+\]:1: filename contains private term/);
+    assert.match(result, /:1: private term/);
+    assert.match(result, /:2: private hash/);
+    assert.match(result, /:3: private term/);
+    for (const value of [term, account, hash, 'mock-label']) assert.ok(!result.toLowerCase().includes(value));
+
+    if (process.platform !== 'win32') {
+      symlinkSync('../README.md', join(snapshot, 'outside'));
+      symlinkSync(paths[0], join(snapshot, 'target'));
+      assert.deepEqual(scanPrivateData(snapshot, env).sort(), ['file:1: home path', 'target:1: home path']);
+    }
+    const invalid = ['Invalid or unreadable private-data configuration'];
+    env.HANSTER_PRIVATE_DATA = term;
+    assert.deepEqual(scan(), invalid);
+    env.HANSTER_PRIVATE_DATA = '';
+    writeFileSync(file, JSON.stringify({ terms: [], sha256: [term] }));
+    assert.deepEqual(scan(), invalid);
+    writeFileSync(file, term);
+    assert.deepEqual(scan(), invalid);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 await test('codebase-map extracts multi-language symbols, prioritizes shared dirs, and skips tests/node_modules', () => {

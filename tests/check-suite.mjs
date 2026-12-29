@@ -2,6 +2,7 @@
 // Enforces Hanster Suite structural invariants across all shipped skills, manifests, hooks, and references.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { scanPrivateData } from './private-data.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 
@@ -80,7 +81,7 @@ function checkRecastCleanliness(recastDir, errors) {
   walk(recastDir);
 }
 
-function checkRelativeLinks(filePath, errors) {
+function checkRelativeLinks(filePath, errors, docRel) {
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
   for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
@@ -88,7 +89,7 @@ function checkRelativeLinks(filePath, errors) {
     if (!target || /^(https?:|mailto:|#)/.test(target)) continue;
     const resolved = resolve(dir, target);
     if (!existsSync(resolved)) {
-      errors.push(`Broken relative link in ${filePath}: "${target}"`);
+      errors.push(`Broken relative link in ${docRel}: "${target}"`);
     }
   }
 }
@@ -158,7 +159,9 @@ function checkNextHandoff(slug, rawMd, shippedSet, errors) {
 }
 
 export function checkSuite(root = REPO_ROOT) {
-  const errors = [];
+  // Structural diagnostics can quote filenames or excerpts from invalid files.
+  const errors = scanPrivateData(root);
+  if (errors.length) return { ok: false, shipped: [], errors };
   const skillsDir = join(root, 'skills');
   const shipped = existsSync(skillsDir)
     ? readdirSync(skillsDir).filter((d) => !d.startsWith('.') && existsSync(join(skillsDir, d, 'SKILL.md'))).sort()
@@ -303,7 +306,7 @@ export function checkSuite(root = REPO_ROOT) {
   // Check relative links in root and user-facing docs
   for (const docRel of ['README.md', 'NOTICE.md', 'docs/panduan.md', 'docs/installation.md']) {
     const docPath = join(root, docRel);
-    if (existsSync(docPath)) checkRelativeLinks(docPath, errors);
+    if (existsSync(docPath)) checkRelativeLinks(docPath, errors, docRel);
   }
 
   if (agyHooks) {
