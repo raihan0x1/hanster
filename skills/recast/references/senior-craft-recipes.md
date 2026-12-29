@@ -7,29 +7,22 @@ Load for the **Phase 2 polish plan and Phase 3 implementation** of `recast`. Imp
 ## 1. Motion Physics & High-Craft Micro-Interactions
 
 ### A. Frequency Gate (Every Animation Earns Its Existence)
-| Frequency | Rule |
-|---|---|
-| `100+/day` (keyboard shortcuts, `Cmd+K` palette, lateral tab content swap) | **`0ms` instant.** Animation slows down daily muscle memory. |
-| `Tens/day` (button press, row hover, filter clicks) | Press `scale(0.96)` in `150ms --ease-out`; hover color/surface `120-150ms` gated by `@media (hover: hover) and (pointer: fine)`. |
-| `Occasional` (dropdowns, popovers, dialogs, drawers, toasts, icon swaps, checkboxes) | Enter `200-250ms` (modals/drawers up to `350-400ms`), **exit shorter** (`150ms`), interruptible CSS transitions or `bounce: 0` springs. |
-| `Rare / first-run` (onboarding, empty reveal, milestone completion) | Stagger semantic chunks `30-50ms` (capped `<= 300ms` total); subtle anticipation, follow-through, natural arcs, or `bounce: 0.15` spring allowed. |
+Use the [shared timings and reduced-motion contract](./patterns-motion.md). Keep 100+/day shortcuts and lateral content swaps instant. For occasional overlays, use an interruptible transition from the trigger. Reserve staged entrances for first-run explanations.
 
 ### B. Motion Tokens, Press Physics & Square Icon Button Variant
 Use custom easing curves instead of `ease-in`, name exact transitioned properties instead of `transition: all`, and keep cards free of `hover:scale-*` jitter. Include a dedicated **square `size="icon"` button** (`h-8 w-8 p-0`) so icon actions share identical geometry across table rows and toolbars.
 
 ```css
 :root {
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
-
-.ui-btn {
-  transition: transform 150ms var(--ease-out), background-color 140ms ease,
-              border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
-}
 @media (prefers-reduced-motion: no-preference) {
-  .ui-btn:not(:disabled):active { transform: scale(0.96); }
+  .ui-btn {
+    transition: transform 120ms var(--ease-out), background-color 200ms var(--ease-out),
+                border-color 200ms var(--ease-out), color 200ms var(--ease-out);
+  }
+  .ui-btn:not(:disabled):active { transform: scale(0.97); }
 }
 ```
 
@@ -49,7 +42,7 @@ Use custom easing curves instead of `ease-in`, name exact transitioned propertie
 6. **Number pop-in & tabular stability:** Apply `font-variant-numeric: tabular-nums` to all figures; use subtle vertical pop-in (`translateY(4px) opacity(0) -> 0/1`, `180ms`) on live updates without blocking input.
 7. **Custom instant tooltips (`[data-instant]`):** First hover waits `~350ms`; once open, moving to adjacent toolbar/row icons opens tooltips in **`0ms`** (`transition-duration: 0ms`) with crisp high-contrast styling -- replacing slow native `title="..."` tooltips.
 8. **Stage the focus & flush theme toggles:** Dim background via subtle `dialog::backdrop` scrim when modals/command palettes open; suppress transitions during theme toggles via temporary `*{transition:none!important}` + `void document.body.offsetHeight` flush + double `requestAnimationFrame`.
-9. **Scoped `prefers-reduced-motion`:** Retain `80-100ms` opacity/color state feedback while dropping translate, scale, blur, and stagger.
+9. **Scoped `prefers-reduced-motion`:** Apply the final color and state immediately. Remove travel, blur, delays and stagger.
 
 ---
 

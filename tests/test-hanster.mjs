@@ -1187,6 +1187,27 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(bmadNotice, 'NOTICE.md must credit BMAD-METHOD bmad-eval');
   assert.match(bmadNotice[0], /Copyright \(c\) 2025 BMad Code, LLC/, 'BMAD NOTICE entry must keep its copyright line');
   assert.match(bmadNotice[0], /LICENSE is MIT/, 'BMAD NOTICE entry must state MIT');
+  const evolveAblationLine = evolveSec3.split(/\r?\n/).find((line) => line.startsWith('- **Rule ablation test:**'));
+  assert.ok(evolveAblationLine, 'evolve/SKILL.md section 3 must define a Rule ablation test bullet');
+  assert.match(evolveAblationLine, /run this only when the user asks for it, and only after the number of runs and their estimated cost are approved, per the Stop Point quota rule in `rules\/AGENTS\.md`/i, 'Rule ablation must run only on user request and only after run count and estimated cost are approved');
+  assert.match(evolveAblationLine, /replay the user's real tasks, mined from old sessions via \[session-sources\.md\]\(\.\/references\/session-sources\.md\), not invented ones/i, 'Rule ablation must use real tasks mined from old sessions, not invented ones');
+  assert.match(evolveAblationLine, /on the weakest model the user actually runs; ask the user which models they run if it is not known/i, 'Rule ablation must test on the weakest model the user actually runs and ask which models they run if unknown');
+  assert.match(evolveAblationLine, /score each rule separately by comparing the same task with the rule and without it/i, 'Rule ablation must score each rule separately with and without the rule');
+  assert.match(evolveAblationLine, /report results in separate categories, and keep `untested` \(no task exercised the rule\) apart from `no difference`/i, 'Rule ablation must report separate categories and keep untested apart from no difference');
+  assert.match(evolveAblationLine, /a rule that is violated both with and without it becomes a hook or a test, per the gate ladder in section 2; it is not deleted/i, 'Rule ablation must turn a rule violated in both arms into a hook or test, not delete it');
+  assert.match(evolveAblationLine, /removing a rule is only a proposal, presented in section 4 and applied only after the user's explicit approval/i, 'Rule ablation must present rule removal as a proposal applied only after explicit user approval');
+  assert.doesNotMatch(evolveAblationLine, /without (?:user |quota )?approval|may skip quota|skip(?:ping)? (?:the )?quota/i, 'Rule ablation must not allow running or removing without approval');
+  assert.doesNotMatch(evolveAblationLine, /delete the rule|remove the rule automatically|automatically (?:delete|remove)/i, 'Rule ablation must not delete rules on its own');
+  assert.doesNotMatch(evolveAblationLine, /invented tasks are|made-up tasks/i, 'Rule ablation must not fall back to invented tasks');
+  assert.match(evolveAblationLine, /build the no-rule variant in a temporary copy or worktree outside the repo, and never edit the real rule files \(`AGENTS\.md` and rules files\) during the test/i, 'Rule ablation must build the no-rule variant outside the repo and never edit the real rule files');
+  assert.doesNotMatch(evolveAblationLine, /edit `?AGENTS\.md`? directly|remove the rule from the real file|edit the real (?:rule )?files? (?:in place|directly)/i, 'Rule ablation must not edit the real rule files directly');
+  assert.match(evolveSkill, /^\*License, modifications & credits:.*coleam00\/skills.*ablate-ai-layer.*\(MIT\).*NOTICE\.md.*\*$/m, 'evolve/SKILL.md footer must name coleam00/skills ablate-ai-layer (MIT)');
+  const coleNotice = notice.match(/- \*\*`coleam00\/skills` \(`ablate-ai-layer`\)\*\*[\s\S]*?(?=\n- \*\*|\n\n)/);
+  assert.ok(coleNotice, 'NOTICE.md must credit coleam00/skills ablate-ai-layer');
+  assert.match(coleNotice[0], /502ed5557c482435bb732397a75de129950ab4cf/, 'coleam00 NOTICE entry must link the pinned source commit');
+  assert.match(coleNotice[0], /\*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`/, 'coleam00 NOTICE entry must keep its copyright line');
+  assert.match(coleNotice[0], /adapted and rewritten in Hanster's own words, no text copied/, 'coleam00 NOTICE entry must state adapted and rewritten, no text copied');
+  assert.match(coleNotice[0], /License checked 2026-12-29: repository LICENSE is MIT/, 'coleam00 NOTICE entry must state MIT and the check date');
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);
@@ -1378,6 +1399,30 @@ await test('check-suite enforces closing Next: handoffs and rejects unknown or m
     const brokenDocRes = checkSuite(dir);
     assert.equal(brokenDocRes.ok, false);
     assert.ok(brokenDocRes.errors.some((e) => e.includes('Broken relative link') && e.includes('does-not-exist.md')));
+
+    // 9. Recast cleanliness guard rejects JSON/JSONL/HTML/image files and any shots directory
+    writeFileSync(panduanPath, readFileSync(join(REPO_ROOT, 'docs/panduan.md'), 'utf8'));
+    for (const [rel, isDir] of [
+      ['skills/recast/sample.html', false],
+      ['skills/recast/references/preview.png', false],
+      ['skills/recast/references/hero.webp', false],
+      ['skills/recast/references/photo.jpeg', false],
+      ['skills/recast/references/thumb.jpg', false],
+      ['skills/recast/index.json', false],
+      ['skills/recast/scores.jsonl', false],
+      ['skills/recast/shots', true],
+    ]) {
+      const target = join(dir, rel);
+      if (isDir) mkdirSync(target, { recursive: true });
+      else writeFileSync(target, 'artifact\n');
+      const dirtyRes = checkSuite(dir);
+      assert.equal(dirtyRes.ok, false, `Expected checkSuite to reject ${rel}`);
+      assert.ok(
+        dirtyRes.errors.some((e) => e.includes('skills/recast/')),
+        `Expected skills/recast/ cleanliness error for ${rel}, got:\n${dirtyRes.errors.join('\n')}`
+      );
+      rmSync(target, { recursive: true, force: true });
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

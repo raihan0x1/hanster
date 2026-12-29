@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import {
+  copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync,
+  realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { withBrowser } from '../skills/recast/scripts/playwright-env.mjs';
 import { browserCommand } from '../skills/recast/scripts/preview.mjs';
 import { evaluateQualityGate } from '../skills/recast/scripts/privacy-gate.mjs';
 
@@ -18,6 +22,197 @@ export async function runWorkflowTests(browser, probe) {
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send('DOMStorage.enable');
+    // Exercise the capture pipeline on a temporary page with two distinct grounds.
+    const sample = join(root, 'sample page.html');
+    writeFileSync(sample, `<!doctype html><meta name="viewport" content="width=device-width">
+      <style>
+        body { margin: 0; font-size: 16px }
+        h1 { font-size: clamp(48px, 7vw, 96px) }
+        section { padding: 20px; min-height: 100vh; background: white }
+        section + section { background: black; color: white }
+        button:hover { color: red }
+        @media (prefers-reduced-motion: no-preference) { button { transition: color 120ms linear } }
+      </style>
+      <section><h1>Sample</h1><button onclick="this.hidden=true">Hide</button></section>
+      <section><h2>Detail</h2></section>
+      <script>onscroll = () => document.querySelector('h2').style.opacity = scrollY ? '.8' : '1'</script>`);
+    const refs = join(root, 'refs');
+    const motion = join(root, 'motion');
+    const capture = run('ref-capture', '--files', sample, '--out', refs);
+    assert.equal(capture.status, 0, capture.stderr);
+    const [metrics] = JSON.parse(readFileSync(join(refs, 'ref-metrics.json'))).references;
+    assert.equal(metrics.mobileToDesktop, 0.5);
+    assert.equal(metrics.desktop.type.displayToBody, 6);
+    assert.equal(metrics.mobile.spacing.at(-1).padding, '20px');
+    assert.deepEqual(metrics.desktop.polarity.slice(-2), ['light', 'dark']);
+    assert.ok(metrics.desktop.motion.some(item => item.duration === '0.12s'));
+    assert.ok(metrics.desktop.hoverDelta.includes('color'));
+    assert.ok(metrics.desktop.scrollDelta.every(item => item.changed > 0));
+    const film = run('motion-capture', '--url', sample, '--out', motion, '--interact', 'button');
+    assert.equal(film.status, 0, film.stderr);
+    const { contexts, failures } = JSON.parse(readFileSync(join(motion, 'motion-report.json')));
+    assert.deepEqual(failures, []);
+    assert.deepEqual(Object.keys(contexts), ['desktop', 'mobile', 'reduced']);
+    for (const [name, { frames, filmstrip }] of Object.entries(contexts)) {
+      assert.ok(frames.every(frame => frame.reduced === (name === 'reduced')));
+      assert.ok(frames.find(frame => frame.label === 'scroll-80').scrollY > frames.find(frame => frame.label === 'scroll-40').scrollY);
+      assert.equal(frames.at(-1).visible.controls, 0);
+      assert.equal(readFileSync(join(motion, filmstrip)).toString('ascii', 1, 4), 'PNG');
+    }
+    const sheet = join(root, 'sheet.jpg');
+    const compare = run('compare-sheet', '--refs', ['desktop', 'mobile'].map(k => join(refs, metrics[k].screenshot)).join(','),
+      '--build', ['desktop', 'mobile'].map(k => join(motion, contexts[k].frames[1].file)).join(','), '--out', sheet);
+    assert.equal(compare.status, 0, compare.stderr);
+    assert.equal(readFileSync(sheet).readUInt16BE(0), 0xffd8);
+
+    // ref-capture input validation: --urls accepts only http(s), --files accepts only existing local files.
+    const badOut = join(root, 'bad-refs');
+    for (const badUrl of [pathToFileURL(sample).href, 'javascript:alert(1)', 'data:text/html,<h1>x</h1>']) {
+      const res = run('ref-capture', '--urls', badUrl, '--out', badOut);
+      assert.equal(res.status, 2, `ref-capture --urls must reject ${badUrl}`);
+      assert.match(res.stderr, /http:|https:|scheme/i);
+    }
+    for (const badFile of [pathToFileURL(sample).href, 'https://example.com', 'javascript:alert(1)', join(root, 'missing.html'), root]) {
+      const res = run('ref-capture', '--files', badFile, '--out', badOut);
+      assert.equal(res.status, 2, `ref-capture --files must reject ${badFile}`);
+      assert.match(res.stderr, /--files|existing file|URL scheme/i);
+    }
+    assert.equal(existsSync(badOut), false, 'rejected ref-capture inputs must not create output directory');
+    // Verify valid --urls http:// capture succeeds (async spawn so the in-process server can reply).
+    const httpRefServer = createServer((_, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<!doctype html><meta name="viewport" content="width=device-width"><h1>Local HTTP Ref</h1>');
+    });
+    await new Promise((res, rej) => httpRefServer.once('error', rej).listen(0, '127.0.0.1', res));
+    try {
+      const httpRefsOut = join(root, 'http-refs');
+      const httpCapture = await new Promise((res, rej) => {
+        const child = spawn(
+          process.execPath,
+          [join(scripts, 'ref-capture.mjs'), '--urls', `http://127.0.0.1:${httpRefServer.address().port}/`, '--out', httpRefsOut],
+          { cwd: root, env: { ...process.env, CI: 'true' } },
+        );
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', chunk => { stdout += chunk; });
+        child.stderr.on('data', chunk => { stderr += chunk; });
+        child.once('error', rej);
+        child.once('close', status => res({ status, stdout, stderr }));
+      });
+      assert.equal(httpCapture.status, 0, httpCapture.stderr);
+    } finally {
+      httpRefServer.close();
+    }
+
+    // Failing-case regression: unguarded animation-timeline: view() must fail reduced-motion check with exit 1.
+    const viewPage = join(root, 'view-timeline.html');
+    writeFileSync(viewPage, `<!doctype html><meta name="viewport" content="width=device-width">
+      <style>
+        body { margin: 0; font-size: 16px }
+        section { min-height: 100vh; padding: 24px }
+        @keyframes reveal { from { opacity: 0.2; transform: translateY(32px) } to { opacity: 1; transform: none } }
+        .scroll-card { animation: reveal linear both; animation-timeline: view(); animation-range: entry 0% cover 40% }
+      </style>
+      <section><h1>Top</h1><button>Action</button></section>
+      <section><div class="scroll-card"><h2>Card</h2></div></section>`);
+    const viewOut = join(root, 'motion-view');
+    const viewFilm = run('motion-capture', '--url', viewPage, '--out', viewOut);
+    assert.equal(viewFilm.status, 1, `expected exit 1 for unguarded animation-timeline: view(), got ${viewFilm.status}: ${viewFilm.stderr}`);
+    const viewReport = JSON.parse(readFileSync(join(viewOut, 'motion-report.json'), 'utf8'));
+    assert.ok(viewReport.failures.some(f => /prolonged motion/.test(f)), `expected prolonged motion failure, got: ${JSON.stringify(viewReport.failures)}`);
+
+    // Failing-case regression: dynamic 500ms opacity transition appearing only on scroll/click (absent at load-600) must exit 1.
+    const dynPage = join(root, 'dynamic-transition.html');
+    writeFileSync(dynPage, `<!doctype html><meta name="viewport" content="width=device-width">
+      <style>
+        body { margin: 0; font-size: 16px }
+        section { min-height: 100vh; padding: 24px }
+        .fade-in { transition: opacity 500ms ease; opacity: 0.9 }
+      </style>
+      <section><h1>Top</h1><button id="go">Open</button><p id="panel">Ready</p></section>
+      <section><h2>Bottom</h2></section>
+      <script>
+        document.getElementById('go').onclick = () => document.getElementById('panel').classList.add('fade-in');
+        onscroll = () => { if (scrollY > 100) document.querySelector('h2').classList.add('fade-in'); };
+      </script>`);
+    const dynOut = join(root, 'motion-dyn');
+    const dynFilm = run('motion-capture', '--url', dynPage, '--out', dynOut, '--interact', '#go');
+    assert.equal(dynFilm.status, 1, `expected exit 1 for dynamic 500ms opacity transition, got ${dynFilm.status}: ${dynFilm.stderr}`);
+    const dynReport = JSON.parse(readFileSync(join(dynOut, 'motion-report.json'), 'utf8'));
+    assert.equal(dynReport.contexts.reduced.frames.find(f => f.label === 'load-600').longTransitions, 0, 'dynamic transition must not exist at load-600');
+    assert.ok(dynReport.failures.some(f => /^scroll-40-settled:.*transitions over 100ms/.test(f)), `expected scroll-40-settled transition failure: ${JSON.stringify(dynReport.failures)}`);
+    assert.ok(dynReport.failures.some(f => /^click-settled:.*transitions over 100ms/.test(f)), `expected click-settled transition failure: ${JSON.stringify(dynReport.failures)}`);
+
+    // Dry runs never consult credentials, contact the service or alter previous scores.
+    const questions = join(root, 'questions.json');
+    const scores = join(root, 'scores.jsonl');
+    writeFileSync(questions, JSON.stringify({ fit: { type: 'noul', instructions: 'Is the main action visible?' } }));
+    const previous = JSON.stringify({ file: metrics.desktop.screenshot, scores: { fit: 0 } });
+    writeFileSync(scores, previous);
+    const triage = out => run('ref-triage', '--dir', refs, '--questions', questions, '--out', out);
+    const dryRun = triage(scores);
+    assert.equal(dryRun.status, 0, dryRun.stderr);
+    assert.match(dryRun.stdout, /^1 unscored/);
+    assert.match(dryRun.stdout, /api\.typesafe\.ai/, 'dry-run output must name the target host');
+    assert.match(dryRun.stdout, /bytes estimated payload/i, 'dry-run output must include estimated payload size');
+    assert.equal(readFileSync(scores, 'utf8'), previous);
+    assert.equal(triage(join(refs, 'scores.jsonl')).status, 2);
+
+    // ref-triage (i): symlink image inside --dir must be skipped.
+    const outsidePng = join(root, 'outside.png');
+    copyFileSync(join(refs, metrics.mobile.screenshot), outsidePng);
+    const linkedImg = join(refs, 'linked.png');
+    symlinkSync(outsidePng, linkedImg);
+    const symlinkDirRun = triage(scores);
+    assert.equal(symlinkDirRun.status, 0, symlinkDirRun.stderr);
+    assert.match(symlinkDirRun.stdout, /^1 unscored/, 'symlink image inside --dir must be skipped');
+    rmSync(linkedImg);
+
+    // ref-triage (ii): symlink or hardlink --out path must be rejected with non-zero exit.
+    const symOut = join(root, 'scores-sym.jsonl');
+    symlinkSync(scores, symOut);
+    assert.equal(triage(symOut).status, 2, 'symlink --out must be rejected');
+    rmSync(symOut);
+    const hardOut = join(root, 'scores-hard.jsonl');
+    linkSync(scores, hardOut);
+    assert.equal(triage(hardOut).status, 2, 'hardlink --out must be rejected');
+    rmSync(hardOut);
+
+    // ref-triage byte size cap: images over 10 MB must be rejected before reading/uploading.
+    const hugeDir = join(root, 'huge-refs');
+    mkdirSync(hugeDir);
+    const hugePng = join(hugeDir, 'huge.png');
+    writeFileSync(hugePng, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    truncateSync(hugePng, 10 * 1024 * 1024 + 1);
+    const hugeRes = run('ref-triage', '--dir', hugeDir, '--questions', questions, '--out', join(root, 'huge-scores.jsonl'));
+    assert.equal(hugeRes.status, 2, 'oversized image must be rejected');
+    assert.match(hugeRes.stderr, /limit/i);
+
+    // ref-triage (iii): simulated API and network errors must redact and never leak the API key.
+    const fakeKey = ['jev', 'test', 'secret', '9876543210abcdef'].join('-');
+    const mockFetch = join(root, 'mock-fetch.mjs');
+    writeFileSync(mockFetch, `
+      globalThis.fetch = async (_url, init) => {
+        const auth = init?.headers?.Authorization || '';
+        if (process.env.MOCK_MODE === 'http') {
+          return new Response('Unauthorized token ' + auth, { status: 401 });
+        }
+        throw new Error('ECONNREFUSED for ' + auth);
+      };
+    `);
+    for (const mode of ['http', 'network']) {
+      const errOut = join(root, `err-${mode}.jsonl`);
+      const res = spawnSync(
+        process.execPath,
+        ['--import', pathToFileURL(mockFetch).href, join(scripts, 'ref-triage.mjs'), '--dir', refs, '--questions', questions, '--out', errOut, '--send'],
+        { cwd: root, encoding: 'utf8', env: { ...process.env, CI: 'true', JEV_API_KEY: fakeKey, MOCK_MODE: mode } },
+      );
+      assert.equal(res.status, 2, `simulated ${mode} error must exit 2`);
+      assert.equal(res.stdout.includes(fakeKey), false, `stdout leaked API key on ${mode} error`);
+      assert.equal(res.stderr.includes(fakeKey), false, `stderr leaked API key on ${mode} error`);
+      assert.ok(res.stderr.trim().length > 0, `expected sanitized error on stderr for ${mode}`);
+      assert.equal(existsSync(errOut + '.lock'), false, 'lockfile must be cleaned up on error');
+    }
     const dir = join(root, '.recast/mockups/review #1/r01');
     const button = '<!doctype html><title>Settings</title><button style="padding:16px" id="save">Save</button>';
     const single = join(root, '.recast/index.html');
@@ -305,4 +500,11 @@ async function checkWorkspace(page, report) {
   } finally {
     server.close();
   }
+}
+
+const isCli = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isCli) {
+  const probe = execFileSync(process.execPath, [resolve('skills/recast/scripts/dom-audit.mjs'), '--print'], { encoding: 'utf8' });
+  await withBrowser(browser => runWorkflowTests(browser, probe));
+  console.log('test-recast-flow PASSED');
 }

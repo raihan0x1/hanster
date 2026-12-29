@@ -14,7 +14,10 @@ Read [verify-harness-guide.md](./references/verify-harness-guide.md) when genera
 Before stating that a feature works, a bug is fixed, or checks pass:
 1. Pick the command or live flow that actually exercises the changed behavior end-to-end.
 2. Execute it **fresh after the final edit** and read its full output and exit code.
-3. Map every requirement or acceptance criterion to concrete observed output (stdout, exit code, stored record, HTTP response, or rendered screenshot). Avoid speculative phrases like *"should pass"* or *"looks right"* in place of a fresh run.
+3. Map every requirement or acceptance criterion to **proof of effect, not just a success report** — concrete observed output (stdout, exit code, stored record, HTTP response, or rendered screenshot), never speculative phrases like *"should pass"* or *"looks right"* in place of a fresh run:
+   - **Observable state change:** for each criterion, show what actually changed (a modified row, a request that was genuinely sent, or a stored value before and after), not only a zero exit code or "ok" status.
+   - **Downstream visibility:** confirm the written or emitted result actually reaches its downstream consumer (the same store, file, queue, or endpoint the consumer reads).
+   - **Positive control on empty results:** before treating "nothing found" or "none" as a finding, verify the check itself detects a known positive case so a broken path or silent mismatch cannot look like a clean pass.
 4. Label every check with one honest status:
    - **`proven`** — command or live flow ran after the latest edit and passed with observed output.
    - **`failed`** — reproduced a failing check or defect.
@@ -43,6 +46,7 @@ For every non-trivial change in the diff:
 1. **Acceptance ledger:** check that every acceptance criterion and risky branch (auth, money, parser, persistence, error path) is covered by at least one observable test.
 2. **Boundary witness check:** inspect limits (`0`, empty, `min - 1`, `max + 1`, invalid payload, duplicate/retry, timezone/encoding).
 3. **Mutation sanity ("able to fail"):** confirm each new critical or regression test actually fails when the guarded line or condition is inverted or removed, and passes once restored — ensuring the test is not tautological.
+4. **Shared-assumption probe:** look for behavior that the code and the tests covering it both take for granted, such as a stub replacing the real dependency the claim relies on, a state change no test drives, or something a caller relies on that no assertion checks. Exercise a small probe on the real component, and for every gap the probe confirms, add a regression test that fails if the fix is missing. An imagined scenario that nobody ran does not count as a finding.
 
 ## 4. Generate or Maintain a Project Verification Harness (On Demand)
 
@@ -59,3 +63,5 @@ Summarize:
 - Any test gap or mutation issue caught and fixed,
 - Remaining gaps or prerequisites explicitly noted,
 - `Next:` `verdict` for independent review (or `/launch` if review already passed; `repro` if checks failed).
+
+*License, modifications & credits: Original prose in `prove` is MIT-licensed under [`LICENSE`](../../LICENSE); the proof-of-effect verification criteria in section 1 item 3 were adapted and rewritten from [sno-ai/agent-skills](https://github.com/sno-ai/agent-skills/blob/59d760107edc2ac5898171008ba6047cb9b15b7f/plugins/sno-agent-skills-standalone/skills/agentic-walkthrough/SKILL.md) `agentic-walkthrough` ([Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)), and the shared-assumption probe in section 3 item 4 was adapted and rewritten from [Neeeophytee/finding-unknowns-skills](https://github.com/Neeeophytee/finding-unknowns-skills/blob/e8cf24961c693e3a79f2410e99f0674a0e3c0338/skills/test-blindspots/SKILL.md) `test-blindspots` (MIT) — see [`NOTICE.md`](../../NOTICE.md).*
