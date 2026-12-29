@@ -46,7 +46,6 @@ Model all open choices as a **design tree** where settled decisions unlock downs
    `"yes"` accepts every recommendation, and `"1B, rest yes"` changes one. Use the client's multiple-choice tool when it has one. Explain where a number or name comes from the first time you use it: *"10 screens"* means nothing until the user knows which ten.
 4. **If the user is confused, rewrite the question.** Use a different, more ordinary example and fewer terms, and ask that one question alone. Never repeat the same wording, and never take confusion as a yes.
 5. **Challenge actively as you go:**
-   - Offer only options you could genuinely recommend. If a weak option is worth mentioning, label it "not recommended" and say why. Never add one to fill a list.
    - Call out conflicting or overloaded terms (*"GLOSSARY.md defines X as A, but here it means B — which is right?"*).
    - Invent concrete edge-case scenarios that stress-test boundaries between concepts.
    - Surface contradictions between what the user assumes and what the existing code actually does.
@@ -69,4 +68,13 @@ Whenever the plan needs external prerequisites from the user (API keys, accounts
 - **<item>**: <what it is for>. Free alternative: <option or none>. Runs locally: <yes (local option) | no>. Needed: <now | before which step>.
 ```
 
-Omit **What I need from you** if nothing external is needed. Wait for the user's confirmation, then end with `Next: /slice` (multi-slice work) or `Next: forge` / `recast` (single-session build).
+Omit **What I need from you** if nothing external is needed.
+
+### External questionnaires
+
+When a **What I need from you** item or open decision needs an answer from someone other than the user (teammate, client, vendor), turn it into a short, copy-pasteable questionnaire — one per recipient (example in [questionnaire.md](./references/questionnaire.md)). Items the user can answer themselves stay normal frontier questions or prerequisite lines. In fog mode, produce the questionnaire as soon as the blocking item appears instead of waiting for the Stop Point.
+
+- **Include:** who it is for; 1–3 sentences of context; numbered questions where each names what it unblocks (in fog mode, the Decision Map entry; outside fog mode, the blocked decision or **What I need from you** item), gives concrete options or the expected answer format, and states one recommendation with a short reason; and a needed-by date or milestone tied to the blocked decision.
+- **When answers return:** in fog mode (when a Decision Map exists), name the Decision Map line each answer settles, move it from **Open decisions** to **Settled decisions** with the answer and who gave it, add new unknowns under **Fog**, and leave partial or missing answers in **Open decisions**. Outside fog mode, record returned answers in the Stop Point settled-decisions summary instead of creating a Decision Map. In both cases, flag any conflict with an already settled decision to the user rather than changing it silently.
+
+Wait for the user's confirmation, then end with `Next: /slice` (multi-slice work) or `Next: forge` / `recast` (single-session build).

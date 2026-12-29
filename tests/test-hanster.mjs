@@ -1679,6 +1679,74 @@ await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detecti
   }
 });
 
+await test('compass defines external questionnaires (fog-mode and one-shot) and drops weak-option wording across shipped files', () => {
+  const compassDir = join(REPO_ROOT, 'skills/compass');
+  const skillMd = readFileSync(join(compassDir, 'SKILL.md'), 'utf8');
+  const exampleRel = './references/questionnaire.md';
+  const examplePath = join(compassDir, 'references/questionnaire.md');
+
+  assert.match(skillMd, /questionnaire/i, 'compass SKILL.md must document external questionnaires');
+  assert.ok(skillMd.includes(`(${exampleRel})`), `compass SKILL.md must link ${exampleRel}`);
+  assert.ok(existsSync(examplePath), 'compass questionnaire example file must exist');
+
+  // Specific new questionnaire rule sentences (must not be satisfied by section 4 fog-mode text alone)
+  assert.match(
+    skillMd,
+    /Include:[^\n]*outside fog mode[^\n]*blocked decision[^\n]*What I need from you/i,
+    'compass SKILL.md must name blocked decision or What I need from you item outside fog mode'
+  );
+  assert.match(
+    skillMd,
+    /When answers return:[^\n]*fog mode[^\n]*Decision Map[^\n]*Settled decisions[^\n]*\bFog\b/i,
+    'compass SKILL.md must route returned fog-mode answers to Decision Map Settled decisions and Fog'
+  );
+  assert.match(
+    skillMd,
+    /When answers return:[^\n]*Outside fog mode[^\n]*Stop Point settled-decisions summary/i,
+    'compass SKILL.md must record returned one-shot answers in the Stop Point settled-decisions summary'
+  );
+
+  // Both examples in questionnaire.md: fog-mode (with Decision Map) and one-shot (without Decision Map)
+  const exampleMd = readFileSync(examplePath, 'utf8');
+  const exampleSections = exampleMd.split(/^## /m).slice(1);
+  assert.ok(exampleSections.length >= 2, 'questionnaire.md must contain both fog-mode and one-shot examples');
+  const fogExample = exampleSections.find((s) => /fog-mode/i.test(s.split('\n')[0]));
+  const oneShotExample = exampleSections.find((s) => /one-shot/i.test(s.split('\n')[0]));
+  assert.ok(fogExample, 'questionnaire.md must include a fog-mode example section');
+  assert.ok(oneShotExample, 'questionnaire.md must include a one-shot example section');
+  assert.match(fogExample, /Decision Map/i, 'fog-mode questionnaire example must tie questions to Decision Map entries');
+  assert.doesNotMatch(oneShotExample, /Decision Map/i, 'one-shot questionnaire example must not use Decision Map labels');
+  assert.match(fogExample, /Recommendation:/i, 'fog-mode questionnaire example must carry a recommendation');
+  assert.match(oneShotExample, /Recommendation:/i, 'one-shot questionnaire example must carry a recommendation');
+
+  // Obsolete wording check across shipped files: skills/, rules/, and root *.md (excluding node_modules, .git, tests/)
+  const checkNoObsoleteWording = (filePath) => {
+    const content = readFileSync(filePath, 'utf8');
+    assert.doesNotMatch(
+      content,
+      /\bnot recommended\b|\bweak option\b/i,
+      `Obsolete weak-option wording found in ${filePath.slice(REPO_ROOT.length + 1)}`
+    );
+  };
+  const walkShipped = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === 'node_modules' || ent.name === '.git' || ent.name === 'tests') continue;
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) walkShipped(full);
+      else if (ent.isFile()) checkNoObsoleteWording(full);
+    }
+  };
+  for (const sub of ['skills', 'rules']) {
+    const dir = join(REPO_ROOT, sub);
+    if (existsSync(dir)) walkShipped(dir);
+  }
+  for (const ent of readdirSync(REPO_ROOT, { withFileTypes: true })) {
+    if (ent.isFile() && ent.name.endsWith('.md')) {
+      checkNoObsoleteWording(join(REPO_ROOT, ent.name));
+    }
+  }
+});
+
 const failed = results.filter((r) => !r.ok);
 if (failed.length) {
   console.error(`\n${failed.length} of ${results.length} tests failed.`);
