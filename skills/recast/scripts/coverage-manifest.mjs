@@ -8,7 +8,7 @@ import {
   readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync,
   writeFileSync, writeSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +19,7 @@ const OS_JUNK_FILES = new Set(['.ds_store', 'thumbs.db']);
 const MAX_WALK_DEPTH = 32;
 const DEFAULT_LOCK_TIMEOUT_MS = 15_000;
 const DEFAULT_STALE_LOCK_MS = 30_000;
+const DEFAULT_CORRUPT_LOCK_GRACE_MS = 2_000;
 const SHORT_HASH_RE = new RegExp(`^[a-f0-9]{${SHORT_HASH_LEN}}$`);
 const FULL_HASH_RE = /^[a-f0-9]{64}$/;
 const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4));
@@ -128,13 +129,57 @@ export function writeFileAtomic(targetPath, content) {
   }
 }
 
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function parseLockPayload(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+      Number.isInteger(parsed.pid) && parsed.pid > 0 &&
+      typeof parsed.host === 'string' && parsed.host.trim().length > 0 &&
+      typeof parsed.token === 'string' && parsed.token.length > 0
+    ) {
+      return { pid: parsed.pid, host: parsed.host.trim(), token: parsed.token, at: parsed.at };
+    }
+  } catch {
+    // Empty or half-written lock file.
+  }
+  return null;
+}
+
+function shouldRecoverLock(parsed, { ageMs, lockHost, staleMs, corruptGraceMs }) {
+  if (parsed) {
+    if (parsed.host === lockHost) {
+      // Same host: recover only if the holding PID is dead, never while alive regardless of lock age.
+      return !isPidAlive(parsed.pid);
+    }
+    return ageMs > staleMs;
+  }
+  // Empty or half-written lock: give a fresh writer a grace window before recovering.
+  return ageMs >= corruptGraceMs;
+}
+
 export function withManifestLock(manifestPath, fn, {
   timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
   staleMs = DEFAULT_STALE_LOCK_MS,
+  corruptGraceMs = DEFAULT_CORRUPT_LOCK_GRACE_MS,
+  host = hostname(),
 } = {}) {
   const lockPath = `${manifestPath}.lock`;
+  const lockHost = typeof host === 'string' && host.trim() ? host.trim() : hostname();
+  const effectiveCorruptGraceMs = Math.max(0, corruptGraceMs);
   const token = `${process.pid}:${Date.now()}:${randomBytes(8).toString('hex')}`;
-  const payload = JSON.stringify({ token, pid: process.pid, at: Date.now() }) + '\n';
+  const payload = JSON.stringify({ token, pid: process.pid, host: lockHost, at: Date.now() }) + '\n';
   const deadline = Date.now() + timeoutMs;
 
   mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 });
@@ -144,20 +189,51 @@ export function withManifestLock(manifestPath, fn, {
       const fd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
       try {
         writeSync(fd, payload);
-      } finally {
-        closeSync(fd);
+      } catch (writeErr) {
+        try {
+          closeSync(fd);
+        } catch {
+          // Ignore close errors during write failure cleanup.
+        }
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          // Ignore unlink errors during write failure cleanup.
+        }
+        throw writeErr;
       }
+      closeSync(fd);
       acquired = true;
     } catch (err) {
       if (err?.code !== 'EEXIST') throw err;
       const st = lstatSync(lockPath, { throwIfNoEntry: false });
-      if (st && Date.now() - st.mtimeMs > staleMs) {
+      if (st) {
+        if (st.isSymbolicLink() || !st.isFile()) {
+          throw new CoverageError(`Manifest lock path is not a regular file: ${basename(lockPath)}`);
+        }
         try {
           const existing = readFileSync(lockPath, 'utf8');
-          const stAgain = lstatSync(lockPath, { throwIfNoEntry: false });
-          if (stAgain && Date.now() - stAgain.mtimeMs > staleMs && existing) {
-            unlinkSync(lockPath);
-            continue;
+          const parsed = parseLockPayload(existing);
+          const ageMs = Date.now() - st.mtimeMs;
+          if (shouldRecoverLock(parsed, { ageMs, lockHost, staleMs, corruptGraceMs: effectiveCorruptGraceMs })) {
+            const stAgain = lstatSync(lockPath, { throwIfNoEntry: false });
+            if (stAgain && !stAgain.isSymbolicLink() && stAgain.isFile()) {
+              const existingAgain = readFileSync(lockPath, 'utf8');
+              const ageAgain = Date.now() - stAgain.mtimeMs;
+              const sameFile = existingAgain === existing &&
+                stAgain.mtimeMs === st.mtimeMs &&
+                stAgain.size === st.size &&
+                stAgain.ino === st.ino;
+              if (sameFile && shouldRecoverLock(parseLockPayload(existingAgain), {
+                ageMs: ageAgain,
+                lockHost,
+                staleMs,
+                corruptGraceMs: effectiveCorruptGraceMs,
+              })) {
+                unlinkSync(lockPath);
+                continue;
+              }
+            }
           }
         } catch {
           // Another process may have already cleaned or replaced the lock.
@@ -188,6 +264,7 @@ export function scanLibraryFiles(rootDir) {
   const files = [];
   const brokenSymlinks = [];
   const symlinkCycles = [];
+  const depthExceeded = [];
   const dirRoots = new Set([root]);
   const dirRootKeys = new Set([pathKey(root)]);
 
@@ -201,7 +278,7 @@ export function scanLibraryFiles(rootDir) {
 
   const walk = (dir, relPrefix, activeAncestors, depth) => {
     if (depth > MAX_WALK_DEPTH) {
-      symlinkCycles.push(relPrefix || '.');
+      depthExceeded.push(relPrefix || '.');
       return;
     }
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => compareStrings(a.name, b.name));
@@ -257,6 +334,7 @@ export function scanLibraryFiles(rootDir) {
   files.sort((a, b) => compareStrings(a.path, b.path));
   brokenSymlinks.sort((a, b) => compareStrings(a.path, b.path));
   symlinkCycles.sort(compareStrings);
+  depthExceeded.sort(compareStrings);
   const treeHash = createHash('sha256');
   for (const f of files) treeHash.update(`${f.path}\0${f.bytes}\0${f.sha256}\n`);
   return {
@@ -265,6 +343,7 @@ export function scanLibraryFiles(rootDir) {
     files,
     brokenSymlinks,
     symlinkCycles,
+    depthExceeded,
     tree_sha256: treeHash.digest('hex'),
   };
 }
@@ -292,7 +371,12 @@ export function discoverLibraries({ dirs = [], cwd = process.cwd(), env = proces
       if (seenRoots.has(key)) continue;
       seenRoots.add(key);
       const scanned = scanLibraryFiles(rp);
-      if (scanned.files.length === 0 && scanned.brokenSymlinks.length === 0) continue;
+      if (
+        scanned.files.length === 0 &&
+        scanned.brokenSymlinks.length === 0 &&
+        scanned.symlinkCycles.length === 0 &&
+        scanned.depthExceeded.length === 0
+      ) continue;
       libraries.push({
         label: cand.label,
         kind: cand.kind,
@@ -301,6 +385,7 @@ export function discoverLibraries({ dirs = [], cwd = process.cwd(), env = proces
         files: scanned.files,
         brokenSymlinks: scanned.brokenSymlinks,
         symlinkCycles: scanned.symlinkCycles,
+        depthExceeded: scanned.depthExceeded,
         tree_sha256: scanned.tree_sha256,
       });
     }
@@ -333,6 +418,7 @@ export function discoverLibraries({ dirs = [], cwd = process.cwd(), env = proces
         files: scanned.files,
         brokenSymlinks: scanned.brokenSymlinks,
         symlinkCycles: scanned.symlinkCycles,
+        depthExceeded: scanned.depthExceeded,
         tree_sha256: scanned.tree_sha256,
       });
     }
@@ -702,20 +788,6 @@ export function recordCoverageEntries({
   });
 }
 
-export function recordPartialOptOut({ manifestPath, reason, cwd = process.cwd(), env = process.env } = {}) {
-  const cleanReason = typeof reason === 'string' ? reason.trim() : '';
-  if (!cleanReason) {
-    throw new CoverageError('Partial audit requires a non-empty --reason.');
-  }
-  return recordCoverageEntries({
-    manifestPath,
-    exhaustive: false,
-    partialReason: cleanReason,
-    cwd,
-    env,
-  });
-}
-
 function sameRootPath(a, b) {
   return pathKey(realPath(a)) === pathKey(realPath(b));
 }
@@ -834,9 +906,17 @@ export function validateCoverage({
   const liveById = new Map(liveItems.map((item) => [item.id, item]));
   const multi = expected.libraries.length > 1;
   const brokenSymlinks = [];
+  const symlinkCycles = [];
+  const depthExceeded = [];
   for (const lib of expected.libraries) {
     for (const b of lib.brokenSymlinks ?? []) {
       brokenSymlinks.push(multi ? `${lib.label}:${b.path}` : b.path);
+    }
+    for (const c of lib.symlinkCycles ?? []) {
+      symlinkCycles.push(multi ? `${lib.label}:${c}` : c);
+    }
+    for (const d of lib.depthExceeded ?? []) {
+      depthExceeded.push(multi ? `${lib.label}:${d}` : d);
     }
   }
   const brokenCount = brokenSymlinks.length;
@@ -848,7 +928,14 @@ export function validateCoverage({
   }));
 
   if (!manifestPath) {
-    if (totalLive === 0 && brokenSymlinks.length === 0 && !exhaustive && !requireOpened) {
+    if (
+      totalLive === 0 &&
+      brokenSymlinks.length === 0 &&
+      symlinkCycles.length === 0 &&
+      depthExceeded.length === 0 &&
+      !exhaustive &&
+      !requireOpened
+    ) {
       return {
         applicable: false,
         ok: true,
@@ -863,12 +950,29 @@ export function validateCoverage({
       };
     }
     const issues = [];
+    const warnings = [];
     if (brokenSymlinks.length > 0) {
       issues.push({
         code: 'broken_symlinks',
         message: `${brokenSymlinks.length} broken symlink(s) found in library.`,
         items: brokenSymlinks.slice(0, 10),
       });
+    }
+    if (depthExceeded.length > 0) {
+      const msg = `${depthExceeded.length} directory path(s) exceeded maximum scan depth (${MAX_WALK_DEPTH}) and were not scanned.`;
+      if (!partial) {
+        issues.push({ code: 'depth_exceeded', message: msg, items: depthExceeded.slice(0, 10) });
+      } else {
+        warnings.push(msg);
+      }
+    }
+    if (symlinkCycles.length > 0) {
+      const msg = `${symlinkCycles.length} symlink cycle(s) encountered while scanning library.`;
+      if (!partial) {
+        issues.push({ code: 'symlink_cycles', message: msg, items: symlinkCycles.slice(0, 10) });
+      } else {
+        warnings.push(msg);
+      }
     }
     if (totalLive > 0 || exhaustive) {
       issues.push({
@@ -884,10 +988,11 @@ export function validateCoverage({
         message: 'Opened references were required, but no coverage manifest was supplied.',
       });
     }
+    const ok = issues.length === 0;
     return {
       applicable: true,
-      ok: false,
-      verdict: 'FAIL',
+      ok,
+      verdict: ok ? 'PASS' : 'FAIL',
       exhaustive: !partial,
       partial: Boolean(partial),
       partial_reason: partial ? cliPartialReason : null,
@@ -900,7 +1005,7 @@ export function validateCoverage({
         shortlisted: 0,
         opened: 0,
       },
-      warnings: [],
+      warnings,
       issues,
     };
   }
@@ -920,29 +1025,6 @@ export function validateCoverage({
         counts: { total: totalLive, checked: 0, skipped: totalLive, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
         warnings: [],
         issues: [{ code: 'manifest_inside_library', message: 'Coverage manifest must live outside the read-only library directory.' }],
-      };
-    }
-  }
-
-  // If checker-time --partial --reason was supplied, record it into the manifest under the same lock first.
-  if (partial) {
-    try {
-      recordPartialOptOut({ manifestPath: absManifest, reason: cliPartialReason, cwd, env });
-    } catch (err) {
-      return {
-        applicable: true,
-        ok: false,
-        verdict: 'FAIL',
-        exhaustive: false,
-        partial: true,
-        partial_reason: cliPartialReason,
-        libraries: librarySummary,
-        counts: { total: totalLive, checked: 0, skipped: totalLive, explicitly_skipped: 0, shortlisted: 0, opened: 0 },
-        warnings: [],
-        issues: [{
-          code: existsSync(absManifest) ? 'invalid_manifest' : 'missing_manifest',
-          message: err instanceof Error ? err.message : 'Unable to record partial opt-out in manifest.',
-        }],
       };
     }
   }
@@ -1275,8 +1357,8 @@ export function validateCoverage({
     });
   }
 
-  // Exhaustive is the DEFAULT. A partial audit requires an explicit non-empty partial_reason
-  // AND cannot be bypassed by an old/hand-written manifest with exhaustive: false alone.
+  // Exhaustive is the DEFAULT on every check run. Partial mode applies ONLY to a check invocation
+  // that explicitly passes --partial --reason; a manifest marked partial earlier never stays sticky.
   const manifestPartialReason = typeof manifest.partial_reason === 'string' ? manifest.partial_reason.trim() : '';
   if (manifest.exhaustive === true && manifestPartialReason) {
     issues.push({
@@ -1284,27 +1366,31 @@ export function validateCoverage({
       message: 'Exhaustive manifest must not carry a partial_reason.',
     });
   }
+  if (manifest.exhaustive === false && !manifestPartialReason) {
+    issues.push({
+      code: 'missing_partial_reason',
+      message: 'Partial manifest requires an explicit non-empty partial_reason.',
+    });
+  }
 
-  let effectiveExhaustive = true;
-  let effectivePartial = false;
-  let effectivePartialReason = null;
+  const effectivePartial = Boolean(partial);
+  const effectiveExhaustive = !effectivePartial;
+  const effectivePartialReason = effectivePartial ? cliPartialReason : null;
 
-  if (exhaustive) {
-    effectiveExhaustive = true;
-    effectivePartial = false;
-    effectivePartialReason = null;
-  } else if (manifest.exhaustive === false) {
-    if (!manifestPartialReason) {
-      issues.push({
-        code: 'missing_partial_reason',
-        message: 'Partial audit requires an explicit non-empty partial_reason (exhaustive=false alone cannot bypass exhaustive default).',
-      });
-      effectiveExhaustive = true;
-      effectivePartial = false;
+  if (depthExceeded.length > 0) {
+    const msg = `${depthExceeded.length} directory path(s) exceeded maximum scan depth (${MAX_WALK_DEPTH}) and were not scanned.`;
+    if (effectiveExhaustive) {
+      issues.push({ code: 'depth_exceeded', message: msg, items: depthExceeded.slice(0, 10) });
     } else {
-      effectiveExhaustive = false;
-      effectivePartial = true;
-      effectivePartialReason = manifestPartialReason;
+      warnings.push(msg);
+    }
+  }
+  if (symlinkCycles.length > 0) {
+    const msg = `${symlinkCycles.length} symlink cycle(s) encountered while scanning library.`;
+    if (effectiveExhaustive) {
+      issues.push({ code: 'symlink_cycles', message: msg, items: symlinkCycles.slice(0, 10) });
+    } else {
+      warnings.push(msg);
     }
   }
 
