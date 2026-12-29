@@ -1824,6 +1824,55 @@ await test('compass defines external questionnaires (fog-mode and one-shot) and 
   }
 });
 
+await test('forge documents pre-work drift check and reversible deviation logging with matching MIT NOTICE entries', () => {
+  const forgeMd = readFileSync(join(REPO_ROOT, 'skills/forge/SKILL.md'), 'utf8');
+  const noticeMd = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
+
+  const groundSection = forgeMd.match(/## 1\. Ground before writing([\s\S]*?)## 2\./)?.[1] || '';
+  assert.ok(groundSection, 'forge SKILL.md must contain section 1 (Ground before writing)');
+  assert.match(
+    groundSection,
+    /drift check[\s\S]*files[\s\S]*functions[\s\S]*data shapes[\s\S]*callers[\s\S]*current code/i,
+    'forge section 1 must require a drift check comparing ticket assumptions (files, functions, data shapes, callers) with current code'
+  );
+  assert.match(
+    groundSection,
+    /drifted[\s\S]*plan[\s\S]*agreed behavior[\s\S]*log[\s\S]*\.scratch\/<task>\/decisions\.md[^\n]*creat[^\n]*append-only[\s\S]*\/slice/i,
+    'forge section 1 must direct a logged small plan update keeping agreed behavior (creating .scratch/<task>/decisions.md if needed and keeping it append-only), or returning to /slice when the decision changes'
+  );
+
+  const closeOutSection = forgeMd.match(/## 5\. Close Out([\s\S]*)$/)?.[1] || '';
+  assert.ok(closeOutSection, 'forge SKILL.md must contain section 5 (Close Out)');
+  assert.match(
+    closeOutSection,
+    /\.scratch\/<task>\/decisions\.md[^\n]*creat[^\n]*append-only[\s\S]*ticket said X, did Y, why, how to revisit/i,
+    'forge section 5 must log ticket deviations in .scratch/<task>/decisions.md (creating it if needed and keeping it append-only) using "ticket said X, did Y, why, how to revisit"'
+  );
+  assert.match(
+    closeOutSection,
+    /reversible[\s\S]*Stop Point/i,
+    'forge section 5 must pick the most reversible path for uncovered decisions while pausing one-way or scope-altering calls at the Stop Point'
+  );
+  assert.match(
+    closeOutSection,
+    /deviations[\s\S]*Next:/i,
+    'forge section 5 must list logged ticket deviations in the close-out report before Next:'
+  );
+
+  const mitSection = noticeMd.match(/## 2\. Third-Party Material Under MIT([\s\S]*?)### MIT Permission Notice/)?.[1] || '';
+  assert.ok(mitSection, 'NOTICE.md must contain Section 2 (Third-Party Material Under MIT)');
+  assert.match(
+    mitSection,
+    /^- \*\*`Neeeophytee\/finding-unknowns-skills`[^\n]*\*\* — https:\/\/github\.com\/Neeeophytee\/finding-unknowns-skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Neeeophytee`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?implementation-notes`?/m,
+    'NOTICE.md Section 2 must credit Neeeophytee/finding-unknowns-skills (MIT, implementation-notes)'
+  );
+  assert.match(
+    mitSection,
+    /^- \*\*`coleam00\/skills`[^\n]*\*\* — https:\/\/github\.com\/coleam00\/skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?piv-implement-issue`?/m,
+    'NOTICE.md Section 2 must credit coleam00/skills (MIT, piv-implement-issue)'
+  );
+});
+
 const failed = results.filter((r) => !r.ok);
 if (failed.length) {
   console.error(`\n${failed.length} of ${results.length} tests failed.`);
