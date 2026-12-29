@@ -18,6 +18,11 @@ Inspect repository facts directly before consulting the user:
 - **Tracker & git host:** `git remote -v` (GitHub, GitLab, Gitea), existing issue/PR templates, `.gitignore`, and `.git/info/exclude` (when inside a git repo).
 - **Existing project docs:** `AGENTS.md`, `CLAUDE.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, `DESIGN.md`, `docs/adr/`, and any custom project domain notes under `docs/agents/`. Check which ones are already tracked by Git (`git ls-files`) and whether `AGENTS.md` or `CLAUDE.md` is a symlink to a shared external folder (flag it clearly before proposing changes).
 - **Other agent files:** rules files for other tools, project-local skills and plugins, and lock files. Note who uses each one and look for real problems only: duplicated rules (such as the same text in `CLAUDE.md` and `AGENTS.md`), instructions that contradict each other, and pointers to files that no longer exist.
+- **Weakened standards (report only):** if inside a git repo with history, resolve the default branch via `git symbolic-ref --short refs/remotes/origin/HEAD` (falling back to `main` or `master`) and compute `git merge-base HEAD <default-branch>`. If there is no git history or no base can be found, report `not checked`. Otherwise inspect `git diff <base>` (covers branch, staged, and unstaged changes) and read/scan the content of each untracked file from `git ls-files --others --exclude-standard` (e.g. `git diff --no-index -- /dev/null <file>`) for:
+  - Added lint/type suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `# type: ignore`, `#[allow(...)]`, `biome-ignore`, etc.).
+  - Newly skipped, focused, or deleted tests (`.skip`, `xit`, `xdescribe`, `@pytest.mark.skip`, `t.Skip`, `#[ignore]`, removed test files/cases, or `.only`/`fit`/`fdescribe` which stop the rest of the suite from running).
+  - Reduced or removed assertions in test files, and lowered thresholds in `CONSTRAINTS.md` or tool configs (a minimum moved down or a maximum moved up; if the direction is unclear, report it for review rather than ignoring it).
+  Record findings with `file:line` for the closing report; never revert or fix them without approval.
 
 ## 2. Propose the Blueprint Plan (Stop Point)
 
@@ -32,7 +37,7 @@ Present one clear, grouped proposal for user approval:
    List genuine project-specific content found and propose one explicit action for each candidate file:
    - **`AGENTS.md`** — concise repo map: purpose, stack, verified commands, navigation pointers, and repo-only rules (plus `CLAUDE.md` set to `@AGENTS.md` when Claude Code is used).
    - **`CODING_STANDARDS.md`** — review-time judgement standards tailored to the detected stack.
-   - **`CONSTRAINTS.md`** — only when real quality gates exist (coverage, latency, security, pagination, bundle).
+   - **`CONSTRAINTS.md`** — only when real quality gates exist (coverage, latency, security, pagination, bundle); pair each standard with its exact runnable check command, or mark it `unverified / judgement-only`.
    - **`DESIGN.md`** — UI repos only; factual anchor for `recast` built from what the repo already uses.
    - **`docs/agents/tracker.md`** — only when tracking tickets (GitHub, GitLab, Gitea, Linear, or local `.scratch/`).
    - **`GLOSSARY.md` & `docs/adr/`** — keep if already populated; otherwise note they stay lazy until the first domain term or 3-gate ADR.
@@ -52,7 +57,7 @@ Ask the user to confirm ("all yes", or per-item overrides such as keeping, skipp
 
 1. **Back up outside the repo first:** Copy every approved file/folder scheduled for removal to `~/.hanster-backups/setup-hanster/<repo>/<timestamp>/` before deleting (keep `.bak` copies out of the repository).
 2. **Apply approved cleanup:** Delete only the files and folders the user approved, and merge approved duplicates.
-3. **Write the Hanster Blueprint:** Use [blueprint-templates.md](./references/blueprint-templates.md). Keep approved project-specific commands, domain docs, glossary terms, and design rules intact; leave out generic advice that is not specific to this repository.
+3. **Write the Hanster Blueprint:** Use [blueprint-templates.md](./references/blueprint-templates.md). Keep approved project-specific commands, domain docs, glossary terms, and design rules intact; leave out generic advice that is not specific to this repository. In `CONSTRAINTS.md`, write every standard together with the exact runnable command that checks it; mark any standard without a runnable check as `unverified / judgement-only`, never `enforced`.
 4. **Apply approved Git tracking / ignore rules:** Idempotently append a `# Hanster Suite` block to `.git/info/exclude` (resolved via `git rev-parse --git-path info/exclude` so worktrees work too) or `.gitignore` as approved — never duplicate existing entries.
 5. **Verify:** Check that every relative link in `AGENTS.md` and `DESIGN.md` resolves to an existing file, run `git status --short` to confirm local-only files do not show up as untracked, and run one lightweight check on recorded commands (or mark `unverified` if prerequisites are missing).
 
@@ -63,4 +68,5 @@ Report:
 - Exact Hanster Blueprint files created or upgraded (with paths),
 - Git tracking applied (which files stay tracked vs excluded in `.git/info/exclude` or `.gitignore`),
 - Commands verified vs `unverified`,
+- Weakened standards: `<list with file:line>`, `none found (base: <commit>)`, or `not checked (no git history)` (report only; never revert or fix without approval),
 - `Next: /ask-hanster <task>` for daily work, `/compass <idea>` for a new feature, `recast` for UI work, or `Done` if only onboarding this repo.
