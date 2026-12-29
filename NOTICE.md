@@ -101,6 +101,7 @@ Any portions adapted from the Apache-2.0 repositories below remain governed by t
 - **Scope & prominent modification notice (`skills/recast/`):** Credited for reference-anchored `DESIGN.md` specification discipline (`PHILOSOPHY.md` and `docs/spec.md` inspected on 2026-12-20; Recast's compact `DESIGN.md` template in `skills/recast/references/audit-and-direction.md` is heavily modified for Recast's 4-phase workflow).
 
 ### `anthropics/skills` (`skill-creator`)
+- **Copyright:** `Copyright 2026 Anthropic, PBC.`
 - **Original work:** https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md
 - **License:** Apache-2.0 (`skills/skill-creator/LICENSE.txt`; the repository root has no LICENSE file)
 - **Scope & prominent modification notice (`skills/evolve/`):** the idea of testing a skill description with queries that should trigger it and near-miss queries that should not was adapted and rewritten in Hanster's own words in `skills/evolve/SKILL.md` section 3; no text copied. License checked 2026-12-29.
