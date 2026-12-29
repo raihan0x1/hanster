@@ -78,17 +78,19 @@ Compare the **exposed cohort against the unexposed cohort over the same window**
 - **Flag cleanup target:** <date or follow-up ticket, if flag-gated>
 ```
 
-### Post-Deploy Web Canary
+### Post-Deploy Page Check
 
-For web apps, run a read-only before/after visual and console check using the browser tooling already available in the session:
+For web apps, run a read-only per-page before/after visual and console comparison using the browser tooling already available in the session:
 - **Pages:** cover the homepage plus key routes affected by the diff (or primary same-origin navigation pages, up to ~5). Never follow sign-out, delete, or mutating links.
 - **Capture:** take a pre-deploy baseline and a post-deploy pass for each page — full-page screenshot, console errors and uncaught page errors, load status, and visible content check. Never submit forms or mutate live data without explicit user consent.
 - **Compare:** diff each page against its pre-deploy baseline for new console errors, load failures, or visual/content regressions. Judge regressions relative to baseline rather than pre-existing noise, and re-check once to rule out a transient blip.
 - **Per-page status:** report one honest label per page:
   - `proven` — loaded cleanly after deploy, screenshot inspected, and no new console errors or regressions against baseline.
+  - `failed` — confirmed regression after deploy (e.g., HTTP 4xx/5xx where the page returned 200 before, broken layout or content, or new console errors). Include evidence: HTTP status, before/after screenshot paths, and console error text.
   - `unverified` — post-deploy check ran without a pre-deploy baseline or with partial coverage (state what was skipped).
-  - `blocked` — browser tooling unavailable, sign-in wall, or page failed to load (state the blocker; never substitute `curl` or unit tests to claim `proven`).
-- **Evidence location:** save before/after screenshots and a compact JSON or Markdown summary under `.scratch/launch-canary/<timestamp>/` (untracked — never commit `.scratch/`), and cite those paths in the rollout report.
+  - `blocked` — check could not run due to browser tooling unavailable, sign-in wall, or agent-side network failure (state the blocker; never substitute `curl` or unit tests to claim `proven`; a page returning an error status after deploy is `failed`, not `blocked`).
+- **Rollout decision:** feed per-page results into the Stage Decision Matrix above — a `failed` page is an abort/rollback signal; `unverified` or `blocked` on a key page means hold and do not promote further until resolved.
+- **Evidence location:** save before/after screenshots and a compact JSON or Markdown summary under `.scratch/launch-page-check/<timestamp>/` (untracked — never commit `.scratch/`), and cite those paths in the rollout report.
 
 ## 3. Human-Step Interactive Wizard Rules
 
