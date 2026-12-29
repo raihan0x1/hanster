@@ -21,8 +21,9 @@ Inspect repository facts directly before consulting the user:
 - **Weakened standards (report only):** if inside a git repo with history, resolve the default branch via `git symbolic-ref --short refs/remotes/origin/HEAD` (falling back to `main` or `master`) and compute `git merge-base HEAD <default-branch>`. If there is no git history or no base can be found, report `not checked`. Otherwise inspect `git diff <base>` (covers branch, staged, and unstaged changes) and read/scan the content of each untracked file from `git ls-files --others --exclude-standard` (e.g. `git diff --no-index -- /dev/null <file>`) for:
   - Added lint/type suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `# type: ignore`, `#[allow(...)]`, `biome-ignore`, etc.).
   - Newly skipped, focused, or deleted tests (`.skip`, `xit`, `xdescribe`, `@pytest.mark.skip`, `t.Skip`, `#[ignore]`, removed test files/cases, or `.only`/`fit`/`fdescribe` which stop the rest of the suite from running).
-  - Reduced or removed assertions in test files, and lowered thresholds in `CONSTRAINTS.md` or tool configs (a minimum moved down or a maximum moved up; if the direction is unclear, report it for review rather than ignoring it).
-  Record findings with `file:line` for the closing report; never revert or fix them without approval.
+  - Reduced or removed assertions in test files, snapshot changes (updated or deleted snapshots), raised timeouts, added or increased retries, and lowered thresholds in `CONSTRAINTS.md` or tool configs (a minimum moved down or a maximum moved up; if the direction is unclear, report it for review rather than ignoring it).
+  - CI config weakening (e.g. steps removed, `continue-on-error`, `allow_failure`, skipped jobs).
+  Record findings with `file:line` for the closing report; when a weakening is explained by an intended behavior change in the same diff (e.g. a test removed together with the feature it tested), record it as `explained` with the reason rather than a finding. Never revert or fix them without approval.
 
 ## 2. Propose the Blueprint Plan (Stop Point)
 
@@ -68,5 +69,5 @@ Report:
 - Exact Hanster Blueprint files created or upgraded (with paths),
 - Git tracking applied (which files stay tracked vs excluded in `.git/info/exclude` or `.gitignore`),
 - Commands verified vs `unverified`,
-- Weakened standards: `<list with file:line>`, `none found (base: <commit>)`, or `not checked (no git history)` (report only; never revert or fix without approval),
+- Weakened standards: `<list with file:line>` (plus any `explained` items with reasons), `none found (base: <commit>)`, or `not checked (no git history)` (report only; never revert or fix without approval),
 - `Next: /ask-hanster <task>` for daily work, `/compass <idea>` for a new feature, `recast` for UI work, or `Done` if only onboarding this repo.

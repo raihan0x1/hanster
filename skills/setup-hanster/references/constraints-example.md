@@ -16,10 +16,10 @@ Example `CONSTRAINTS.md` for a small TypeScript web app (`acme-notes`). Do not a
 Run against the branch base and scan the content of every untracked file before claiming green:
 
 ```sh
-DEFAULT_BRANCH=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo main)
+DEFAULT_BRANCH=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || { git show-ref --verify --quiet refs/heads/main && echo main || echo master; })
 BASE=$(git merge-base HEAD "$DEFAULT_BRANCH")
 git diff "$BASE"
 git ls-files --others --exclude-standard | while IFS= read -r f; do git diff --no-index -- /dev/null "$f"; done
 ```
 
-Scan added lines (including untracked files) for new suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `biome-ignore`), skipped tests (`.skip`, `xit`, `xdescribe`), and focused tests (`.only`, `fit`, `fdescribe`, which stop the rest of the suite from running). Scan removed lines in test files for deleted tests or assertions, and check diffs in `CONSTRAINTS.md` or tool configs (`vitest.config.ts`, `.size-limit.json`, `package.json`) for lowered thresholds (minimums moved down or maximums moved up; report unclear changes for review). Report findings with `file:line`; do not revert without approval. If no base can be resolved, report `not checked`.
+For the full pattern list, base resolution, and reporting rules (including explained changes, `file:line`, and `not checked` when no base can be resolved), see the **Weakened standards** bullet in [SKILL.md](../SKILL.md).

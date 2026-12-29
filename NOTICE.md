@@ -26,7 +26,7 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
   - **Synthesized concepts:** Six-stage SDLC + Anytime suite map layout (`Plan → Design → Build → Test → Deploy → Maintain`) and fail-open deterministic PreToolUse guard hooks (`guard-secrets`, `guard-delete-outside`, `guard-protected-push`).
 - **`addyosmani/agent-skills`** — https://github.com/addyosmani/agent-skills
   - **Copyright:** `Copyright (c) Addy Osmani`
-  - **Synthesized concepts:** Written quality contracts (`CONSTRAINTS.md`) and production rollout/rollback readiness framing.
+  - **Synthesized concepts:** Written quality contracts (`CONSTRAINTS.md`) pairing each standard with its check command, weakened-standards diff scan, and production rollout/rollback readiness framing.
 - **`obra/superpowers`** — https://github.com/obra/superpowers
   - **Copyright:** `Copyright (c) Jesse Vincent`
   - **Synthesized concepts:** Fresh-output claim gate (`verification-before-completion`), enumerating five likely failure/edge inputs during spec planning (`writing-plans`), and a pre-approval builder check where a fresh reviewer reads the draft spec and tickets as the implementer to surface open questions (`brainstorming`, rewritten in Hanster's words, not copied).
