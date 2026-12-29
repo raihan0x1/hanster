@@ -101,6 +101,18 @@ No endorsement by any third-party author or project listed above is implied.
 
 ---
 
+## 5. Third-Party Adapted Material Under CC-BY-SA-4.0 (Not Re-Licensed as MIT)
+
+### `trailofbits/skills` (`variant-analysis`)
+- **Author:** Axel Mierczuk (Trail of Bits)
+- **Original work:** https://github.com/trailofbits/skills/tree/main/plugins/variant-analysis
+- **License:** Creative Commons Attribution-ShareAlike 4.0 International (`CC-BY-SA-4.0`) — https://creativecommons.org/licenses/by-sa/4.0/ *(repository root license; the plugin folder has no separate `LICENSE` file)*
+- **Warranty disclaimer:** Per CC-BY-SA-4.0 Section 5, the licensed material is offered as-is and as-available with no representations or warranties of any kind.
+- **Modifications indicated (`skills/repro/`):** The variant-analysis method (starting from a pattern matching only the known bug, generalizing one element per step, inspecting matches at each step, and stopping once false positives dominate) was adapted and rewritten in Hanster's own words in `skills/repro/SKILL.md` Phase 5 item 2. No text, CodeQL/Semgrep resources, or templates were copied.
+- **License boundary:** Any expression adapted from `trailofbits/skills` remains licensed under **CC-BY-SA-4.0**, is **not** re-licensed under MIT, and implies no endorsement by Axel Mierczuk or Trail of Bits.
+
+---
+
 ## Appendix: Apache License, Version 2.0
 
 ```text
