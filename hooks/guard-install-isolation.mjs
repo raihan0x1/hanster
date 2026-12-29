@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // PreToolUse: changing HOME alone can leave a global skills install on a live profile.
+import { realpathSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { resolve } from 'node:path';
 import {
@@ -95,7 +96,19 @@ export function checkInstallIsolationEvent(ev, env = process.env, depth = 0, inh
   return null;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+function realPath(filePath) {
+  try {
+    return realpathSync.native(filePath);
+  } catch {
+    try {
+      return realpathSync(filePath);
+    } catch {
+      return resolve(filePath);
+    }
+  }
+}
+
+if (process.argv[1] && realPath(process.argv[1]) === realPath(import.meta.filename)) {
   try {
     const ev = parseEvent(readHookPayload());
     const denial = checkInstallIsolationEvent(ev);

@@ -1170,6 +1170,70 @@ await test('guard-install-isolation rejects partial home overrides and permits i
 
 await test('install runner isolates inherited Claude profiles and rejects symlink escapes', proveInstallIsolation);
 
+await test('install.mjs and guard-install-isolation.mjs still execute when invoked through symlinks', () => {
+  const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir';
+
+  // 1. scripts/install.mjs via directory symlink inside runner temp root
+  const dirRunner = createInstallRunner();
+  try {
+    const linkedRepo = join(dirRunner.home, 'linked-repo');
+    symlinkSync(REPO_ROOT, linkedRepo, dirLinkType);
+    const out = dirRunner.exec(process.execPath, [join(linkedRepo, 'scripts/install.mjs'), '--agents', 'codex', '--with-hooks']);
+    assert.match(out, /hanster install:/);
+    assert.equal(lstatSync(join(dirRunner.home, '.agents/skills/ask-hanster')).isSymbolicLink(), true);
+    assert.equal(lstatSync(join(dirRunner.home, '.codex/hooks.json')).isFile(), true);
+  } finally {
+    dirRunner.cleanup();
+  }
+
+  // 2. scripts/install.mjs via file symlink inside runner temp root (POSIX)
+  if (process.platform !== 'win32') {
+    const fileRunner = createInstallRunner();
+    try {
+      const installLink = join(fileRunner.home, 'install-link.mjs');
+      symlinkSync(join(REPO_ROOT, 'scripts/install.mjs'), installLink);
+      const out = fileRunner.exec(process.execPath, [installLink, '--agents', 'codex', '--with-hooks']);
+      assert.match(out, /hanster install:/);
+      assert.equal(lstatSync(join(fileRunner.home, '.agents/skills/ask-hanster')).isSymbolicLink(), true);
+      assert.equal(lstatSync(join(fileRunner.home, '.codex/hooks.json')).isFile(), true);
+    } finally {
+      fileRunner.cleanup();
+    }
+  }
+
+  // 3. hooks/guard-install-isolation.mjs via directory and file symlinks still denies unsafe installs
+  const tmp = mkdtempSync(join(tmpdir(), 'hanster-guard-link-'));
+  try {
+    const linkedRepo = join(tmp, 'repo-link');
+    symlinkSync(REPO_ROOT, linkedRepo, dirLinkType);
+    const targets = [join(linkedRepo, 'hooks/guard-install-isolation.mjs')];
+    if (process.platform !== 'win32') {
+      const hookLink = join(tmp, 'guard-install-isolation-link.mjs');
+      symlinkSync(join(REPO_ROOT, 'hooks/guard-install-isolation.mjs'), hookLink);
+      targets.push(hookLink);
+    }
+    const env = { ...process.env, HOME: userInfo().homedir, CLAUDE_CONFIG_DIR: '/outside/profile' };
+    const unsafePayload = JSON.stringify({
+      tool_name: 'Bash',
+      tool_input: { command: 'T=$(mktemp -d); HOME=$T npx -y skills add raihan0x1/hanster -g -a claude-code --symlink -y' },
+      cwd: REPO_ROOT,
+    });
+    const safePayload = JSON.stringify({
+      tool_name: 'Bash',
+      tool_input: { command: 'npx -y skills add raihan0x1/hanster -g -a claude-code --symlink -y' },
+      cwd: REPO_ROOT,
+    });
+    for (const target of targets) {
+      const denied = JSON.parse(execFileSync(process.execPath, [target], { input: unsafePayload, encoding: 'utf8', env }).trim());
+      assert.equal(denied.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny via symlink ${target}`);
+      const allowed = JSON.parse(execFileSync(process.execPath, [target], { input: safePayload, encoding: 'utf8', env }).trim());
+      assert.deepEqual(allowed, {}, `Expected allow via symlink ${target}`);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 await test('install.mjs roundtrip links all 4 agents, backs up existing files, preserves Tool Skills, and cleanly uninstalls', () => {
   const runner = createInstallRunner();
   const { home: fakeHome } = runner;

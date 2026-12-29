@@ -420,7 +420,19 @@ function parseArgs(argv) {
   return opts;
 }
 
-const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+function realPath(filePath) {
+  try {
+    return realpathSync.native(filePath);
+  } catch {
+    try {
+      return realpathSync(filePath);
+    } catch {
+      return resolve(filePath);
+    }
+  }
+}
+
+const isCli = process.argv[1] && realPath(process.argv[1]) === realPath(import.meta.filename);
 if (isCli) {
   const res = runInstall(parseArgs(process.argv.slice(2)));
   const mode = res.uninstall ? 'uninstall' : 'install';
