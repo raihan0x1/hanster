@@ -1665,6 +1665,39 @@ await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detecti
   }
 });
 
+await test('compass defines external questionnaires mapped back to Decision Map and drops weak-option wording', () => {
+  const compassDir = join(REPO_ROOT, 'skills/compass');
+  const skillMd = readFileSync(join(compassDir, 'SKILL.md'), 'utf8');
+  const exampleRel = './references/questionnaire.md';
+  const examplePath = join(compassDir, 'references/questionnaire.md');
+
+  assert.match(skillMd, /questionnaire/i, 'compass SKILL.md must document external questionnaires');
+  assert.ok(skillMd.includes(`(${exampleRel})`), `compass SKILL.md must link ${exampleRel}`);
+  assert.ok(existsSync(examplePath), 'compass questionnaire example file must exist');
+
+  const exampleMd = readFileSync(examplePath, 'utf8');
+  assert.match(exampleMd, /Decision Map/i, 'questionnaire example must tie questions to Decision Map entries');
+  assert.match(exampleMd, /Recommendation:/i, 'questionnaire example must carry a recommendation');
+  assert.match(skillMd, /Settled decisions/i, 'compass SKILL.md must route returned answers back to Settled decisions');
+  assert.match(skillMd, /\bFog\b/, 'compass SKILL.md must route new unknowns from returned answers to Fog');
+
+  const walkCompass = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) walkCompass(full);
+      else if (ent.isFile()) {
+        const content = readFileSync(full, 'utf8');
+        assert.doesNotMatch(
+          content,
+          /\bnot recommended\b|\bweak option\b/i,
+          `Obsolete weak-option wording found in ${full.slice(REPO_ROOT.length + 1)}`
+        );
+      }
+    }
+  };
+  walkCompass(compassDir);
+});
+
 const failed = results.filter((r) => !r.ok);
 if (failed.length) {
   console.error(`\n${failed.length} of ${results.length} tests failed.`);
