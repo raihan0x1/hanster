@@ -39,6 +39,7 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 | `guard-secrets.mjs` (dotenv, keys, agent login files) and catastrophic deletes (`rm -rf /`, `~`, workspace root) | `deny` | `deny` | `deny` | `deny` |
 | `guard-delete-outside.mjs` (other paths outside the workspace) | `ask` | `deny` | `deny` | `deny` |
 | `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`) | `ask` | `deny` | `deny` | `deny` |
+| `guard-install-isolation.mjs` (Hanster installs with changed `HOME` missing config-dir overrides) | `deny` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
 - **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. Force pushes always remain guarded.

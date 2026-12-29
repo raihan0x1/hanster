@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import hansterGuards, { checkOpenCodeTool } from '../hooks/opencode-guards.mjs';
@@ -1112,6 +1112,62 @@ await test('session-context emits valid Antigravity and Claude/Codex payloads', 
   assert.match(cc.hookSpecificOutput?.additionalContext, /Codebase map/);
 });
 
+await test('guard-install-isolation rejects partial home overrides and permits isolated or normal installs', () => {
+  const install = 'npx -y skills add raihan0x1/hanster -g -a antigravity claude-code codex opencode --symlink -y';
+  const env = { HOME: userInfo().homedir, CLAUDE_CONFIG_DIR: '/outside/profile' };
+  const hook = (command, envOverride = env) => runHook('hooks/guard-install-isolation.mjs', {
+    tool_name: 'Bash', tool_input: { command }, cwd: REPO_ROOT,
+  }, envOverride);
+  const agyHook = (command, envOverride = env) => runHook('hooks/guard-install-isolation.mjs', {
+    conversationId: 'c-iso', cwd: REPO_ROOT, toolCall: { name: 'run_command', args: { CommandLine: command } },
+  }, envOverride);
+  for (const command of [
+    `T=$(mktemp -d); HOME=$T ${install}`,
+    'HOME=$(mktemp -d) node ./scripts/install.mjs',
+    'HOME=$(mktemp -d) ./scripts/install.mjs --dry-run',
+    'USERPROFILE=/private/tmp/test skills add .',
+    'env "HOME=$T" npx skills@latest add ./hanster',
+    'HOME=/tmp/test bunx skills add raihan0x1/hanster -g',
+    'HOME=/tmp/test pnpm dlx skills add raihan0x1/hanster -g',
+    'HOME=/tmp/test node scripts/install.mjs > /tmp/out.log 2>&1',
+    'HOME=/tmp/test skills add . --flag env -i > /tmp/1 > /tmp/2 > /tmp/3',
+    'HOME=/tmp/test node scripts/install.mjs',
+    'rtk bypass HOME=/tmp/test node scripts/install.mjs',
+    'HOME=$T CLAUDE_CONFIG_DIR=/outside/profile CODEX_HOME=$T/c XDG_CONFIG_HOME=$T/x skills add .',
+    'export HOME="$TMPDIR/test" && node scripts/install.mjs',
+    'HOME=$T CLAUDE_CONFIG_DIR=$T/../profile CODEX_HOME=$T/c XDG_CONFIG_HOME=$T/x skills add .',
+    'env -i HOME=$T CLAUDE_CONFIG_DIR=$Too/profile skills add .',
+    'env -i PATH="$PATH" node scripts/install.mjs',
+    'bash -c "HOME=/var/folders/test node scripts/install.mjs"',
+  ]) {
+    assert.equal(hook(command).hookSpecificOutput?.permissionDecision, 'deny', command);
+    assert.equal(agyHook(command).decision, 'deny', `agy: ${command}`);
+    assert.match(checkOpenCodeTool('bash', { command }, REPO_ROOT, env), /guard-install-isolation/);
+  }
+  for (const command of [
+    install, 'node scripts/install.mjs',
+    `HOME=$HOME ${install}`,
+    `HOME=~ ${install}`,
+    `env -i PATH="$PATH" HOME=$T ${install}`,
+    `HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" CODEX_HOME=$T/.codex XDG_CONFIG_HOME=$T/.config ${install}`,
+    'HOME=/tmp/test echo node scripts/install.mjs',
+  ]) {
+    assert.deepEqual(hook(command), {}, command);
+    assert.deepEqual(agyHook(command), {}, `agy: ${command}`);
+  }
+  assert.match(checkOpenCodeTool('bash', { command: install }, REPO_ROOT, { ...env, HOME: '/tmp/test' }), /guard-install-isolation/);
+  assert.equal(
+    checkOpenCodeTool('bash', { command: install }, REPO_ROOT, {
+      HOME: '/tmp/iso',
+      CLAUDE_CONFIG_DIR: '/tmp/iso/.claude',
+      CODEX_HOME: '/tmp/iso/.codex',
+      XDG_CONFIG_HOME: '/tmp/iso/.config',
+    }),
+    null,
+    'Already-isolated environment with all config dirs under HOME must be allowed'
+  );
+});
+
 await test('install runner isolates inherited Claude profiles and rejects symlink escapes', proveInstallIsolation);
 
 await test('install.mjs roundtrip links all 4 agents, backs up existing files, preserves Tool Skills, and cleanly uninstalls', () => {
@@ -1163,6 +1219,7 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     const claudePreCmds = claudeCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(claudePreCmds.includes('rtk hook claude'), 'Existing rtk hook must be preserved');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-secrets.mjs')), 'Hanster guard-secrets must be installed');
+    assert.ok(claudePreCmds.some(c => c.includes('guard-install-isolation.mjs')));
     const codexCfg = JSON.parse(readFileSync(join(fakeHome, '.codex/hooks.json'), 'utf8'));
     const codexPreCmds = codexCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(codexPreCmds.some((c) => c.includes('--client codex')), 'Codex hooks must include --client codex');
@@ -1265,8 +1322,8 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny for: ${cmd}`);
   }
 
-  // All 4 hooks must fail-open cleanly ({}) on empty or malformed stdin
-  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/session-context.mjs']) {
+  // All hooks must fail-open cleanly ({}) on empty or malformed stdin
+  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/guard-install-isolation.mjs', 'hooks/session-context.mjs']) {
     for (const bad of ['', '{broken json', 'null']) {
       assert.deepEqual(runHook(hook, bad), {}, `Expected {} fail-open for ${hook} on "${bad}"`);
     }

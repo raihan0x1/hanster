@@ -284,6 +284,7 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/guard-secrets.mjs',
     'hooks/guard-delete-outside.mjs',
     'hooks/guard-protected-push.mjs',
+    'hooks/guard-install-isolation.mjs',
     'hooks/session-context.mjs',
     'hooks/opencode-guards.mjs',
     'docs/adr/0001-self-contained-suite.md',
