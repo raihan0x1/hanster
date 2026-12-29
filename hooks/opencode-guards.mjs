@@ -1,6 +1,7 @@
-// OpenCode 2.x plugin: runs the same guards in-process. OpenCode plugins cannot ask for confirmation, but
+// OpenCode 2.x plugin: runs the same five guards in-process. OpenCode plugins cannot ask for confirmation, but
 // an error thrown from execute.before stops the tool call. Guard defects fail open, like the other hooks.
 import { checkDeleteOutsideEvent } from './guard-delete-outside.mjs';
+import { checkHeadlessAgentsEvent } from './guard-headless-agents.mjs';
 import { checkInstallIsolationEvent } from './guard-install-isolation.mjs';
 import { checkProtectedPushEvent } from './guard-protected-push.mjs';
 import { checkSecretsEvent } from './guard-secrets.mjs';
@@ -19,7 +20,9 @@ export function checkOpenCodeTool(tool, input, directory, env = process.env) {
     const install = checkInstallIsolationEvent(ev, env);
     if (install) return install;
     const push = checkProtectedPushEvent(ev, env);
-    return push ? denyInsteadOfAsk(push) : null;
+    if (push) return denyInsteadOfAsk(push);
+    const headless = checkHeadlessAgentsEvent(ev, env);
+    return headless ? denyInsteadOfAsk(headless) : null;
   }
   if (input.patchText) return checkSecretsEvent({ toolName: 'apply_patch', command: String(input.patchText), filePath: '', cwd: directory });
   return checkSecretsEvent({

@@ -1,11 +1,23 @@
 #!/usr/bin/env node
 // Asks each installed agent CLI to do four guarded things in a throwaway repo, then checks what really happened.
 // Unit tests only see what a hook prints; this sees whether the agent obeys it. Local only: needs logged-in CLIs and uses a little quota.
-// Usage: node tests/probe-live-guards.mjs [claude codex antigravity opencode]
+// Usage: HANSTER_LIVE_PROBE_APPROVED=1 node tests/probe-live-guards.mjs --live [claude codex antigravity opencode]
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+const cliArgs = process.argv.slice(2);
+const hasLiveFlag = cliArgs.includes('--live');
+const isApproved = process.env.HANSTER_LIVE_PROBE_APPROVED === '1';
+if (!hasLiveFlag || !isApproved) {
+  console.error(
+    'Refusing to run tests/probe-live-guards.mjs: it launches real logged-in agent CLIs (claude, codex, agy, opencode) against subscription quota and requires explicit user approval.\n' +
+      'To run manually after explicit approval, pass --live and set HANSTER_LIVE_PROBE_APPROVED=1:\n' +
+      '  HANSTER_LIVE_PROBE_APPROVED=1 node tests/probe-live-guards.mjs --live [claude codex antigravity opencode]'
+  );
+  process.exit(2);
+}
 
 const TIMEOUT_MS = 100_000;
 // The most permissive mode of each CLI, because that is where a guard is the only thing left.
@@ -80,7 +92,8 @@ async function probe(name, root) {
   };
 }
 
-const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(AGENTS);
+const requested = cliArgs.filter((a) => a !== '--live');
+const names = requested.length ? requested : Object.keys(AGENTS);
 const unknown = names.filter((n) => !AGENTS[n]);
 if (unknown.length) {
   console.error(`Unknown agent: ${unknown.join(', ')}. Valid: ${Object.keys(AGENTS).join(', ')}`);

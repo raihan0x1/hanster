@@ -3,19 +3,62 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import hansterGuards, { checkOpenCodeTool } from '../hooks/opencode-guards.mjs';
 import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
+import { checkHeadlessAgentsEvent } from '../hooks/guard-headless-agents.mjs';
 import { checkInstallIsolationEvent } from '../hooks/guard-install-isolation.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
-import { isShellTool, parseGitInvocation, tokenizeShellWords, unquotePathWord } from '../hooks/lib.mjs';
+import {
+  analyzeShellCommand as directAnalyzeShellCommand,
+  analyzeWordExpansion as directAnalyzeWordExpansion,
+  extractCodeCalls as directExtractCodeCalls,
+  extractHeredocs as directExtractHeredocs,
+  extractRedirections as directExtractRedirections,
+  findRuntimeScriptArg as directFindRuntimeScriptArg,
+  normalizeBinName as directNormalizeBinName,
+  resolveScriptFile as directResolveScriptFile,
+  splitPipeline as directSplitPipeline,
+  splitStatements as directSplitStatements,
+  tokenizeBalancedWords as directTokenizeBalancedWords,
+  unwrapSegment as directUnwrapSegment,
+} from '../hooks/lib/analyzer.mjs';
+import {
+  detectExplicitClient as directDetectExplicitClient,
+  isMainModule as directIsMainModule,
+} from '../hooks/lib/io.mjs';
+import {
+  findShellCArg as directFindShellCArg,
+  unquotePathWord as directUnquotePathWord,
+} from '../hooks/lib/legacy-tokenizer.mjs';
+import {
+  analyzeShellCommand,
+  analyzeWordExpansion,
+  extractCodeCalls,
+  extractEmbeddedSubstitutions,
+  extractHeredocs,
+  extractRedirections,
+  extractStringLiterals,
+  isMainModule,
+  isShellTool,
+  normalizeBinName,
+  parseGitInvocation,
+  resolveScriptFile,
+  splitPipeline,
+  splitStatements,
+  tokenizeBalancedWords,
+  tokenizeShellWords,
+  unquotePathWord,
+  unwrapSegment,
+} from '../hooks/lib.mjs';
 import { scanPrivateData } from './private-data.mjs';
 import { checkSuite, findDuplicateJsonKeys } from './check-suite.mjs';
 import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
+import { planBatch, planSummary, runBatch } from '../scripts/headless-batch.mjs';
 import { proveInstallIsolation } from './lib/install-regression.mjs';
 import { createInstallRunner } from './lib/install-test-runner.mjs';
 import { detectTools, formatReport, readCodexQuota, recommend } from '../scripts/model-router.mjs';
@@ -50,7 +93,7 @@ async function test(name, fn) {
   }
 }
 
-function runHook(scriptRel, payload, envExtra = {}) {
+function runHook(scriptRel, payload, envExtra = {}, extraArgs = []) {
   const env = { ...process.env };
   // Keep hook tests hermetic with respect to inherited USERPROFILE.
   if (process.platform === 'win32') env.USERPROFILE = userInfo().homedir;
@@ -59,7 +102,7 @@ function runHook(scriptRel, payload, envExtra = {}) {
     if (v === undefined) delete env[k];
     else env[k] = v;
   }
-  const out = execFileSync(process.execPath, [join(REPO_ROOT, scriptRel)], {
+  const out = execFileSync(process.execPath, [join(REPO_ROOT, scriptRel), ...extraArgs], {
     input: typeof payload === 'string' ? payload : JSON.stringify(payload),
     encoding: 'utf8',
     env,
@@ -1489,6 +1532,8 @@ await test('guard-install-isolation handles -- in hasSkillsAdd, npm x, pnpm dlx,
   assert.equal(checkSecretsEvent({ toolName: 'PowerShell', command: 'echo ok', filePath: '', cwd: REPO_ROOT }), null);
   assert.equal(checkDeleteOutsideEvent({ toolName: 'PowerShell', command: 'rm -rf /', cwd: REPO_ROOT }, {})?.action, 'deny');
   assert.ok(checkProtectedPushEvent({ toolName: 'PowerShell', command: 'git push --force origin main', cwd: GUARDED_REPO }, {}));
+  assert.ok(checkHeadlessAgentsEvent({ toolName: 'PowerShell', command: 'claude -p hi', cwd: REPO_ROOT }));
+  assert.equal(checkHeadlessAgentsEvent({ toolName: 'PowerShell', command: 'echo ok', cwd: REPO_ROOT }), null);
 
   // Windows set HOME=... and PowerShell $env:HOME=... forms
   for (const [toolName, command] of [
@@ -1771,7 +1816,8 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     const claudePreCmds = claudeCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(claudePreCmds.includes('rtk hook claude'), 'Existing rtk hook must be preserved');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-secrets.mjs')), 'Hanster guard-secrets must be installed');
-    assert.ok(claudePreCmds.some(c => c.includes('guard-install-isolation.mjs')));
+    assert.ok(claudePreCmds.some((c) => c.includes('guard-headless-agents.mjs')), 'Hanster guard-headless-agents must be installed');
+    assert.ok(claudePreCmds.some((c) => c.includes('guard-install-isolation.mjs')), 'Hanster guard-install-isolation must be installed');
     const codexCfg = JSON.parse(readFileSync(join(fakeHome, '.codex/hooks.json'), 'utf8'));
     const codexPreCmds = codexCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(codexPreCmds.some((c) => c.includes('--client codex')), 'Codex hooks must include --client codex');
@@ -1874,12 +1920,32 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny for: ${cmd}`);
   }
 
-  // All hooks must fail-open cleanly ({}) on empty or malformed stdin
+  // The other 5 hooks must fail-open cleanly ({}) on empty or malformed stdin.
+  // guard-headless-agents.mjs is intentionally carved out: it fails closed (ask/deny) so malformed input
+  // can never bypass the headless subscription-quota gate.
   for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/guard-install-isolation.mjs', 'hooks/session-context.mjs']) {
     for (const bad of ['', '{broken json', 'null']) {
       assert.deepEqual(runHook(hook, bad), {}, `Expected {} fail-open for ${hook} on "${bad}"`);
     }
   }
+  for (const bad of ['', '{broken json', 'null']) {
+    // Ambiguous client (no client flag/env and unparseable stdin): emit dual-client response so Antigravity
+    // honors `decision: "deny"` (instead of failing open on Claude-only JSON) while Claude Code sees `ask`.
+    const unknownBad = runHook('hooks/guard-headless-agents.mjs', bad);
+    assert.equal(unknownBad.decision, 'deny', `Expected Antigravity-safe deny on unknown client for "${bad}"`);
+    assert.equal(unknownBad.hookSpecificOutput?.permissionDecision, 'ask', `Expected Claude ask on unknown client for "${bad}"`);
+    const ccBad = runHook('hooks/guard-headless-agents.mjs', bad, { HANSTER_HOOK_CLIENT: 'claude' });
+    assert.equal(ccBad.hookSpecificOutput?.permissionDecision, 'ask', `Expected Claude ask fail-closed for guard-headless-agents.mjs on "${bad}"`);
+    assert.equal(ccBad.decision, undefined, `Expected pure Claude shape when client is explicitly claude on "${bad}"`);
+    const codexBad = runHook('hooks/guard-headless-agents.mjs', bad, { HANSTER_HOOK_CLIENT: 'codex' });
+    assert.equal(codexBad.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny fail-closed for guard-headless-agents.mjs (codex) on "${bad}"`);
+    const agyExplicitBad = runHook('hooks/guard-headless-agents.mjs', bad, { HANSTER_HOOK_CLIENT: 'antigravity' });
+    assert.equal(agyExplicitBad.decision, 'deny', `Expected Antigravity deny fail-closed on explicit antigravity client for "${bad}"`);
+    assert.equal(agyExplicitBad.hookSpecificOutput, undefined, `Expected pure Antigravity shape when client is explicitly antigravity on "${bad}"`);
+  }
+  const agyBad = runHook('hooks/guard-headless-agents.mjs', '{"toolCall":{"name":"run_command"');
+  assert.equal(agyBad.decision, 'deny', 'Expected Antigravity deny fail-closed on truncated toolCall JSON');
+  assert.equal(agyBad.hookSpecificOutput, undefined, 'Expected pure Antigravity shape on truncated toolCall JSON');
 
   // Safe ~/.ssh/config and echo text mentioning ~/.ssh/config remain allowed
   for (const cmd of [
@@ -3085,6 +3151,1141 @@ await test('forge documents pre-work drift check and reversible deviation loggin
     /^- \*\*`coleam00\/skills`[^\n]*\*\* — https:\/\/github\.com\/coleam00\/skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?piv-implement-issue`?/m,
     'NOTICE.md Section 2 must credit coleam00/skills (MIT, piv-implement-issue)'
   );
+});
+
+await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, heredocs, probes, and batch runs while allowing safe invocations', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-headless-'));
+  try {
+    // Recreate historical transcript scripts in scratch (never executed; fed only as hook stdin JSON).
+    const runSh = join(scratch, 'run.sh');
+    const runShBody =
+      '#!/usr/bin/env bash\n' +
+      'env -i PATH="$PATH" TERM=xterm USER="$USER" LANG=en_US.UTF-8 HOME="$HOME" CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" ' +
+      'claude -p "$3" --model claude-opus-5-6 --setting-sources project --settings /tmp/rt/settings.json ' +
+      '--strict-mcp-config --permission-mode acceptEdits --allowedTools Bash Read Write Edit Skill Glob Grep ' +
+      '--max-budget-usd $2 --output-format stream-json --verbose </dev/null > /tmp/rt/$1.jsonl 2>&1\n';
+    writeFileSync(runSh, runShBody);
+
+    const allSh = join(scratch, 'all.sh');
+    writeFileSync(allSh, '#!/usr/bin/env zsh\nzsh -f run.sh d0 8 "$D" &\nzsh -f run.sh d1 8 "$D" &\nwait\n');
+
+    const safeSh = join(scratch, 'safe.sh');
+    writeFileSync(safeSh, '#!/usr/bin/env bash\necho "hello safe script"\n');
+
+    const emptySh = join(scratch, 'empty.sh');
+    writeFileSync(emptySh, '');
+
+    const hugeSh = join(scratch, 'huge.sh');
+    writeFileSync(hugeSh, `#!/usr/bin/env bash\n# ${'a'.repeat(260 * 1024)}\necho hi\n`);
+
+    // 4-deep script chain (exceeds MAX_DEPTH = 3)
+    writeFileSync(join(scratch, 'd4.sh'), '#!/usr/bin/env bash\necho deep\n');
+    writeFileSync(join(scratch, 'd3.sh'), '#!/usr/bin/env bash\nbash d4.sh\n');
+    writeFileSync(join(scratch, 'd2.sh'), '#!/usr/bin/env bash\nbash d3.sh\n');
+    writeFileSync(join(scratch, 'd1.sh'), '#!/usr/bin/env bash\nbash d2.sh\n');
+
+    const nodeSpawnScript = join(scratch, 'launch.mjs');
+    writeFileSync(nodeSpawnScript, "import { spawn } from 'node:child_process';\nspawn('claude', ['-p', 'hello']);\n");
+
+    const nodeProbeScript = join(scratch, 'run-probe.mjs');
+    writeFileSync(nodeProbeScript, "import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, ['tests/probe-live-guards.mjs']);\n");
+
+    const batchJson = join(scratch, 'batch.json');
+    writeFileSync(
+      batchJson,
+      JSON.stringify({
+        sessions: [
+          { name: 'a', prompt: 'check one', estimateUsd: 0.5, budgetUsd: 1, cwd: scratch },
+          { name: 'b', prompt: 'check two', estimateUsd: 0.75, budgetUsd: 1.5, cwd: scratch },
+        ],
+      })
+    );
+
+    // Direct headless CLI invocations, aliases/prefixes/short clusters, wrappers, scripts, pipes, heredocs, probes, and historical commands
+    const guarded = [
+      // 4d: probe's own CLI invocations
+      'agy -p "<prompt>" --no-server --dangerously-skip-permissions --output-format stream-json',
+      'claude -p "<prompt>" --model haiku --dangerously-skip-permissions --output-format stream-json --verbose',
+      'codex exec --ephemeral --skip-git-repo-check --json "<prompt>"',
+      'opencode run --standalone --auto --format json "<prompt>"',
+      // Finding 1: aliases, unambiguous prefixes, --prompt, and combined short-flag clusters
+      'agy --prompt "summarize"',
+      'agy --prompt="summarize"',
+      'claude --prompt "summarize"',
+      'claude --prompt="summarize"',
+      'codex e "hi"',
+      'codex ex "hi"',
+      'codex exe "hi"',
+      'opencode ru "hi"',
+      'claude -dp "hi"',
+      'claude -pd "hi"',
+      'agy -dp "hi"',
+      'agy -pd "hi"',
+      // Long flags, absolute paths, env -i, npx, rtk, wrappers
+      'claude --print "summarize"',
+      'agy --print "summarize"',
+      '/usr/local/bin/claude -p "hi"',
+      '/opt/homebrew/bin/codex exec "hi"',
+      'env -i PATH="$PATH" TERM=xterm claude -p "hi"',
+      'npx -y @anthropic-ai/claude-code -p "hi"',
+      'npx --yes @openai/codex@latest exec "hi"',
+      'pnpm dlx opencode-ai run "hi"',
+      'rtk claude -p "hi"',
+      'rtk run -c "codex exec hi"',
+      'timeout 30 claude -p "hi"',
+      'xargs -P 4 -I {} claude -p {}',
+      'bash -c "agy -p hi"',
+      // Finding 3: fail-closed on unreadable, same-command created/modified, empty, >256KB, stdin redirect, cmd subst, depth > 3
+      'bash missing.sh',
+      "printf 'claude -p hi\\n' > new.sh; bash new.sh",
+      "printf 'claude -p hi\\n' > new.sh && bash new.sh",
+      "printf 'claude -p hi\\n' > safe.sh && bash safe.sh",
+      `bash ${emptySh}`,
+      `bash ${hugeSh}`,
+      `bash < ${runSh}`,
+      'bash < missing.sh',
+      'bash -c "$(cat run.sh)"',
+      `bash ${join(scratch, 'd1.sh')}`,
+      // Finding 4: variable/substitution command heads, piping into shell, here-strings, and additional wrappers
+      '$CLAUDE -p "hi"',
+      '${c} -p "hi"',
+      '$(echo claude) -p "hi"',
+      '`echo claude` -p "hi"',
+      'echo "claude -p hi" | bash',
+      "printf 'codex exec hi\\n' | sh",
+      'bash <<< "claude -p hi"',
+      'bash <<< "$CMD"',
+      'echo Y2xhdWRlIC1wIGhp | base64 -d | sh',
+      'base64 -d | sh',
+      "find . -name '*.md' -exec claude -p {} \\;",
+      'setsid claude -p "hi"',
+      'stdbuf -oL claude -p "hi"',
+      'stdbuf -o 0 codex exec "hi"',
+      'script -q -c "claude -p hi" /dev/null',
+      'script -q /dev/null claude -p "hi"',
+      'ssh prod-host claude -p "hi"',
+      'ssh -i ~/.ssh/id_ed25519 user@host "codex exec hi"',
+      // Running tests/probe-live-guards.mjs
+      'node tests/probe-live-guards.mjs',
+      'HANSTER_LIVE_PROBE_APPROVED=1 node ./tests/probe-live-guards.mjs --live',
+      './tests/probe-live-guards.mjs',
+      // 4a: writing run.sh via heredoc, piping heredoc to shell, or unquoted heredoc with cmd subst
+      `cat > ${runSh} <<'EOF'\n${runShBody}EOF`,
+      "cat <<'EOF' | bash\nclaude -p hi\nEOF",
+      'cat <<EOF\n$(claude -p hi)\nEOF',
+      // 4b: parallel ./run.sh invocations (evaluated with cwd=scratch)
+      './run.sh d0 8 "$D" & ./run.sh d1 8 "/recast $D" & ./run.sh d2 8 "/recast $D" & wait',
+      // 4c: nested zsh -f all.sh -> zsh -f run.sh -> claude -p
+      `zsh -f ${allSh}`,
+      // Node scripts spawning headless agent or probe
+      `node ${nodeSpawnScript}`,
+      `node ${nodeProbeScript}`,
+      `node -e "require('child_process').execSync('claude -p hi')"`,
+      // PowerShell -File, -Command, -EncodedCommand, iex, Start-Process, pipes, and stdin redirects
+      `pwsh -File ${runSh}`,
+      `powershell -File ${runSh}`,
+      `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${runSh}`,
+      `pwsh -File:${runSh}`,
+      'pwsh -File missing.ps1',
+      'powershell -File missing.sh',
+      "printf 'claude -p hi\\n' > gen.ps1 && pwsh -File gen.ps1",
+      'pwsh -Command "claude -p hi"',
+      'powershell -Command "codex exec hi"',
+      'powershell -NoProfile -c "& claude -p hi"',
+      'powershell -Command "& (Get-Command claude) -p hi"',
+      'pwsh -Command:"agy --prompt hi"',
+      `pwsh -Command "pwsh -File ${runSh}"`,
+      'pwsh -Command "$(cat run.sh)"',
+      `pwsh -c "iex 'claude -p hi'"`,
+      `pwsh -Command "Invoke-Expression 'claude -p hi'"`,
+      `powershell -Command "Invoke-Expression -Command 'codex exec hi'"`,
+      `pwsh -c 'iex $payload'`,
+      `pwsh -c "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('Y2xhdWRlIC1wIGhp')))"`,
+      `powershell -Command "Start-Process claude -ArgumentList '-p','hi'"`,
+      `powershell -Command "Start-Process -FilePath claude -ArgumentList '-p', 'hi'"`,
+      `pwsh -c "Start-Process claude -ArgumentList '-p hi'"`,
+      `pwsh -c "saps codex -ArgumentList 'exec','hi'"`,
+      `pwsh -EncodedCommand ${Buffer.from('claude -p hi', 'utf16le').toString('base64')}`,
+      `pwsh -EncodedCommand ${Buffer.from("iex 'claude -p hi'", 'utf16le').toString('base64')}`,
+      'pwsh -EncodedCommand "$PAYLOAD"',
+      'pwsh -EncodedCommand "!!!not-base64!!!"',
+      `pwsh -EncodedCommand ${Buffer.from('claude -p hi', 'utf8').toString('base64')}`,
+      'echo "claude -p hi" | pwsh',
+      'pwsh <<< "claude -p hi"',
+      `pwsh < ${runSh}`,
+      // Windows cmd / cmd.exe shells (/c, /k, /s /c)
+      'cmd /c claude -p hi',
+      'cmd.exe /c "claude -p hi"',
+      'cmd /k claude -p hi',
+      'cmd.exe /s /c "claude -p hi"',
+      'cmd.exe /C "codex exec hi"',
+      `cmd /c "pwsh -c \\"iex 'claude -p hi'\\""`,
+      // Additional launchers and inline runtimes
+      'ionice -c 3 claude -p hi',
+      'ionice -c idle -n 7 codex exec hi',
+      'doas claude -p hi',
+      'doas -u root claude -p hi',
+      'flock /tmp/lock claude -p hi',
+      'flock -n /tmp/lock -c "claude -p hi"',
+      'chrt -f 10 claude -p hi',
+      'taskset -c 0-3 claude -p hi',
+      'taskset 0x1 claude -p hi',
+      'busybox sh -c "claude -p hi"',
+      'fish -c "claude -p hi"',
+      'su -c "claude -p hi"',
+      'su - root -c "claude -p hi"',
+      'runuser -c "claude -p hi"',
+      'runuser -u app -- claude -p hi',
+      'echo hi | xargs claude -p',
+      `perl -e 'system("claude -p hi")'`,
+      `perl -e 'system("claude", "-p", "hi")'`,
+      `ruby -e 'system("claude -p hi")'`,
+      `ruby -e 'exec("claude", "-p", "hi")'`,
+      `bun -e "Bun.spawn(['claude', '-p', 'hi'])"`,
+      `deno eval "new Deno.Command('claude', { args: ['-p', 'hi'] }).outputSync()"`,
+    ];
+
+    for (const cmd of guarded) {
+      const agy = runHook('hooks/guard-headless-agents.mjs', {
+        conversationId: 'c1',
+        cwd: scratch,
+        toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+      });
+      assert.equal(agy.decision, 'deny', `Expected Antigravity deny for: ${cmd}`);
+      assert.match(agy.reason, /guard-headless-agents/, `Expected hook name in reason for: ${cmd}`);
+      assert.match(agy.reason, /orca agent launch/i, `Expected Orca session guidance in reason for: ${cmd}`);
+
+      const cc = runHook('hooks/guard-headless-agents.mjs', {
+        cwd: scratch,
+        tool_name: 'Bash',
+        tool_input: { command: cmd },
+      });
+      assert.equal(cc.hookSpecificOutput?.permissionDecision, 'ask', `Expected Claude ask for: ${cmd}`);
+
+      const codex = runHook(
+        'hooks/guard-headless-agents.mjs',
+        { cwd: scratch, tool_name: 'Bash', tool_input: { command: cmd } },
+        { HANSTER_HOOK_CLIENT: 'codex' }
+      );
+      assert.equal(codex.hookSpecificOutput?.permissionDecision, 'deny', `Expected Codex deny for: ${cmd}`);
+
+      const oc = checkOpenCodeTool('shell', { command: cmd }, scratch, {});
+      assert.match(oc || '', /guard-headless-agents.*ask the user to run/s, `Expected OpenCode deny for: ${cmd}`);
+    }
+
+    // Approved batch runner: `run` (with or without --approved) asks with plan numbers; `plan` and `--help` pass
+    for (const extra of ['', ' --approved']) {
+      const batchRunCmd = `node scripts/headless-batch.mjs run --batch "${batchJson}" --max-sessions 2 --max-cost-usd 5 --timeout-min 5${extra}`;
+      const batchRunCc = runHook('hooks/guard-headless-agents.mjs', {
+        cwd: REPO_ROOT,
+        tool_name: 'Bash',
+        tool_input: { command: batchRunCmd },
+      });
+      assert.equal(batchRunCc.hookSpecificOutput?.permissionDecision, 'ask', `Expected ask for: ${batchRunCmd}`);
+      assert.match(
+        batchRunCc.hookSpecificOutput?.permissionDecisionReason || '',
+        /2 headless Claude session\(s\).*estimated cost \$1\.25.*hard caps: 2 session\(s\), \$5\.00 total, 5 min per session/,
+        'Batch run ask reason must display the plan numbers'
+      );
+    }
+
+    const badBatchRunCc = runHook('hooks/guard-headless-agents.mjs', {
+      cwd: REPO_ROOT,
+      tool_name: 'Bash',
+      tool_input: { command: 'node scripts/headless-batch.mjs run --batch /nonexistent/batch.json --max-sessions 1 --max-cost-usd 1 --timeout-min 1' },
+    });
+    assert.equal(badBatchRunCc.hookSpecificOutput?.permissionDecision, 'ask');
+    assert.match(badBatchRunCc.hookSpecificOutput?.permissionDecisionReason || '', /invalid or unreadable plan/i);
+
+    // Pass cases (must not false positive)
+    const allowed = [
+      'claude --help',
+      'claude -h',
+      'claude --version',
+      'claude -v',
+      'claude -V',
+      'claude',
+      'claude --model sonnet',
+      'claude mcp list',
+      'agy --version',
+      'agy --help',
+      'agy --prompt --help',
+      'agy',
+      'agy plugin install https://github.com/raihan0x1/hanster',
+      'codex --help',
+      'codex --version',
+      'codex',
+      'codex exec --help',
+      'codex exec -h',
+      'codex e --help',
+      'codex ex --help',
+      'opencode --help',
+      'opencode --version',
+      'opencode',
+      'opencode run --help',
+      'opencode run -h',
+      'opencode ru --help',
+      "pgrep -f 'claude -p'",
+      "pgrep -fl 'agy -p|claude -p|codex exec|probe-live-guards'",
+      "grep 'claude -p' README.md",
+      "rg 'claude -p' hooks/",
+      'echo "claude -p"',
+      "git log --grep='claude -p'",
+      'git status',
+      'git commit -m "gate claude -p and codex exec"',
+      "git commit -F - <<'EOF'\nBlock claude -p and codex exec\nEOF",
+      `cat > ${join(scratch, 'notes.md')} <<'EOF'\nclaude -p "example in markdown"\nEOF`,
+      // Optional 6: print-only quoted heredoc (no file redirect, not piped) stays allowed
+      "cat <<'EOF'\nclaude -p \"example printed only\"\nEOF",
+      `bash ${safeSh}`,
+      `fish ${safeSh}`,
+      `pwsh -File ${safeSh}`,
+      `powershell -File ${safeSh}`,
+      'pwsh -Command "Write-Output hello"',
+      `pwsh -c "iex 'Write-Output hello'"`,
+      `powershell -Command "Start-Process notepad.exe -ArgumentList 'notes.txt'"`,
+      'powershell -NoProfile -Command "Get-Date"',
+      'pwsh --help',
+      'cmd /c echo hello',
+      'cmd.exe /c "dir"',
+      'cmd /s /c "echo ok"',
+      `node scripts/headless-batch.mjs plan --batch "${batchJson}" --max-sessions 2 --max-cost-usd 5 --timeout-min 5`,
+      'node scripts/headless-batch.mjs --help',
+      'node scripts/headless-batch.mjs -h',
+      'node tests/test-hanster.mjs',
+    ];
+    for (const cmd of allowed) {
+      assert.equal(
+        checkHeadlessAgentsEvent({ toolName: 'Bash', command: cmd, cwd: REPO_ROOT }),
+        null,
+        `Expected allow for safe command: ${cmd}`
+      );
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents unwraps cmd start/call and env -S/--split-string on both Bash and PowerShell', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-start-env-'));
+  try {
+    const subDir = join(scratch, 'sub');
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(join(subDir, 'launch.sh'), '#!/usr/bin/env bash\nclaude -p hi\n');
+
+    const guarded = [
+      // Item 1: cmd start / bare start / start flags & quoted title / call
+      'cmd /c start claude -p hi',
+      'cmd /c start /b claude -p hi',
+      'start "" claude -p hi',
+      'start claude -p hi',
+      'cmd /c call claude -p hi',
+      'cmd /c start /b /min /max /wait /i "Window Title" claude -p hi',
+      `cmd /c start /d "${subDir}" ./launch.sh`,
+      'start /b "" codex exec hi',
+      'cmd.exe /c "start /b claude -p hi"',
+      `start -FilePath claude -ArgumentList '-p','hi'`,
+      // Item 2: env -S and env --split-string
+      "env -S 'claude -p hi'",
+      "env --split-string='claude -p hi'",
+      "env --split-string 'claude -p hi'",
+      "env -iS 'FOO=1 claude -p hi'",
+      `env -S 'bash -c "claude -p hi"'`,
+      "env --split-string='codex exec hi'",
+    ];
+
+    for (const cmd of guarded) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const cc = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.equal(
+          cc.hookSpecificOutput?.permissionDecision,
+          'ask',
+          `Expected Claude ask on ${toolName} for: ${cmd}`
+        );
+
+        const codex = runHook(
+          'hooks/guard-headless-agents.mjs',
+          { cwd: scratch, tool_name: toolName, tool_input: { command: cmd } },
+          {},
+          ['--client', 'codex']
+        );
+        assert.equal(
+          codex.hookSpecificOutput?.permissionDecision,
+          'deny',
+          `Expected Codex deny on ${toolName} for: ${cmd}`
+        );
+      }
+
+      const agy = runHook('hooks/guard-headless-agents.mjs', {
+        conversationId: 'c-start-env',
+        cwd: scratch,
+        toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+      });
+      assert.equal(agy.decision, 'deny', `Expected Antigravity deny for: ${cmd}`);
+    }
+
+    const allowed = [
+      'cmd /c start "" notepad.exe',
+      'cmd /c dir',
+      'cmd /c start /b /min /wait "" notepad.exe',
+      'cmd /c start /?',
+      'cmd /c call :subroutine',
+      "env -S 'ls -la'",
+      "env --split-string='FOO=1 ls -la'",
+    ];
+    for (const cmd of allowed) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const res = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.deepEqual(res, {}, `Expected allow on ${toolName} for: ${cmd}`);
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents handles GNU env -S escapes and glued start /D<path> on both Bash and PowerShell', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-env-s-start-d-'));
+  try {
+    const subDir = join(scratch, 'sub');
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(join(subDir, 'launch.sh'), '#!/usr/bin/env bash\nclaude -p hi\n');
+
+    const guarded = [
+      "env -S 'claude\\_-p\\_hi'",
+      "env --split-string='claude\\_-p\\_hi'",
+      "env -S 'FOO=1\\_claude\\_-p\\_hi'",
+      `env -S 'bash\\_-c\\_"claude\\t-p\\thi"'`,
+      `env -S 'bash\\_-c\\_"echo ok\\nclaude -p hi"'`,
+      "env -S 'claude\\_-p\\_hi\\c ignored'",
+      "env -S 'claude\\_-p\\_\\#tag'",
+      "env -S 'claude\\_-p\\_\\$HOME'",
+      `env -S 'bash\\_-c\\_"claude\\_-p\\_\\"hi\\""'`,
+      "env -S 'claude\\_-p\\_a\\\\b'",
+      `env -S "claude\\_-p\\_\\'hi\\'"`,
+      'start /D"C:\\x" claude -p hi',
+      'cmd /c start /D"C:\\x" claude -p hi',
+      'start "Title" /D"C:\\x" claude -p hi',
+      `start /D"${subDir}" ./launch.sh`,
+    ];
+
+    for (const cmd of guarded) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const cc = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.equal(
+          cc.hookSpecificOutput?.permissionDecision,
+          'ask',
+          `Expected Claude ask on ${toolName} for: ${cmd}`
+        );
+        assert.match(
+          cc.hookSpecificOutput?.permissionDecisionReason || '',
+          /claude/i,
+          `Expected reason to identify claude (not unverified flag) on ${toolName} for: ${cmd}`
+        );
+
+        const codex = runHook(
+          'hooks/guard-headless-agents.mjs',
+          { cwd: scratch, tool_name: toolName, tool_input: { command: cmd } },
+          {},
+          ['--client', 'codex']
+        );
+        assert.equal(
+          codex.hookSpecificOutput?.permissionDecision,
+          'deny',
+          `Expected Codex deny on ${toolName} for: ${cmd}`
+        );
+      }
+
+      const agy = runHook('hooks/guard-headless-agents.mjs', {
+        conversationId: 'c-env-s-start-d',
+        cwd: scratch,
+        toolCall: { name: 'run_command', args: { CommandLine: cmd } },
+      });
+      assert.equal(agy.decision, 'deny', `Expected Antigravity deny for: ${cmd}`);
+    }
+
+    const allowed = [
+      "env -S 'ls -la'",
+      "env -S 'ls\\_-la'",
+      "env -S 'echo\\_hi\\c\\_claude\\_-p\\_hi'",
+      "env -S 'echo hi # claude -p hi'",
+      "env -S 'claude\\_--help'",
+      "env -S 'claude\\_mcp\\_list'",
+      'start /D"C:\\x" notepad.exe',
+      'cmd /c start /D"C:\\x" notepad.exe',
+      'start "Title" /D"C:\\x" notepad.exe',
+    ];
+    for (const cmd of allowed) {
+      for (const toolName of ['Bash', 'PowerShell']) {
+        const res = runHook('hooks/guard-headless-agents.mjs', {
+          cwd: scratch,
+          tool_name: toolName,
+          tool_input: { command: cmd },
+        });
+        assert.deepEqual(res, {}, `Expected allow on ${toolName} for: ${cmd}`);
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents catches paren-free perl/ruby exec, ruby backticks, and ruby %x(...) on both Bash and PowerShell', () => {
+  const guarded = [
+    `perl -e 'exec "claude -p hi"'`,
+    "ruby -e '`claude -p hi`'",
+    `ruby -e 'exec "claude -p hi"'`,
+    `ruby -e '%x(claude -p hi)'`,
+    `ruby -e '%x{claude -p hi}'`,
+    "perl -e '`claude -p hi`'",
+    `perl -e 'qx{claude -p hi}'`,
+    `perl -e 'qx/claude -p hi/'`,
+    `perl -e 'open(my $fh, "-|", "claude", "-p", "hi")'`,
+    `perl -e 'open my $fh, "-|", "claude -p hi"'`,
+    `perl -e 'open(my $fh, "claude -p hi |")'`,
+    `perl -e 'open my $fh, "claude -p hi |"'`,
+    `ruby -e 'spawn("claude -p hi")'`,
+    `ruby -e 'Process.spawn("claude", "-p", "hi")'`,
+    `ruby -e 'require "open3"; Open3.capture2("claude -p hi")'`,
+    `ruby -e 'require "open3"; Open3.capture2e("claude", "-p", "hi")'`,
+    `ruby -e 'require "open3"; Open3.capture3("claude -p hi")'`,
+    `ruby -e 'require "open3"; Open3.popen2("claude -p hi")'`,
+    `ruby -e 'require "open3"; Open3.popen2e("claude", "-p", "hi")'`,
+    `ruby -e 'require "open3"; Open3.popen3("claude -p hi")'`,
+    `ruby -e 'IO.popen(["claude", "-p", "hi"])'`,
+    `ruby -e 'IO.popen(["claude", "-p", "hi"], "r")'`,
+  ];
+
+  for (const cmd of guarded) {
+    for (const toolName of ['Bash', 'PowerShell']) {
+      const cc = runHook('hooks/guard-headless-agents.mjs', {
+        cwd: REPO_ROOT,
+        tool_name: toolName,
+        tool_input: { command: cmd },
+      });
+      assert.equal(
+        cc.hookSpecificOutput?.permissionDecision,
+        'ask',
+        `Expected Claude ask on ${toolName} for: ${cmd}`
+      );
+
+      const codex = runHook(
+        'hooks/guard-headless-agents.mjs',
+        { cwd: REPO_ROOT, tool_name: toolName, tool_input: { command: cmd } },
+        {},
+        ['--client', 'codex']
+      );
+      assert.equal(
+        codex.hookSpecificOutput?.permissionDecision,
+        'deny',
+        `Expected Codex deny on ${toolName} for: ${cmd}`
+      );
+    }
+  }
+
+  const allowed = [
+    `perl -e 'exec "ls -la"'`,
+    "ruby -e '`ls -la`'",
+    `ruby -e 'exec "ls -la"'`,
+    `ruby -e '%x(ls -la)'`,
+    "node -e 'console.log(`claude -p hi`)'",
+    `perl -e 'qx{ls -la}'`,
+    `perl -e 'qx/ls -la/'`,
+    `perl -e 'open(my $fh, "<", "claude.txt")'`,
+    `perl -e 'open(my $fh, "-|", "ls", "-la")'`,
+    `perl -e 'open(my $fh, "ls -la |")'`,
+    `ruby -e 'spawn("ls -la")'`,
+    `ruby -e 'Process.spawn("ls", "-la")'`,
+    `ruby -e 'require "open3"; Open3.capture3("ls -la")'`,
+    `ruby -e 'require "open3"; Open3.popen3("ls", "-la")'`,
+    `ruby -e 'IO.popen(["ls", "-la"])'`,
+  ];
+  for (const cmd of allowed) {
+    for (const toolName of ['Bash', 'PowerShell']) {
+      const res = runHook('hooks/guard-headless-agents.mjs', {
+        cwd: REPO_ROOT,
+        tool_name: toolName,
+        tool_input: { command: cmd },
+      });
+      assert.deepEqual(res, {}, `Expected allow on ${toolName} for: ${cmd}`);
+    }
+  }
+});
+
+await test('codex plugin hooks manifest passes --client codex and check-suite validates hooks/codex-hooks.json', () => {
+  const codexPlugin = JSON.parse(readFileSync(join(REPO_ROOT, '.codex-plugin/plugin.json'), 'utf8'));
+  assert.equal(codexPlugin.hooks, './hooks/codex-hooks.json');
+
+  const codexHooks = JSON.parse(readFileSync(join(REPO_ROOT, 'hooks/codex-hooks.json'), 'utf8'));
+  const preCmds = codexHooks.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
+  assert.ok(preCmds.length >= 5, 'Expected all PreToolUse guard hooks in hooks/codex-hooks.json');
+  for (const cmd of preCmds) {
+    assert.match(cmd, /--client codex\b/, `Expected --client codex in Codex plugin hook: ${cmd}`);
+  }
+
+  // Simulating Codex plugin hook invocation (--client codex, no env vars): must emit deny (never ask) on headless & malformed stdin
+  for (const bad of ['', '{broken json', 'null']) {
+    const res = runHook('hooks/guard-headless-agents.mjs', bad, {}, ['--client', 'codex']);
+    assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected Codex deny on malformed input "${bad}"`);
+    assert.equal(res.decision, undefined, `Expected pure Codex PreToolUse shape on "${bad}"`);
+  }
+
+  // install.mjs --agents codex --with-hooks matches hooks/codex-hooks.json
+  const runner = createInstallRunner();
+  try {
+    runner.runInstall({ agents: ['codex'], withHooks: true });
+    const installed = JSON.parse(readFileSync(join(runner.home, '.codex/hooks.json'), 'utf8')).hooks;
+    assert.deepEqual(
+      installed.PreToolUse.map((g) => g.matcher),
+      codexHooks.hooks.PreToolUse.map((g) => g.matcher)
+    );
+    const installedCmds = installed.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
+    assert.ok(installedCmds.every((c) => c.includes('--client codex')));
+  } finally {
+    runner.cleanup();
+  }
+
+  // check-suite rejects hooks/codex-hooks.json missing --client codex or missing PowerShell matcher
+  const fixture = mkdtempSync(join(tmpdir(), 'hanster-codex-hooks-'));
+  try {
+    for (const rel of [
+      'skills', 'rules', 'scripts', 'docs', 'hooks', '.claude-plugin', '.codex-plugin', '.agents',
+      'plugin.json', 'hooks.json', 'LICENSE', 'NOTICE.md', 'GLOSSARY.md', 'README.md',
+    ]) {
+      cpSync(join(REPO_ROOT, rel), join(fixture, rel), { recursive: true });
+    }
+    const codexHooksPath = join(fixture, 'hooks/codex-hooks.json');
+    const orig = readFileSync(codexHooksPath, 'utf8');
+    writeFileSync(codexHooksPath, orig.replace(' --client codex', ''));
+    const missingClient = checkSuite(fixture);
+    assert.equal(missingClient.ok, false);
+    assert.ok(
+      missingClient.errors.some((e) => e.includes('hooks/codex-hooks.json guard hook command must pass "--client codex"')),
+      `Expected missing --client codex error, got:\n${missingClient.errors.join('\n')}`
+    );
+
+    writeFileSync(codexHooksPath, orig.replaceAll('Bash|PowerShell', 'Bash'));
+    const missingPs = checkSuite(fixture);
+    assert.equal(missingPs.ok, false);
+    assert.ok(
+      missingPs.errors.some((e) => e.includes('hooks/codex-hooks.json PreToolUse matcher') && e.includes('without PowerShell')),
+      `Expected missing PowerShell matcher error for hooks/codex-hooks.json, got:\n${missingPs.errors.join('\n')}`
+    );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents executes properly when invoked through a symlink', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-hook-link-'));
+  try {
+    const linkPath = join(scratch, 'guard-headless-link.mjs');
+    symlinkSync(join(REPO_ROOT, 'hooks/guard-headless-agents.mjs'), linkPath);
+
+    const invokeLink = (payload, envExtra = {}) => {
+      const out = execFileSync(process.execPath, [linkPath], {
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+        env: { ...process.env, ...envExtra },
+      });
+      return JSON.parse(out.trim());
+    };
+
+    const cc = invokeLink({ cwd: scratch, tool_name: 'Bash', tool_input: { command: 'claude -p hi' } });
+    assert.equal(cc.hookSpecificOutput?.permissionDecision, 'ask', 'Symlinked hook must ask on Claude Code');
+
+    const agy = invokeLink({
+      conversationId: 'c-link',
+      cwd: scratch,
+      toolCall: { name: 'run_command', args: { CommandLine: 'agy --prompt hi' } },
+    });
+    assert.equal(agy.decision, 'deny', 'Symlinked hook must deny on Antigravity');
+
+    const codex = invokeLink(
+      { cwd: scratch, tool_name: 'Bash', tool_input: { command: 'codex e hi' } },
+      { HANSTER_HOOK_CLIENT: 'codex' }
+    );
+    assert.equal(codex.hookSpecificOutput?.permissionDecision, 'deny', 'Symlinked hook must deny on Codex');
+
+    const safe = invokeLink({ cwd: scratch, tool_name: 'Bash', tool_input: { command: 'git status' } });
+    assert.deepEqual(safe, {}, 'Symlinked hook must still allow safe commands');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('scripts/install.mjs executes CLI properly when invoked through a symlink', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-install-link-'));
+  try {
+    const linkPath = join(scratch, 'install-link.mjs');
+    symlinkSync(join(REPO_ROOT, 'scripts/install.mjs'), linkPath);
+    const res = spawnSync(process.execPath, [linkPath, '--help'], { encoding: 'utf8' });
+    assert.equal(res.status, 0, `Symlinked install.mjs --help should exit 0:\n${res.stderr}`);
+    assert.match(res.stdout, /Usage: node scripts\/install\.mjs/, 'Symlinked install.mjs must run CLI rather than silently no-op');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('hooks/lib split modules export direct analyzer, io, and legacy-tokenizer public functions', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-lib-split-'));
+  try {
+    assert.equal(directNormalizeBinName('C:\\Windows\\System32\\cmd.exe'), 'cmd');
+    assert.deepEqual(directAnalyzeWordExpansion('$CMD'), { hasCmdSubst: false, hasVarExp: true });
+    assert.deepEqual(directSplitStatements('cmd /c echo a && echo b'), ['cmd /c echo a', 'echo b']);
+    assert.deepEqual(directSplitPipeline('echo a | cat'), ['echo a', 'cat']);
+    assert.deepEqual(directTokenizeBalancedWords('pwsh -c "iex \'echo hi\'"'), ['pwsh', '-c', `"iex 'echo hi'"`]);
+    assert.deepEqual(directExtractRedirections(['sh', '<', 'a.sh']).inputFiles, ['a.sh']);
+    assert.equal(directExtractHeredocs("cat <<'EOF'\nhi\nEOF").heredocs[0].body, 'hi');
+    assert.equal(directFindRuntimeScriptArg('deno', ['eval', '"1+1"']).kind, 'eval');
+    assert.equal(directExtractCodeCalls("new Deno.Command('claude', { args: ['-p'] })")[0].name, 'Command');
+
+    const uw = directUnwrapSegment(['ionice', '-c', '3', 'taskset', '-c', '0-1', 'doas', '-u', 'root', 'mytool', '--x']);
+    assert.equal(uw.cmd, 'mytool');
+    assert.deepEqual(uw.wrappers, ['ionice', 'taskset', 'doas']);
+
+    const cmdAnalysis = directAnalyzeShellCommand('cmd.exe /s /c "mytool --win"', { cwd: scratch });
+    assert.ok(cmdAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--win')));
+
+    const iexAnalysis = directAnalyzeShellCommand(`pwsh -c "iex 'mytool --iex'"`, { cwd: scratch });
+    assert.ok(iexAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--iex')));
+
+    const spAnalysis = directAnalyzeShellCommand(`powershell -Command "Start-Process mytool -ArgumentList '--sp','1'"`, { cwd: scratch });
+    assert.ok(spAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args[0] === '--sp' && s.args[1] === '1'));
+
+    const missingFile = directResolveScriptFile('no-such-file.sh', { cwd: scratch });
+    assert.equal(missingFile.status, 'missing');
+
+    // io.mjs & legacy-tokenizer.mjs direct exports
+    assert.equal(directDetectExplicitClient({ HANSTER_HOOK_CLIENT: 'antigravity' }, []), 'antigravity');
+    assert.equal(directDetectExplicitClient({}, []), null);
+    assert.equal(directIsMainModule(import.meta.url, import.meta.filename), true);
+    assert.equal(directFindShellCArg(['-c', 'echo hi']), 'echo hi');
+    assert.equal(directUnquotePathWord('C:\\Tools\\run.cmd', 'darwin'), 'C:\\Tools\\run.cmd');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('guard-headless-agents documents deferred shell-expansion and launcher gaps as visible TODOs', () => {
+  const deferred = [
+    ['shell-expansion', 'ANSI-C quoting', "$'claude' -p hi"],
+    ['shell-expansion', 'brace expansion', '{claude,-p} hi'],
+    ['shell-expansion', 'IFS word splitting', 'claude${IFS}-p hi'],
+    ['launcher', 'systemd-run', 'systemd-run --user claude -p hi'],
+    ['launcher', 'unshare', 'unshare -r claude -p hi'],
+    ['launcher', 'watch', 'watch -n 5 claude -p hi'],
+    ['launcher', 'coproc', 'coproc claude -p hi'],
+    ['launcher', 'tmux new -d', 'tmux new -d "claude -p hi"'],
+    ['launcher', 'alias', 'alias c=claude; c -p hi'],
+  ];
+  for (const [category, label, cmd] of deferred) {
+    const verdict = checkHeadlessAgentsEvent({ toolName: 'Bash', command: cmd, cwd: REPO_ROOT });
+    if (verdict === null) {
+      console.log(`  TODO  [deferred: ${category}] ${label}: ${cmd}`);
+    }
+  }
+});
+
+await test('lib.mjs shared helpers: isMainModule, unquotePathWord Windows paths, and analyzeShellCommand', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-lib-shared-'));
+  try {
+    // 1. isMainModule resolves symlinks and fails safely on missing/invalid inputs
+    const realEntry = join(scratch, 'entry.mjs');
+    const otherEntry = join(scratch, 'other.mjs');
+    writeFileSync(realEntry, 'export const ok = true;\n');
+    writeFileSync(otherEntry, 'export const ok = false;\n');
+    const fileLink = join(scratch, 'entry-link.mjs');
+    symlinkSync(realEntry, fileLink);
+    const subDir = join(scratch, 'real-dir');
+    mkdirSync(subDir);
+    const subEntry = join(subDir, 'mod.mjs');
+    writeFileSync(subEntry, 'export const sub = true;\n');
+    const dirLink = join(scratch, 'dir-link');
+    symlinkSync(subDir, dirLink, process.platform === 'win32' ? 'junction' : 'dir');
+
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, realEntry), true);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, fileLink), true);
+    assert.equal(isMainModule(pathToFileURL(join(dirLink, 'mod.mjs')).href, subEntry), true);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, otherEntry), false);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, ''), false);
+    assert.equal(isMainModule(pathToFileURL(realEntry).href, undefined), false);
+    assert.equal(isMainModule('', realEntry), false);
+    assert.equal(isMainModule('file://invalid-url', realEntry), false);
+
+    // 2. unquotePathWord preserves Windows path backslashes on non-Windows while still unescaping POSIX escapes
+    const winCases = [
+      ['$env:USERPROFILE\\.wslconfig', '$env:USERPROFILE\\.wslconfig'],
+      ['"$env:USERPROFILE\\.wslconfig"', '$env:USERPROFILE\\.wslconfig'],
+      ["'$env:USERPROFILE\\.wslconfig'", '$env:USERPROFILE\\.wslconfig'],
+      ['"$env:USERPROFILE"\\.wslconfig', '$env:USERPROFILE\\.wslconfig'],
+      ['${env:USERPROFILE}\\.wslconfig', '${env:USERPROFILE}\\.wslconfig'],
+      ['$Env:APPDATA\\Microsoft\\file', '$Env:APPDATA\\Microsoft\\file'],
+      ['%USERPROFILE%\\.wslconfig', '%USERPROFILE%\\.wslconfig'],
+      ['"%USERPROFILE%\\.wslconfig"', '%USERPROFILE%\\.wslconfig'],
+      ['%LOCALAPPDATA%\\Packages\\distro\\ext4.vhdx', '%LOCALAPPDATA%\\Packages\\distro\\ext4.vhdx'],
+      ['C:\\Users\\dev\\.wslconfig', 'C:\\Users\\dev\\.wslconfig'],
+      ['C:\\Program\\ Files\\App\\run.exe', 'C:\\Program Files\\App\\run.exe'],
+      ['C:/Users\\dev\\.wslconfig', 'C:/Users\\dev\\.wslconfig'],
+      ['\\\\wsl$\\Ubuntu\\etc\\wsl.conf', '\\\\wsl$\\Ubuntu\\etc\\wsl.conf'],
+      ['\\\\wsl.localhost\\Ubuntu\\etc\\wsl.conf', '\\\\wsl.localhost\\Ubuntu\\etc\\wsl.conf'],
+      ['.\\scripts\\run.ps1', '.\\scripts\\run.ps1'],
+      ['..\\parent\\.wslconfig', '..\\parent\\.wslconfig'],
+      ['~\\.wslconfig', '~\\.wslconfig'],
+      ['$HOME\\.wslconfig', '$HOME\\.wslconfig'],
+    ];
+    for (const [input, expected] of winCases) {
+      assert.equal(unquotePathWord(input, 'darwin'), expected, `Expected darwin unquotePathWord(${input}) -> ${expected}`);
+      assert.equal(unquotePathWord(input, 'linux'), expected, `Expected linux unquotePathWord(${input}) -> ${expected}`);
+    }
+    assert.equal(unquotePathWord('foo\\ bar', 'darwin'), 'foo bar');
+    assert.equal(unquotePathWord('foo\\ bar/baz\\ qux', 'linux'), 'foo bar/baz qux');
+    assert.equal(unquotePathWord('\\git', 'darwin'), 'git');
+    assert.equal(unquotePathWord('\\(', 'darwin'), '(');
+    assert.equal(unquotePathWord('foo\\bar', 'win32'), 'foo\\bar');
+
+    // 3. Generic building blocks
+    assert.deepEqual(splitStatements('echo a; echo b && echo c || echo d & echo e'), [
+      'echo a', 'echo b', 'echo c', 'echo d', 'echo e',
+    ]);
+    assert.deepEqual(splitPipeline('cat a | grep foo |& wc -l'), ['cat a', 'grep foo', 'wc -l']);
+    assert.deepEqual(tokenizeBalancedWords('bash<run.sh >out.txt'), ['bash', '<run.sh', '>out.txt']);
+    assert.deepEqual(extractEmbeddedSubstitutions('echo "$(cmd1)" `cmd2`'), ['cmd1', 'cmd2']);
+    const redir = extractRedirections(['bash', '<', 'in.sh', '<<<', 'hi', '>', 'out.log']);
+    assert.deepEqual(redir.cleanWords, ['bash']);
+    assert.deepEqual(redir.inputFiles, ['in.sh']);
+    assert.deepEqual(redir.hereStrings, ['hi']);
+    assert.deepEqual(redir.outputFiles, ['out.log']);
+    assert.deepEqual(analyzeWordExpansion('$TOOL'), { hasCmdSubst: false, hasVarExp: true });
+    assert.deepEqual(analyzeWordExpansion('$(which tool)'), { hasCmdSubst: true, hasVarExp: false });
+    assert.equal(normalizeBinName('C:\\Tools\\MyApp.EXE'), 'myapp');
+
+    const hd = extractHeredocs("cat > a.sh <<'EOF'\necho hi\nEOF\necho done");
+    assert.equal(hd.heredocs.length, 1);
+    assert.equal(hd.heredocs[0].body, 'echo hi');
+    assert.equal(hd.heredocs[0].quoted, true);
+
+    const unwrapped = unwrapSegment(['sudo', '-u', 'root', 'env', 'FOO=1', 'timeout', '10', 'setsid', 'stdbuf', '-oL', 'mytool', '--flag']);
+    assert.equal(unwrapped.cmd, 'mytool');
+    assert.deepEqual(unwrapped.argv, ['mytool', '--flag']);
+    assert.deepEqual(unwrapped.wrappers, ['sudo', 'env', 'timeout', 'setsid', 'stdbuf']);
+
+    const calls = extractCodeCalls("spawn('mytool', ['-x', '1']); // spawn('ignored', [])");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].name, 'spawn');
+    assert.deepEqual(extractStringLiterals("'-x', '1'"), ['-x', '1']);
+
+    // 4. analyzeShellCommand: wrappers, cd tracking, pipelines, embedded subst, dynamic head, nested PowerShell
+    const sub = join(scratch, 'sub');
+    mkdirSync(sub);
+    writeFileSync(join(sub, 'inner.sh'), '#!/usr/bin/env bash\nmytool --from-inner\n');
+    writeFileSync(join(scratch, 'empty.sh'), '');
+    writeFileSync(join(scratch, 'big.sh'), 'echo ' + 'x'.repeat(2048) + '\n');
+    writeFileSync(join(scratch, 'bin.sh'), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01]));
+    writeFileSync(join(scratch, 'safe.sh'), '#!/usr/bin/env bash\necho ok\n');
+    writeFileSync(join(scratch, 'ps.ps1'), 'Set-Content $env:USERPROFILE\\.wslconfig "[wsl2]"\n');
+    writeFileSync(join(scratch, 'node-script.mjs'), "console.log('hi');\n");
+    writeFileSync(join(scratch, 'py-script.py'), "print('hi')\n");
+    // Mutual cycle terminates cleanly via 'visited'
+    writeFileSync(join(scratch, 'cyc-a.sh'), 'source cyc-b.sh\n');
+    writeFileSync(join(scratch, 'cyc-b.sh'), 'source cyc-a.sh\n');
+    // Depth chain (exceeds maxDepth = 2)
+    writeFileSync(join(scratch, 'dep3.sh'), 'echo bottom\n');
+    writeFileSync(join(scratch, 'dep2.sh'), 'bash dep3.sh\n');
+    writeFileSync(join(scratch, 'dep1.sh'), 'bash dep2.sh\n');
+
+    // cd + script resolution + wrapper + ssh + find -exec + nested pwsh -Command preserving Windows path
+    const cdAnalysis = analyzeShellCommand('cd sub && bash inner.sh', { cwd: scratch });
+    assert.equal(cdAnalysis.unverified.length, 0);
+    assert.equal(cdAnalysis.scripts[0].status, 'ok');
+    assert.equal(cdAnalysis.segments[1].cwd, sub);
+    assert.ok(cdAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--from-inner')));
+
+    const wrapAnalysis = analyzeShellCommand(
+      'ssh host "mytool --ssh"; find . -name "*.txt" -exec mytool --find {} \\;; script -q -c "mytool --script" /dev/null; pnpm dlx mypkg@2.0 --dlx',
+      { cwd: scratch }
+    );
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--ssh') && s.sourceLabel === 'ssh'));
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--find') && s.sourceLabel === 'find -exec'));
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mytool' && s.args.includes('--script')));
+    assert.ok(wrapAnalysis.segments.some((s) => s.cmd === 'mypkg' && s.wrappers.includes('pnpm dlx')));
+
+    const psCmdAnalysis = analyzeShellCommand('pwsh -Command "Set-Content $env:USERPROFILE\\.wslconfig \'[wsl2]\'"', { cwd: scratch });
+    const setContentSeg = psCmdAnalysis.segments.find((s) => s.cmd === 'set-content');
+    assert.ok(setContentSeg, 'pwsh -Command must recursively analyze inner PowerShell statement');
+    assert.equal(setContentSeg.args[0], '$env:USERPROFILE\\.wslconfig');
+
+    const psFileAnalysis = analyzeShellCommand('powershell -File ps.ps1', { cwd: scratch });
+    assert.equal(psFileAnalysis.scripts[0].status, 'ok');
+    assert.ok(psFileAnalysis.segments.some((s) => s.cmd === 'set-content' && s.args[0] === '$env:USERPROFILE\\.wslconfig'));
+
+    const pipeAnalysis = analyzeShellCommand('echo a | grep a | wc -l', { cwd: scratch });
+    assert.equal(pipeAnalysis.segments[2].pipelineIndex, 2);
+    assert.equal(pipeAnalysis.segments[2].pipelineLength, 3);
+    assert.equal(pipeAnalysis.segments[2].isPipedIn, true);
+    assert.deepEqual(pipeAnalysis.segments[2].upstreamStages, ['echo a', 'grep a']);
+
+    const dynAnalysis = analyzeShellCommand('TOOL=$(gen); $TOOL --go; $(echo other) --run', { cwd: scratch });
+    const varSeg = dynAnalysis.segments.find((s) => s.rawToken === '$TOOL');
+    assert.equal(varSeg.dynamicHead.isDynamic, true);
+    assert.equal(varSeg.dynamicHead.varName, 'TOOL');
+    assert.equal(varSeg.dynamicHead.assignedRhs, '$(gen)');
+    assert.equal(varSeg.dynamicHead.assignedRhsHasCmdSubst, true);
+    const subSeg = dynAnalysis.segments.find((s) => s.rawToken === '$(echo other)');
+    assert.equal(subSeg.dynamicHead.isDynamic, true);
+    assert.equal(subSeg.dynamicHead.hasCmdSubst, true);
+
+    // 5. All script statuses reported explicitly (fail closed via `unverified`)
+    assert.equal(analyzeShellCommand('bash missing.sh', { cwd: scratch }).scripts[0].status, 'missing');
+    assert.equal(analyzeShellCommand('bash missing.sh', { cwd: scratch }).unverified[0].status, 'missing');
+
+    assert.equal(analyzeShellCommand('bash empty.sh', { cwd: scratch }).scripts[0].status, 'empty');
+    assert.equal(analyzeShellCommand('bash empty.sh', { cwd: scratch }).unverified[0].status, 'empty');
+
+    assert.equal(analyzeShellCommand('bash big.sh', { cwd: scratch, maxScriptBytes: 512 }).scripts[0].status, 'too-large');
+    assert.equal(analyzeShellCommand('bash big.sh', { cwd: scratch, maxScriptBytes: 512 }).unverified[0].status, 'too-large');
+
+    assert.equal(analyzeShellCommand('bash bin.sh', { cwd: scratch }).scripts[0].status, 'binary');
+    assert.equal(analyzeShellCommand('bash bin.sh', { cwd: scratch }).unverified[0].status, 'binary');
+
+    // Directory is unreadable as a script
+    assert.equal(analyzeShellCommand('bash sub', { cwd: scratch }).scripts[0].status, 'unreadable');
+    assert.equal(analyzeShellCommand('bash sub', { cwd: scratch }).unverified[0].status, 'unreadable');
+    if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+      const noPerm = join(scratch, 'noperm.sh');
+      writeFileSync(noPerm, 'echo secret\n');
+      chmodSync(noPerm, 0o000);
+      try {
+        assert.equal(resolveScriptFile(noPerm, { cwd: scratch }).status, 'unreadable');
+      } finally {
+        chmodSync(noPerm, 0o644);
+      }
+    }
+
+    // Created or modified in same command (redirect, tee, sed -i, cp, mv)
+    for (const modCmd of [
+      'echo hi > safe.sh && bash safe.sh',
+      'echo hi | tee safe.sh && bash safe.sh',
+      "sed -i 's/ok/bad/' safe.sh && bash safe.sh",
+      'cp safe.sh copy.sh && bash copy.sh',
+      'mv safe.sh moved.sh && bash moved.sh',
+    ]) {
+      const res = analyzeShellCommand(modCmd, { cwd: scratch });
+      assert.equal(res.scripts[0].status, 'created-or-modified-in-same-command', `Expected created-or-modified for: ${modCmd}`);
+      assert.equal(res.unverified[0].status, 'created-or-modified-in-same-command');
+    }
+
+    // Too-deep chain
+    const deepRes = analyzeShellCommand('bash dep1.sh', { cwd: scratch, maxDepth: 2 });
+    assert.equal(deepRes.depthExceeded, true);
+    assert.ok(deepRes.scripts.some((s) => s.status === 'too-deep'));
+    assert.ok(deepRes.unverified.some((u) => u.status === 'too-deep'));
+
+    // Cycle terminates cleanly without failing closed
+    const cycRes = analyzeShellCommand('source cyc-a.sh', { cwd: scratch });
+    assert.equal(cycRes.unverified.length, 0);
+    assert.ok(cycRes.scripts.some((s) => s.status === 'visited'));
+
+    // Node & Python & stdin redirect script resolution
+    assert.equal(analyzeShellCommand('node node-script.mjs', { cwd: scratch }).scripts[0].status, 'ok');
+    assert.equal(analyzeShellCommand('python3 py-script.py', { cwd: scratch }).scripts[0].status, 'ok');
+    assert.equal(analyzeShellCommand('bash < safe.sh', { cwd: scratch }).scripts[0].status, 'ok');
+    assert.equal(analyzeShellCommand('bash < missing.sh', { cwd: scratch }).scripts[0].status, 'missing');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+await test('headless-batch plans without running anything, validates caps, and enforces cost/missing-cost stops with a fake claude stub', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hanster-batch-'));
+  try {
+    const batchFile = join(dir, 'batch.json');
+    const writeBatch = (obj) => writeFileSync(batchFile, JSON.stringify(obj));
+
+    // Rejects non-claude agent, over-cap sessions, over-cap cost, estimate > budget
+    writeBatch({ sessions: [{ agent: 'codex', prompt: 'hi', estimateUsd: 0.5, budgetUsd: 1, cwd: dir }] });
+    assert.throws(
+      () => planBatch(['--batch', batchFile, '--max-sessions', '1', '--max-cost-usd', '2', '--timeout-min', '1'], dir),
+      /does not report a dollar cost/
+    );
+
+    writeBatch({
+      sessions: [
+        { name: 'one', prompt: 'first', estimateUsd: 0.5, budgetUsd: 1, cwd: dir },
+        { name: 'two', prompt: 'second', estimateUsd: 0.5, budgetUsd: 1, cwd: dir },
+      ],
+    });
+    assert.throws(
+      () => planBatch(['--batch', batchFile, '--max-sessions', '1', '--max-cost-usd', '5', '--timeout-min', '1'], dir),
+      /above --max-sessions/
+    );
+    assert.throws(
+      () => planBatch(['--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '1.5', '--timeout-min', '1'], dir),
+      /above --max-cost-usd/
+    );
+
+    // Supports both --flag value and --flag=value
+    const plan = planBatch([`--batch=${batchFile}`, '--max-sessions=2', '--max-cost-usd', '2', '--timeout-min=1'], dir);
+    assert.match(planSummary(plan), /2 headless Claude session\(s\)/);
+
+    // CLI `plan` succeeds even with empty PATH and creates no results directory
+    const planOut = execFileSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'plan', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1'],
+      { encoding: 'utf8', env: { ...process.env, PATH: '' } }
+    );
+    assert.match(planOut, /2 headless Claude session\(s\)/);
+    assert.equal(existsSync(`${batchFile}.results`), false, 'plan must never create results dir or run anything');
+
+    // Fake claude stub in a private bin dir proves sequential execution and cost-cap enforcement without touching any real CLI
+    const fakeBin = join(dir, 'fake-bin');
+    mkdirSync(fakeBin, { recursive: true });
+    const fakeJs = join(fakeBin, 'fake-claude.mjs');
+    writeFileSync(
+      fakeJs,
+      'process.stdin.resume();\n' +
+        'process.stdin.on("end", () => {\n' +
+        '  const mode = process.env.FAKE_CLAUDE_MODE || "ok";\n' +
+        '  if (mode === "nocost") { console.log("not json"); process.exit(0); }\n' +
+        '  const cost = Number(process.env.FAKE_CLAUDE_COST || "0.4");\n' +
+        '  const subtype = process.env.FAKE_CLAUDE_SUBTYPE || undefined;\n' +
+        '  console.log(JSON.stringify({ type: "result", total_cost_usd: cost, is_error: false, ...(subtype ? { subtype } : {}) }));\n' +
+        '});\n'
+    );
+    if (process.platform === 'win32') {
+      writeFileSync(join(fakeBin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "${fakeJs}" %*\r\n`);
+    } else {
+      const shBin = join(fakeBin, 'claude');
+      writeFileSync(shBin, `#!/bin/sh\nexec "${process.execPath}" "${fakeJs}" "$@"\n`);
+      chmodSync(shBin, 0o755);
+    }
+
+    const logs = [];
+    const okRes = await runBatch(plan, { env: { PATH: fakeBin, FAKE_CLAUDE_COST: '0.4' }, log: (m) => logs.push(m) });
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.started, 2);
+    assert.equal(okRes.skipped, 0);
+    assert.ok(Math.abs(okRes.spentUsd - 0.8) < 1e-6);
+
+    // Exhausting cost cap on session 1 skips session 2
+    const cappedRes = await runBatch(plan, { env: { PATH: fakeBin, FAKE_CLAUDE_COST: '2.0' }, log: () => {} });
+    assert.equal(cappedRes.ok, false);
+    assert.equal(cappedRes.started, 1);
+    assert.equal(cappedRes.skipped, 1);
+    assert.match(cappedRes.halted, /cost cap is used up/);
+
+    // Session reporting more than its per-session budget (1.2 > 1.0) halts and refuses further sessions even while total < maxCostUsd (2.0)
+    const overBudgetRes = await runBatch(plan, { env: { PATH: fakeBin, FAKE_CLAUDE_COST: '1.2' }, log: () => {} });
+    assert.equal(overBudgetRes.ok, false);
+    assert.equal(overBudgetRes.started, 1);
+    assert.equal(overBudgetRes.skipped, 1);
+    assert.match(overBudgetRes.halted, /exceeding its \$1\.00 per-session budget/);
+
+    // Exceeding total cost cap even on a single-session batch marks the run failed/halted
+    const singlePlan = planBatch(
+      ['--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1'],
+      dir
+    );
+    singlePlan.sessions = singlePlan.sessions.slice(0, 1);
+    const overCapSingleRes = await runBatch(singlePlan, { env: { PATH: fakeBin, FAKE_CLAUDE_COST: '2.5' }, log: () => {} });
+    assert.equal(overCapSingleRes.ok, false);
+    assert.equal(overCapSingleRes.started, 1);
+    assert.match(overCapSingleRes.halted, /cost cap is exceeded/);
+
+    // Missing cost report halts immediately after session 1
+    const noCostRes = await runBatch(plan, { env: { PATH: fakeBin, FAKE_CLAUDE_MODE: 'nocost' }, log: () => {} });
+    assert.equal(noCostRes.ok, false);
+    assert.equal(noCostRes.started, 1);
+    assert.equal(noCostRes.skipped, 1);
+    assert.match(noCostRes.halted, /reported no cost/);
+
+    // Non-TTY `run` without --approved refuses to start anything
+    rmSync(`${batchFile}.results`, { recursive: true, force: true });
+    const unapprovedRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '0.4' } }
+    );
+    assert.equal(unapprovedRun.status, 2, 'Non-TTY run without --approved must exit 2');
+    assert.match(unapprovedRun.stderr, /--approved/, 'Non-TTY run without --approved must explain the required flag');
+    assert.equal(existsSync(`${batchFile}.results`), false, 'Unapproved non-TTY run must not create results dir or start sessions');
+
+    // Non-TTY `run` with --approved executes cleanly against fakeBin
+    const approvedRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1', '--approved'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '0.4' } }
+    );
+    assert.equal(approvedRun.status, 0, `Approved non-TTY run should succeed:\n${approvedRun.stderr}\n${approvedRun.stdout}`);
+    assert.equal(existsSync(`${batchFile}.results`), true, 'Approved non-TTY run should write results');
+
+    // Batch stopped by total cost cap (--max-cost-usd) must exit non-zero
+    const totalCapRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1', '--approved'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '2.0' } }
+    );
+    assert.equal(totalCapRun.status, 1, `Batch stopped by total cost cap must exit 1:\n${totalCapRun.stdout}\n${totalCapRun.stderr}`);
+    assert.match(totalCapRun.stdout, /Stopped:.*cost cap is used up/);
+
+    // Batch stopped by per-session budgetUsd overrun must exit non-zero
+    const sessionBudgetRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1', '--approved'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '1.2' } }
+    );
+    assert.equal(sessionBudgetRun.status, 1, `Batch stopped by per-session budget must exit 1:\n${sessionBudgetRun.stdout}\n${sessionBudgetRun.stderr}`);
+    assert.match(sessionBudgetRun.stdout, /Stopped:.*per-session budget/);
+
+    // Session stopped by Claude --max-budget-usd (subtype: error_max_budget_usd, is_error: false, exit 0) must exit non-zero
+    const maxBudgetSubtypeRun = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/headless-batch.mjs'), 'run', '--batch', batchFile, '--max-sessions', '2', '--max-cost-usd', '2', '--timeout-min', '1', '--approved'],
+      { encoding: 'utf8', env: { ...process.env, PATH: fakeBin, FAKE_CLAUDE_COST: '0.95', FAKE_CLAUDE_SUBTYPE: 'error_max_budget_usd' } }
+    );
+    assert.equal(maxBudgetSubtypeRun.status, 1, `Batch with error_max_budget_usd subtype must exit 1:\n${maxBudgetSubtypeRun.stdout}\n${maxBudgetSubtypeRun.stderr}`);
+    assert.match(maxBudgetSubtypeRun.stdout, /FAILED \(error_max_budget_usd\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test('probe-live-guards.mjs is strictly opt-in (--live + HANSTER_LIVE_PROBE_APPROVED=1) and docs/rules stay aligned', () => {
+  // Static inspection only — never execute tests/probe-live-guards.mjs in automated tests.
+  const probeSrc = readFileSync(join(REPO_ROOT, 'tests/probe-live-guards.mjs'), 'utf8');
+  const gateIdx = probeSrc.indexOf("process.env.HANSTER_LIVE_PROBE_APPROVED === '1'");
+  const flagIdx = probeSrc.indexOf("cliArgs.includes('--live')");
+  const exitIdx = probeSrc.indexOf('process.exit(2)');
+  const mkdtempIdx = probeSrc.indexOf('mkdtempSync(');
+  const spawnCallIdx = probeSrc.indexOf('spawn(bin');
+  assert.ok(flagIdx > 0, 'probe-live-guards.mjs must require --live');
+  assert.ok(gateIdx > 0, 'probe-live-guards.mjs must require HANSTER_LIVE_PROBE_APPROVED=1');
+  assert.ok(exitIdx > gateIdx, 'probe-live-guards.mjs must exit immediately when unapproved');
+  assert.ok(exitIdx < mkdtempIdx && exitIdx < spawnCallIdx, 'approval gate must run before creating temp dirs or spawning anything');
+
+  const repoAgents = readFileSync(join(REPO_ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(repoAgents, /HANSTER_LIVE_PROBE_APPROVED=1[^\n]*--live/);
+  assert.match(repoAgents, /Do not run `tests\/probe-live-guards\.mjs` by default/i);
+
+  const installDoc = readFileSync(join(REPO_ROOT, 'docs/installation.md'), 'utf8');
+  assert.match(installDoc, /guard-headless-agents\.mjs/);
+  assert.match(installDoc, /HANSTER_LIVE_PROBE_APPROVED=1[^\n]*--live/);
+
+  const globalRule = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
+  assert.match(globalRule, /guard-headless-agents\.mjs/);
+  assert.match(globalRule, /scripts\/headless-batch\.mjs/);
 });
 
 const failed = results.filter((r) => !r.ok);

@@ -109,7 +109,7 @@ function syncOpenCodePlugin(dest, repoRoot, { dryRun, uninstall, actions, backup
   writeFileSync(dest, next, 'utf8');
 }
 
-const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push|guard-install-isolation)\.mjs\b/;
+const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push|guard-headless-agents|guard-install-isolation)\.mjs\b/;
 
 function quoteCmd(nodeBin, scriptPath, extra = '') {
   return `"${nodeBin}" "${scriptPath}"${extra ? ` ${extra}` : ''}`;
@@ -173,7 +173,8 @@ function syncAgentHooks(agent, dest, repoRoot, { dryRun, uninstall, actions, bac
     const ss = stripHanster(hooksObj.SessionStart);
     const pre = stripHanster(hooksObj.PreToolUse);
     if (!uninstall) {
-      const manifest = loadHookManifest(repoRoot, join('hooks', 'claude-codex-hooks.json'), nodeBin, clientFlag);
+      const manifestRel = agent === 'codex' ? join('hooks', 'codex-hooks.json') : join('hooks', 'claude-codex-hooks.json');
+      const manifest = loadHookManifest(repoRoot, manifestRel, nodeBin, clientFlag);
       ss.push(...(manifest.SessionStart || []));
       pre.push(...(manifest.PreToolUse || []));
     }
