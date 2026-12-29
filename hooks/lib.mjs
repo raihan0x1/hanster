@@ -411,7 +411,7 @@ export function parseGitInvocation(tokens, baseDir, resolveDir = (dir, base) => 
 }
 
 export function isShellTool(toolName) {
-  return /^(Bash|run_command)$/i.test(toolName);
+  return /^(Bash|PowerShell|run_command)$/i.test(toolName);
 }
 
 export function isFileTool(toolName) {
