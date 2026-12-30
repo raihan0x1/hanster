@@ -403,6 +403,7 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/guard-secrets.mjs',
     'hooks/guard-delete-outside.mjs',
     'hooks/guard-protected-push.mjs',
+    'hooks/guard-wsl-disk.mjs',
     'hooks/guard-headless-agents.mjs',
     'hooks/guard-install-isolation.mjs',
     'hooks/session-context.mjs',
@@ -445,6 +446,13 @@ export function checkSuite(root = REPO_ROOT) {
     );
     if (!agySecretsGroup || !String(agySecretsGroup.matcher || '').split('|').includes('grep_search')) {
       errors.push('hooks.json guard-secrets matcher must include grep_search.');
+    }
+    const agyWslDiskGroup = (agyHooks['hanster-suite']?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
+    );
+    const agyWslMatchers = String(agyWslDiskGroup?.matcher || '').split('|');
+    if (!agyWslDiskGroup || !['run_command', 'write_file', 'edit_file'].every((t) => agyWslMatchers.includes(t))) {
+      errors.push('hooks.json guard-wsl-disk matcher must include run_command, write_file, and edit_file.');
     }
   }
   for (const [manifestRel, manifestObj] of [
@@ -494,6 +502,19 @@ export function checkSuite(root = REPO_ROOT) {
     const codexMatchers = (codexHooks.hooks?.PreToolUse || []).map((g) => g.matcher);
     if (JSON.stringify(ccMatchers) !== JSON.stringify(codexMatchers)) {
       errors.push(`hooks/codex-hooks.json PreToolUse matchers [${codexMatchers.join(', ')}] do not match hooks/claude-codex-hooks.json [${ccMatchers.join(', ')}].`);
+    }
+    const ccWslDiskGroup = (ccHooks.hooks?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
+    );
+    const ccWslMatchers = String(ccWslDiskGroup?.matcher || '').split('|');
+    if (!ccWslDiskGroup || !['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit'].every((t) => ccWslMatchers.includes(t))) {
+      errors.push('hooks/claude-codex-hooks.json guard-wsl-disk matcher must include Bash, PowerShell, Write, Edit, MultiEdit, and NotebookEdit.');
+    }
+    const codexWslDiskGroup = (codexHooks.hooks?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
+    );
+    if (!codexWslDiskGroup) {
+      errors.push('hooks/codex-hooks.json must register guard-wsl-disk.mjs.');
     }
   }
 

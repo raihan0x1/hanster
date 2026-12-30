@@ -41,6 +41,7 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 | `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`) | `ask` | `deny` | `deny` | `deny` |
 | `guard-install-isolation.mjs` (Hanster installs with changed `HOME` missing config-dir overrides) | `deny` | `deny` | `deny` | `deny` |
 | `guard-headless-agents.mjs` (`claude -p`, `codex exec`, `agy -p`, `opencode run`, `probe-live-guards.mjs`, `headless-batch.mjs run`, unreadable/dynamic scripts; fails closed on malformed stdin) | `ask` | `deny` | `deny` | `deny` |
+| `guard-wsl-disk.mjs` (`wsl --set-sparse`, `.wslconfig` / `sparseVhd=true` writes, disk formatting) | `ask` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
 - **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. Force pushes always remain guarded.

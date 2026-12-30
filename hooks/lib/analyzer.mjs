@@ -1408,6 +1408,20 @@ export function findRuntimeScriptArg(cmd, rawArgs) {
   return null;
 }
 
+// Unquotes a nested command argument (ssh, powershell -Command, cmd /c, iex) consistently across POSIX and Windows:
+// preserves Windows path backslashes (C:\..., $env:USERPROFILE\...) while still unescaping `\"` inside double-quoted
+// shell command strings on Windows (where unquotePathWord intentionally skips backslash unescaping for file paths).
+function unquoteCommandArg(word) {
+  if (!word) return '';
+  if (word.length >= 2 && word[0] === "'" && word[word.length - 1] === "'") {
+    return word.slice(1, -1);
+  }
+  if (word.length >= 2 && word[0] === '"' && word[word.length - 1] === '"') {
+    if (word.slice(1, -1).includes('\\"')) return unquoteShellWord(word);
+  }
+  return unquotePathWord(word);
+}
+
 function findCmdAction(rawArgs) {
   for (let i = 0; i < rawArgs.length; i++) {
     const raw = rawArgs[i];
@@ -1417,12 +1431,12 @@ function findCmdAction(rawArgs) {
     if (lower === '/c' || lower === '/k') {
       const rest = rawArgs.slice(i + 1);
       if (!rest.length) return { kind: 'none' };
-      const code = rest.length === 1 ? unquotePathWord(rest[0]) : rest.join(' ');
+      const code = rest.length === 1 ? unquoteCommandArg(rest[0]) : rest.join(' ');
       return { kind: 'command', flag: lower, code };
     }
     if (/^\/[ck].+$/i.test(a)) {
       const rest = [a.slice(2), ...rawArgs.slice(i + 1)];
-      const code = rest.length === 1 ? unquotePathWord(rest[0]) : rest.join(' ');
+      const code = rest.length === 1 ? unquoteCommandArg(rest[0]) : rest.join(' ');
       return { kind: 'command', flag: lower.slice(0, 2), code };
     }
     if (/^\/[a-z](?::[^\s]*)?$/i.test(a)) continue;
@@ -1456,7 +1470,7 @@ function findPowerShellAction(rawArgs) {
       return {
         kind: 'command',
         rawArgs: rest,
-        code: rest.map((w) => unquotePathWord(w)).join(' '),
+        code: rest.map((w) => unquoteCommandArg(w)).join(' '),
         hasCmdSubst: rest.some((w) => analyzeWordExpansion(w).hasCmdSubst),
         workingDir,
       };
@@ -1505,7 +1519,7 @@ function findPowerShellAction(rawArgs) {
       return {
         kind: 'command',
         rawArgs: cmdRawArgs,
-        code: cmdRawArgs.map((w) => unquotePathWord(w)).join(' '),
+        code: cmdRawArgs.map((w) => unquoteCommandArg(w)).join(' '),
         hasCmdSubst: cmdRawArgs.some((w) => analyzeWordExpansion(w).hasCmdSubst),
         workingDir,
       };
@@ -1548,7 +1562,7 @@ function findPowerShellAction(rawArgs) {
     return {
       kind: 'command',
       rawArgs: rest,
-      code: rest.map((w) => unquotePathWord(w)).join(' '),
+      code: rest.map((w) => unquoteCommandArg(w)).join(' '),
       hasCmdSubst: rest.some((w) => analyzeWordExpansion(w).hasCmdSubst),
       workingDir,
     };
@@ -2979,7 +2993,7 @@ export function analyzeShellCommand(command, options = {}) {
       }
       const remoteArgs = j + 1 < rawArgs.length ? rawArgs.slice(j + 1) : [];
       if (remoteArgs.length) {
-        const remoteCmd = remoteArgs.map((w) => unquotePathWord(w)).join(' ');
+        const remoteCmd = remoteArgs.map((w) => unquoteCommandArg(w)).join(' ');
         seg.nestedCommands.push(remoteCmd);
         recurse(remoteCmd, {
           cwd: currentDir,
