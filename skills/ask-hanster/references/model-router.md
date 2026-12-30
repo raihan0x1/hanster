@@ -1,48 +1,51 @@
 # Model Router
 
-Pick the right subscription, model, and reasoning effort for each work type before starting a session. Hanster's model router is strictly **read-only** and **quota-aware**: it never edits agent config files and never launches agents for you.
+Pick the right subscription, model tier, and reasoning effort for each work type before starting a session. Hanster's model router is strictly **read-only** and **quota-aware**: it never edits agent config files and never launches agents for you.
+
+Keep effort proportional to the task: running exploration or small edits at `high`/`xhigh` burns context and invites over-engineering. Save deep reasoning for hard bugs, architecture, and independent reviews.
 
 ## Default Routing Table (Multi-Subscription Example)
 
-Treat this table as a starting default (Raihan's current multi-subscription rule) and override any row to match the subscriptions you pay for:
+Treat this table as a starting default and override any row to match the subscriptions you pay for:
 
-| Work type | Subscription | Model | Effort | Notes |
+| Work type | Subscription | Model tier | Effort | Notes |
 | --- | --- | --- | --- | --- |
-| **Routine** (build, small fix, docs, mechanical edits) | Antigravity | Neon | `high` | Default workhorse (for example, the Antigravity agent in Orca); keeps Codex and Claude quotas free. |
-| **Complex** (hard bug, architecture, parser/concurrency, stuck twice) | Codex | Strongest Codex model | `xhigh` | Check 5-hour and weekly Codex limits first; fall back to Antigravity / Neon `high` if Codex is low, unknown, or unavailable. |
-| **Review / judgment** (diff review, spec check, `verdict`) | Codex | Strongest Codex model | `xhigh` | Same quota check as complex work; fall back to Antigravity / Neon `high` when Codex quota is tight. |
-| **Reserve / fallback** (when other tools are unavailable or Claude-specific features fit) | Claude Code | Claude Sonnet / Opus | `default` / `high` | Saved (Pro quota); run `/usage` in Claude Code before heavy work. |
+| **Explore** (`xray`, codebase reads, docs lookup) | Antigravity | Gemini Helium (or Neon) | `low` / `medium` | Fast reads with minimal token burn; keeps heavy quotas free. |
+| **Routine** (`forge` scoped slices, `recast` polish, small fixes) | Antigravity | Gemini Neon (or Orchestrator: Neon planner + Helium executor) | `medium` | Sharp tactical execution without over-complicating. |
+| **Complex** (`blueprint`, hard `repro` bugs, parsers, concurrency, stuck twice) | Codex | Strongest Codex model | `xhigh` | Check 5-hour and weekly Codex limits first; fall back to Antigravity Neon `high` (or Carbon `high`) if low, unknown, or unavailable. |
+| **Review** (`verdict`, spec check, risk audit) | Codex | Strongest Codex model | `xhigh` | Start a fresh session; fall back to Antigravity Neon `high` when Codex quota is tight. |
+| **Reserve / fallback** (when other tools are unavailable or Claude-specific features fit) | Claude Code | Sonnet (`low`/`medium`) / Opus (`high`) | `medium` / `high` | Check `/usage` before heavy work; avoid parallel headless `claude -p` batches. |
 
 ## Single-Subscription Overrides
 
-If you only use one subscription, pick effort by work type instead of switching vendors:
+If you use one subscription, step effort and model tier by work type instead of switching vendors:
 
-| Setup | Work type | Subscription | Model | Effort | Notes |
-| --- | --- | --- | --- | --- | --- |
-| **Codex-only** | Routine / Complex / Review | Codex | Default (routine) / Strongest (complex, review) | `medium` / `xhigh` / `xhigh` | Check Codex 5-hour and weekly limits before `xhigh`; step down to `high` or wait for reset when low. Start a fresh session for independent reviews and after two failed attempts on a hard bug. |
-| **Claude-only** | Routine / Complex / Review | Claude Code | Sonnet (routine) / Opus or `opusplan` (complex, review) | `default` / `high` / `high` | Check `/usage` first; use `opusplan` mode or a subagent with a pinned model for heavy steps. Start a fresh session for independent reviews and after two failed attempts on a hard bug. |
-| **Antigravity-only** | Routine / Complex / Review | Antigravity | Neon | `high` / `high` / `high` | Start a fresh session for independent reviews and after two failed attempts on a hard bug. |
+| Setup | Work type (`explore` / `routine` / `complex` / `review`) | Model | Effort | Notes |
+| --- | --- | --- | --- | --- |
+| **Antigravity-only** | Explore / Routine / Complex / Review | Helium (explore) · Neon or Orchestrator (routine) · Neon or Carbon (complex, review) | `low` / `medium` / `high`–`xhigh` / `high`–`xhigh` | Use Orchestrator when mixing planning with multi-file execution; fresh session for independent reviews or after two failed fixes. |
+| **Codex-only** | Explore / Routine / Complex / Review | Default (explore, routine) · Strongest (complex, review) | `low` / `medium` / `xhigh` / `xhigh` | Check 5-hour and weekly limits before `xhigh`; step down to `high` or wait for reset when low. |
+| **Claude-only** | Explore / Routine / Complex / Review | Sonnet (explore, routine) · Opus or `opusplan` (complex, review) | `low` / `medium` / `high` / `high` | Check `/usage` first; use `opusplan` or a subagent with a pinned model for heavy steps. |
 
 ## Check Quota Before Starting
 
-Run the zero-dependency, read-only checker from the repository root:
+Run the zero-dependency, read-only checker bundled inside `ask-hanster`:
 
 ```bash
-node scripts/model-router.mjs <work-type>
+node <ask-hanster-dir>/scripts/model-router.mjs <work-type>
 # Examples:
-node scripts/model-router.mjs routine
-node scripts/model-router.mjs complex
-node scripts/model-router.mjs review --json
-node scripts/model-router.mjs --work-type complex --home /path/to/home
+node <ask-hanster-dir>/scripts/model-router.mjs explore
+node <ask-hanster-dir>/scripts/model-router.mjs routine
+node <ask-hanster-dir>/scripts/model-router.mjs complex --json
+node <ask-hanster-dir>/scripts/model-router.mjs --work-type review --home /path/to/home
 ```
 
-What the script checks without executing any agent CLI or writing files:
-- **Codex:** reads the newest `limit_id: "codex"` `token_count` rate-limit entry from the tail of recently modified `~/.codex/sessions/**/*.jsonl` and `~/.codex/archived_sessions` files (ignoring `"premium"` and null primary entries, and resetting windows whose `resets_at` has passed to `0%`). Treats Codex as **low** when 5-hour usage is `>= 80%` or weekly usage is `>= 90%`; when data is `unknown`, it falls back rather than blindly spending heavy quota.
-- **Claude Code:** quota cannot be read from local files — the script reminds you with `Claude quota: check /usage`.
-- **Antigravity / Neon:** no local quota file — treated as available when `agy` is found in `PATH` or `~/.gemini/antigravity` exists.
+What the script inspects without running any agent CLI or writing files:
+- **Codex:** reads the newest `limit_id: "codex"` `token_count` rate-limit entry from the tail of recently modified `~/.codex/sessions/**/*.jsonl` and `~/.codex/archived_sessions` files (ignoring `"premium"` and null primary entries, resetting expired windows to `0%`). Treats Codex as **low** when 5-hour usage is `>= 80%` or weekly usage is `>= 90%`, and falls back safely when data is `unknown`.
+- **Claude Code:** quota cannot be read from local files — reminds you with `Claude quota: check /usage`.
+- **Antigravity:** treated as available when `agy` is in `PATH` or `~/.gemini/antigravity` exists.
 
-## Mid-Task Rule
+## Mid-Task & Quota-Exhaustion Rule
 
-- **Mid-task, change effort or start a fresh session with another model; never switch model mid-session**, because the whole context gets resent when you swap models inside an active thread.
-- When handing off to a fresh session on another model, carry a compact handoff brief (see [phase-boundaries.md](./phase-boundaries.md)) instead of pasting transcripts.
-- **Claude-Code-only users:** instead of switching the main session's model, delegate heavy reasoning or review work to a **subagent with a pinned model**, or run in **`opusplan`** mode.
+- **Mid-task, change effort or start a fresh session with another model; never switch model mid-session**, because the whole context gets resent without cache when you swap models inside an active thread.
+- **Claude-Code-only users:** delegate heavy reasoning or review to a **subagent with a pinned model**, or run in **`opusplan`** mode.
+- **When quota runs out mid-task (switching agent or model):** pause safely (`wip:` commit for unfinished edits + short handoff brief per [phase-boundaries.md](./phase-boundaries.md) and [brief-contract.md](./brief-contract.md)), then resume in a **fresh session** on the fallback agent instead of pasting transcripts.

@@ -219,7 +219,7 @@ Short standing principles and deterministic checks stay outside the skill menu:
 - `skills/` — all 15 shipped skills (each with `SKILL.md`, `agents/openai.yaml`, and optional `references/` / `scripts/`).
 - `rules/` — compact global standing rules (`rules/AGENTS.md`).
 - `hooks/` — 4-agent lifecycle hooks and OpenCode guard plugin.
-- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, `model-router.mjs` read-only quota and model-routing checker, and `headless-batch.mjs` cap-enforcing sequential Claude batch runner).
+- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, and `headless-batch.mjs` cap-enforcing sequential Claude batch runner; the read-only `model-router.mjs` checker ships inside `skills/ask-hanster/scripts/`).
 - `tests/` — automated suite invariants, behavioral tests, Playwright Recast checks, and live CLI guard probe.
 - `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)), banners, and internal architecture records ([`docs/adr/`](./docs/adr/)).
 
