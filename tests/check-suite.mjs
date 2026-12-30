@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Enforces Hanster Suite structural invariants across all shipped skills, manifests, hooks, and references.
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { scanPrivateData } from './private-data.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -196,12 +196,19 @@ function checkRelativeLinks(root, relPath, errors) {
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
   const displayPath = relPath.replace(/\\/g, '/');
+  const inSkills = displayPath.startsWith('skills/');
+  const skillsRoot = resolve(root, 'skills');
+  const allowedOutsideSkills = new Set([resolve(root, 'LICENSE'), resolve(root, 'NOTICE.md')]);
   for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
     const target = match[1].split('#')[0].trim();
     if (!target || /^(https?:|mailto:|#)/.test(target)) continue;
     const resolved = resolve(dir, target);
     if (!existsSync(resolved)) {
       errors.push(`Broken relative link in ${displayPath}: "${target}"`);
+      continue;
+    }
+    if (inSkills && !resolved.startsWith(`${skillsRoot}${sep}`) && !allowedOutsideSkills.has(resolved)) {
+      errors.push(`Skill doc ${displayPath} links outside skills/ to "${target}" (only sibling skills or root LICENSE/NOTICE.md are allowed).`);
     }
   }
 }
@@ -278,10 +285,19 @@ const MAX_SKILL_MD_BYTES = 12288;   // 12 KB hard cap
 const MAX_SKILL_MD_LINES = 300;     // 300 lines hard cap
 const WARN_SKILL_MD_BYTES = 7168;   // 7 KB progressive-disclosure warning
 
-const ROOT_PATH_LEAK_RE = /(?<![./\w-])(?:rules\/AGENTS\.md|scripts\/model-router\.mjs|scripts\/headless-batch\.mjs|hooks\/guard-[a-z0-9-]+\.mjs)\b/;
+const ROOT_PATH_LEAK_RE = /(?:(?:\.\.\/)+|(?:\.\/)+|(?<![./\w-]))(?:rules\/AGENTS\.md|scripts\/(?:model-router|headless-batch|codebase-map|install)\.mjs|hooks\/guard-[a-z0-9-]+\.mjs)\b/;
 const ROOT_PATH_LEAK_ALLOWLIST = new Set([
   'skills/ask-hanster/references/suite-map.md',
 ]);
+
+function walkMarkdownFiles(dir, out = []) {
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, ent.name);
+    if (ent.isDirectory()) walkMarkdownFiles(full, out);
+    else if (ent.isFile() && ent.name.endsWith('.md')) out.push(full);
+  }
+  return out;
+}
 
 function checkNoRootPathLeaks(root, relPath, errors) {
   const displayPath = relPath.replace(/\\/g, '/');
@@ -381,16 +397,15 @@ export function checkSuite(root = REPO_ROOT) {
       }
     }
 
-    // Check internal links and root-path leaks on every shipped skill
+    // Check internal links and root-path leaks on every shipped skill (including nested references/ subdirs)
     checkRelativeLinks(root, `skills/${slug}/SKILL.md`, errors);
     checkNoRootPathLeaks(root, `skills/${slug}/SKILL.md`, errors);
     const refsDir = join(skillsDir, slug, 'references');
     if (existsSync(refsDir)) {
-      for (const f of readdirSync(refsDir)) {
-        if (f.endsWith('.md')) {
-          checkRelativeLinks(root, `skills/${slug}/references/${f}`, errors);
-          checkNoRootPathLeaks(root, `skills/${slug}/references/${f}`, errors);
-        }
+      for (const full of walkMarkdownFiles(refsDir)) {
+        const refRel = relative(root, full).replace(/\\/g, '/');
+        checkRelativeLinks(root, refRel, errors);
+        checkNoRootPathLeaks(root, refRel, errors);
       }
     }
 

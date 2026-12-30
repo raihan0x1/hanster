@@ -143,7 +143,7 @@ flowchart TB
   - **Referensi:** [Peta Suite](../skills/ask-hanster/references/suite-map.md) · [Kontrak Brief](../skills/ask-hanster/references/brief-contract.md) · [Disiplin Worker](../skills/ask-hanster/references/worker.md) · [Adaptor Harness](../skills/ask-hanster/references/harness-adapter.md) · [Batas Fase](../skills/ask-hanster/references/phase-boundaries.md) · [Mode & Return](../skills/ask-hanster/references/modes-and-return.md) · [Model Router](../skills/ask-hanster/references/model-router.md)
 - **`/setup-hanster`** — *Dipakai saat* setup repo baru atau merapikan file agen tumpang tindih; bertanya eksplisit file mana yang dibuat/dipertahankan/dihapus dan apakah mau di-commit atau disimpan lokal via `.git/info/exclude`.
   - **Contoh:** `/setup-hanster Setup repo toko buku ini, pertahankan CODING_STANDARDS.md, dan simpan file Hanster lokal saja.`
-  - **Referensi:** [Template Blueprint](../skills/setup-hanster/references/blueprint-templates.md)
+  - **Referensi:** [Template Blueprint](../skills/setup-hanster/references/blueprint-templates.md) · [Standar Melemah](../skills/setup-hanster/references/weakened-standards.md)
 
 #### 1. Plan (Rencana)
 - **`xray`** — *Dipakai sebelum* menyentuh kode yang belum dikenal atau menanyakan cara kerja & sejarah kode (murni baca-saja).
@@ -192,7 +192,7 @@ flowchart TB
   - **Referensi:** [Checklist Audit](../skills/checkup/references/audit-checklist.md)
 - **`/evolve`** — *Dipakai setelah* kesalahan berulang (minimal 2 kali) untuk mengubah pelajaran jadi pagar mekanis dan memangkas aturan usang, atau untuk menyusun/memperbarui skill gaya kerja pribadi `<handle>-mode`.
   - **Contoh:** `/evolve Tiga PR bulan ini lupa filter tenant di query baru; ubah jadi pagar otomatis dan pangkas baris basi di AGENTS.md.`
-  - **Referensi:** [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
+  - **Referensi:** [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Eval & Mode](../skills/evolve/references/eval-and-mode.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
 
 </details>
 

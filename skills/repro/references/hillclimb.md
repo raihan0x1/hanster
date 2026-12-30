@@ -22,7 +22,7 @@ Log every attempt (kept or reverted) as one append-only line in `.scratch/<task>
 
 For each iteration:
 1. Form **one grounded hypothesis** naming the concrete mechanism (ordered by the 7-rung Performance Ladder in [benchmark-checklist.md](./benchmark-checklist.md)).
-2. Implement the smallest change for that hypothesis (if fanning out independent hypotheses to parallel subagents, give each its own worktree and start each kickoff with `Read ../ask-hanster/references/worker.md before anything else.`).
+2. Implement the smallest change for that hypothesis (if fanning out independent hypotheses to parallel subagents, give each its own worktree and start each kickoff with `Read <ask-hanster-dir>/references/worker.md before anything else.` — see [worker.md](../../ask-hanster/references/worker.md)).
 3. Measure before/after on the frozen harness AND run the regression gate.
 4. **Accept** only when the metric improves clearly past noise AND the regression gate stays green; commit accepted wins individually (`git add <files>`, never `-A`). **Revert in full** otherwise — never keep tweaks that "might help".
 

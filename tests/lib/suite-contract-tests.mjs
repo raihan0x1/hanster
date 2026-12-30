@@ -2,7 +2,7 @@
 // so the main test entrypoint stays comfortably below guard-headless-agents' 256 KB inspection limit.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSuite } from '../check-suite.mjs';
@@ -557,6 +557,22 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
         assert.deepEqual(snapshotDir(emptyHome), emptyBefore, 'model-router.mjs must write nothing to empty HOME');
         assert.match(cliOut, /Claude quota:\s*check \/usage/i);
         assert.match(cliOut, /unknown/i);
+
+        // Symlinked skill directory invocation (matching scripts/install.mjs & npx skills --symlink) must still run CLI
+        const symlinkedSkill = join(emptyHome, 'ask-hanster-link');
+        symlinkSync(join(REPO_ROOT, 'skills/ask-hanster'), symlinkedSkill, process.platform === 'win32' ? 'junction' : 'dir');
+        const symlinkJson = execFileSync(process.execPath, [
+          join(symlinkedSkill, 'scripts/model-router.mjs'),
+          'explore',
+          '--home', emptyHome,
+          '--json',
+        ], {
+          encoding: 'utf8',
+          env: { PATH: '', HOME: emptyHome },
+        });
+        const symlinkParsed = JSON.parse(symlinkJson);
+        assert.equal(symlinkParsed.workType, 'explore');
+        assert.equal(symlinkParsed.quotas.claude, 'check /usage');
       } finally {
         rmSync(emptyHome, { recursive: true, force: true });
       }
@@ -705,13 +721,35 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
       assert.ok(tooManyLines.errors.some((e) => /xray\/SKILL\.md.*300 lines/.test(e)), `Expected 300-line hard cap error, got: ${tooManyLines.errors.join('\n')}`);
       writeFileSync(xrayPath, origXray);
 
-      // Anti-root-path-leak gate: referencing rules/AGENTS.md or scripts/model-router.mjs inside skills/ fails hard
-      for (const leaked of ['See rules/AGENTS.md for details.', 'Run node scripts/model-router.mjs routine.']) {
+      // Anti-root-path-leak gate: bare, ./, ../, and escaping relative links inside skills/ (including nested references/) fail hard
+      for (const leaked of [
+        'See rules/AGENTS.md for details.',
+        'Run node scripts/model-router.mjs routine.',
+        'Run node ./scripts/model-router.mjs routine.',
+        'See [rules](../../rules/AGENTS.md) for details.',
+        'Run node ../../scripts/codebase-map.mjs.',
+        'See [guide](../../README.md) for details.',
+      ]) {
         writeFileSync(xrayPath, `${origXray}\n${leaked}\n`);
         const leakRes = checkSuite(dir);
         assert.equal(leakRes.ok, false, `Expected root-path leak failure for: ${leaked}`);
-        assert.ok(leakRes.errors.some((e) => /non-bundled repo-root path/i.test(e)), `Expected leak error, got: ${leakRes.errors.join('\n')}`);
+        assert.ok(
+          leakRes.errors.some((e) => /non-bundled repo-root path|links outside skills\//i.test(e)),
+          `Expected leak or outside-skills link error for "${leaked}", got: ${leakRes.errors.join('\n')}`
+        );
       }
+      writeFileSync(xrayPath, origXray);
+
+      const nestedStackGuide = join(dir, 'skills/ask-hanster/references/stack-guides/python.md');
+      const origPythonGuide = readFileSync(nestedStackGuide, 'utf8');
+      writeFileSync(nestedStackGuide, `${origPythonGuide}\nRun node ../../scripts/install.mjs.\n`);
+      const nestedLeakRes = checkSuite(dir);
+      assert.equal(nestedLeakRes.ok, false, 'Expected recursive check to catch root-path leak in stack-guides/');
+      assert.ok(
+        nestedLeakRes.errors.some((e) => e.includes('stack-guides/python.md') && /non-bundled repo-root path/i.test(e)),
+        `Expected stack-guides/python.md leak error, got: ${nestedLeakRes.errors.join('\n')}`
+      );
+      writeFileSync(nestedStackGuide, origPythonGuide);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,6 +1,6 @@
 # Subagent Worker Contract
 
-When spawning any subagent or background worker, start its kickoff with:
+When spawning any subagent or background worker, start its kickoff with (expanding `<ask-hanster-dir>` to its installed path):
 `Read <ask-hanster-dir>/references/worker.md before anything else.`
 
 ---

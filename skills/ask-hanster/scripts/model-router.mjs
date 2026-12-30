@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only quota checker and model-routing recommender for Hanster Suite.
 // Zero dependencies; never writes files or config and never executes agent CLIs.
-import { accessSync, closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
@@ -479,7 +479,19 @@ export function runModelRouter({ workType = 'routine', homeDir = homedir(), path
   };
 }
 
-const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+function realPath(filePath) {
+  try {
+    return realpathSync.native(filePath);
+  } catch {
+    try {
+      return realpathSync(filePath);
+    } catch {
+      return resolve(filePath);
+    }
+  }
+}
+
+const isCli = Boolean(process.argv[1]) && realPath(process.argv[1]) === realPath(import.meta.filename);
 if (isCli) {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.help) {

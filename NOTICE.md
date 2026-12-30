@@ -50,7 +50,7 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
   - **Credited areas (`skills/recast/`):** Quarter-size macro visual hierarchy inspection (`references/stateful-qa-critic.md`).
 - **`bmad-code-org/BMAD-METHOD` (`bmad-eval`)** — https://github.com/bmad-code-org/BMAD-METHOD/tree/main/skills/toolsmith/bmad-eval
   - **Copyright:** `Copyright (c) 2025 BMad Code, LLC`
-  - **Synthesized concepts:** idea of checking skill triggering with a matrix across every installed skill to catch routing collisions (`skills/evolve/SKILL.md` section 3); the idea was adapted and rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
+  - **Synthesized concepts:** idea of checking skill triggering with a matrix across every installed skill to catch routing collisions (`skills/evolve/SKILL.md` section 3 and `skills/evolve/references/eval-and-mode.md` section 1); the idea was adapted and rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
 - **`wanshuiyin/Auto-claude-code-research-in-sleep`** — https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep
   - **Copyright:** `Copyright (c) 2026 wanshuiyin`
   - **Synthesized concepts:** Claim-vs-raw-evidence check before writing the PR (`skills/launch/SKILL.md` and `skills/launch/references/release-templates.md`); rewritten in Hanster's words, not copied.
@@ -59,7 +59,7 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
   - **Synthesized concepts:** change-quiz: impact summary grouped by goal plus changed behavior on untouched code paths for large diffs (`skills/launch/SKILL.md` and `skills/launch/references/release-templates.md`); rewritten in Hanster's words, not copied. test-blindspots (https://github.com/Neeeophytee/finding-unknowns-skills/blob/e8cf24961c693e3a79f2410e99f0674a0e3c0338/skills/test-blindspots/SKILL.md): idea of looking for behavior that the code and the tests covering it both take for granted (a stub replacing the real dependency a claim relies on, a state change no test drives, or a caller expectation no assertion checks), probing the real component, turning each confirmed gap into a regression test, and not counting an imagined, unrun scenario as a finding (`skills/prove/SKILL.md` section 3 item 4); adapted and rewritten in Hanster's own words, no text copied. `implementation-notes`: recording reversible ticket deviations in existing decision notes (`skills/forge/SKILL.md` section 5); rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
 - **`coleam00/skills` (`ablate-ai-layer`)** — https://github.com/coleam00/skills/blob/502ed5557c482435bb732397a75de129950ab4cf/.claude/skills/ablate-ai-layer/SKILL.md
   - **Copyright:** `Copyright (c) 2026 Cole Medin`
-  - **Synthesized concepts:** idea of testing whether agent rules are still useful by running real tasks with and without the rules and grading each rule (`skills/evolve/SKILL.md` section 3); the idea was adapted and rewritten in Hanster's own words, no text copied. `piv-implement-issue`: pre-work drift check of ticket assumptions against current code (`skills/forge/SKILL.md` section 1); rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
+  - **Synthesized concepts:** idea of testing whether agent rules are still useful by running real tasks with and without the rules and grading each rule (`skills/evolve/SKILL.md` section 3 and `skills/evolve/references/eval-and-mode.md` section 2); the idea was adapted and rewritten in Hanster's own words, no text copied. `piv-implement-issue`: pre-work drift check of ticket assumptions against current code (`skills/forge/SKILL.md` section 1); rewritten in Hanster's own words, no text copied. License checked 2026-12-29: repository LICENSE is MIT.
 
 ### MIT Permission Notice (Applies to All MIT Works Listed in Section 2)
 
@@ -116,7 +116,7 @@ Any portions adapted from the Apache-2.0 repositories below remain governed by t
 - **Copyright:** `Copyright 2026 Anthropic, PBC.`
 - **Original work:** https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md
 - **License:** Apache-2.0 (`skills/skill-creator/LICENSE.txt`; the repository root has no LICENSE file)
-- **Scope & prominent modification notice (`skills/evolve/`):** the idea of testing a skill description with queries that should trigger it and near-miss queries that should not was adapted and rewritten in Hanster's own words in `skills/evolve/SKILL.md` section 3; no text copied. License checked 2026-12-29.
+- **Scope & prominent modification notice (`skills/evolve/`):** the idea of testing a skill description with queries that should trigger it and near-miss queries that should not was adapted and rewritten in Hanster's own words in `skills/evolve/SKILL.md` section 3 and `skills/evolve/references/eval-and-mode.md` section 1; no text copied. License checked 2026-12-29.
 
 ### `sno-ai/agent-skills` (`agentic-walkthrough`)
 - **Copyright:** `Copyright Sno Agent Skills contributors.`

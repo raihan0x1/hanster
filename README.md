@@ -143,7 +143,7 @@ flowchart TB
   - **References:** [Suite map](./skills/ask-hanster/references/suite-map.md) · [Brief contract](./skills/ask-hanster/references/brief-contract.md) · [Worker discipline](./skills/ask-hanster/references/worker.md) · [Harness adapter](./skills/ask-hanster/references/harness-adapter.md) · [Phase boundaries](./skills/ask-hanster/references/phase-boundaries.md) · [Modes & return](./skills/ask-hanster/references/modes-and-return.md) · [Model router](./skills/ask-hanster/references/model-router.md)
 - **`/setup-hanster`** — *Use when* onboarding a repo or tidying overlapping agent docs; asks explicitly what to keep/create/delete and whether to commit or keep local via `.git/info/exclude`.
   - **Example:** `/setup-hanster Set up this storefront repo, keep our CODING_STANDARDS.md, and keep Hanster files local.`
-  - **References:** [Blueprint templates](./skills/setup-hanster/references/blueprint-templates.md)
+  - **References:** [Blueprint templates](./skills/setup-hanster/references/blueprint-templates.md) · [Weakened standards](./skills/setup-hanster/references/weakened-standards.md)
 
 #### 1. Plan
 - **`xray`** — *Use before* editing unfamiliar code or asking how/why something works (strictly read-only).
@@ -192,7 +192,7 @@ flowchart TB
   - **References:** [Audit checklist](./skills/checkup/references/audit-checklist.md)
 - **`/evolve`** — *Use after* recurring mistakes (2+ occurrences) to turn lessons into mechanical gates and trim stale rules, or to draft/update a personal `<handle>-mode` working-style skill.
   - **Example:** `/evolve Three PRs missed tenant filters on new queries; turn this into a gate and trim AGENTS.md.`
-  - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Session sources](./skills/evolve/references/session-sources.md)
+  - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Eval & mode](./skills/evolve/references/eval-and-mode.md) · [Session sources](./skills/evolve/references/session-sources.md)
 
 </details>
 
