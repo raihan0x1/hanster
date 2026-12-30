@@ -3620,6 +3620,49 @@ await test('guard-wsl-disk regressions: analyzer script reading, symlink CLI, un
         `Expected guard-wsl-disk to allow doc write or read-only sed/awk/grep: ${cmd}`
       );
     }
+
+    // 7. Windows (win32) regression: nested escaped double quotes in ssh/powershell/cmd must unescape cleanly
+    // so guard-headless-agents does not false-positive on `\"Copy-Item` and guard-wsl-disk still catches inner commands.
+    const origPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    try {
+      const winWslCfg = 'C:\\\\Users\\\\user\\\\.wslconfig';
+      const winHistCmd =
+        `ssh -o BatchMode=yes -o ConnectTimeout=5 example-pc "powershell -NoProfile -Command \\"` +
+        `Copy-Item '${winWslCfg}' '${winWslCfg}.bak' -Force; ` +
+        `@('[wsl2]','sparseVhd=true') | Set-Content -Path '${winWslCfg}' -Encoding ascii; wsl --shutdown\\""`;
+      assert.equal(
+        checkHeadlessAgentsEvent({ toolName: 'Bash', command: winHistCmd, filePath: '', cwd: scratch }),
+        null,
+        'win32: guard-headless-agents must not false-positive on escaped quotes inside ssh powershell -Command'
+      );
+      assert.match(
+        checkOpenCodeTool('shell', { command: winHistCmd }, scratch, {}),
+        /guard-wsl-disk.*ask the user to run/s,
+        'win32: OpenCode must attribute historical SSH .wslconfig command to guard-wsl-disk'
+      );
+      assert.ok(
+        checkWslDiskEvent({
+          toolName: 'Bash',
+          command: 'ssh example-pc "powershell -NoProfile -Command \\"Clear-Disk -Number 1 -RemoveData\\""',
+          filePath: '',
+          cwd: scratch,
+        }),
+        'win32: guard-wsl-disk must catch Clear-Disk inside escaped ssh powershell -Command'
+      );
+      assert.equal(
+        checkOpenCodeTool(
+          'shell',
+          { command: 'ssh example-pc "powershell -NoProfile -Command \\"Get-Content \'C:\\\\Users\\\\user\\\\.wslconfig\'\\""' },
+          scratch,
+          {}
+        ),
+        null,
+        'win32: OpenCode must allow read-only Get-Content inside escaped ssh powershell -Command'
+      );
+    } finally {
+      Object.defineProperty(process, 'platform', { value: origPlatform, configurable: true });
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
