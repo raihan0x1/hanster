@@ -1,6 +1,12 @@
-# External Questionnaire Examples
+# External Questionnaires
 
-Use these shapes when a **What I need from you** item or open decision requires an answer from someone other than the user. Write one message per recipient so the user can copy-paste and send it as is.
+Use these rules and shapes when a **What I need from you** item or open decision requires an answer from someone other than the user (teammate, client, or vendor). Items the user can answer themselves stay normal frontier questions or prerequisite lines. Write one copy-pasteable message per recipient.
+
+## Rules
+
+- **Timing:** in fog mode (when a Decision Map exists), produce the questionnaire as soon as the blocking item appears instead of waiting for the Stop Point; outside fog mode, present it at the Stop Point.
+- **Include:** who it is for; 1–3 sentences of context; numbered questions where each names what it unblocks (in fog mode, the Decision Map entry; outside fog mode, the blocked decision or **What I need from you** item), gives concrete options or the expected answer format, and states one recommendation with a short reason; and a needed-by date or milestone tied to the blocked decision.
+- **When answers return:** in fog mode (when a Decision Map exists), name the Decision Map line each answer settles, move it from **Open decisions** to **Settled decisions** with the answer and who gave it, add new unknowns under **Fog**, and leave partial or missing answers in **Open decisions**. Outside fog mode, record returned answers in the Stop Point settled-decisions summary instead of creating a Decision Map — or, if answers arrive after the session has ended, in the Stop Point summary of the next compass session once it resumes. In both cases, flag any conflict with an already settled decision to the user rather than changing it silently.
 
 ## Fog-mode example (with Decision Map)
 

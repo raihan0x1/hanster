@@ -22,7 +22,6 @@
     "./skills/recast",
     "./skills/repro",
     "./skills/setup-hanster",
-    "./skills/slice",
     "./skills/verdict",
     "./skills/xray"
   ],

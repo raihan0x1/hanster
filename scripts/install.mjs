@@ -335,6 +335,10 @@ export function runInstall({
   const hookTargets = agentHookTargets(home);
   const backupRoot = join(home, '.hanster-backups', new Date().toISOString().replace(/[:.]/g, '-'));
 
+  // Prune stale symlinks pointing into this repo's skills/ dir for retired skills (e.g. slice, ask-raihan).
+  const skillsSubdir = join(repoRoot, 'skills');
+  const shippedSet = new Set(skills);
+
   for (const agent of agents) {
     const dir = dirs[agent];
     if (!dir) throw new Error(`Unknown agent: ${agent}. Valid: ${ALL_AGENTS.join(', ')}`);
@@ -361,6 +365,17 @@ export function runInstall({
         syncAgentHooks(agent, hookDest, repoRoot, { dryRun, uninstall: true, actions, backupRoot, nodeBin });
       }
       continue;
+    }
+
+    if (existsSync(dir)) {
+      for (const entry of readdirSync(dir)) {
+        if (shippedSet.has(entry)) continue;
+        const full = join(dir, entry);
+        if (pointsInto(full, skillsSubdir)) {
+          actions.push({ op: 'prune', dest: full });
+          if (!dryRun) unlinkSync(full);
+        }
+      }
     }
 
     for (const skill of skills) {

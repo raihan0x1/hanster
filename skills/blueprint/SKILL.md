@@ -37,4 +37,4 @@ If an open question about state transitions, rules, or edge cases cannot be sett
 
 ## Stop Point
 
-Present the settled data shape, interface outline, rejected alternatives, and any 3-gate ADR candidate, then wait for confirmation. Once confirmed, end with `Next: /slice` (multi-slice work) or `Next: forge` (direct build).
+Present the settled data shape, interface outline, rejected alternatives, and any 3-gate ADR candidate, then wait for confirmation. Once confirmed, end with `Next: /compass` (multi-slice spec/tickets) or `Next: forge` (direct build).

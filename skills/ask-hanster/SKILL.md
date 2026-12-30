@@ -41,7 +41,7 @@ Use this when the user wants work done now.
    - "How do the screens connect?", "what does this button really do?", or a new multi-screen flow to agree on before coding → **`/canvas`**.
    - Code architecture, module shape, or logic prototype → **`blueprint`**.
    - Bug or slowness → **`xray`** (read callers) → **`repro`** (red loop first, root cause, attack-the-premise) → **`prove`** + **`verdict`**.
-   - New feature or refactor → **`xray`** (understand code) → **`/compass`** (align decisions & domain docs) → **`/slice`** (if multi-session) → **`blueprint`** / **`recast`** (when design is open) → **`forge`** → **`prove`** + **`verdict`** → **`/launch`**.
+   - New feature or refactor → **`xray`** (understand code) → **`/compass`** (align decisions, domain docs, & multi-session vertical slices) → **`blueprint`** / **`recast`** (when design is open) → **`forge`** → **`prove`** + **`verdict`** → **`/launch`**.
    - "What is wrong with this repo?" → **`/checkup`** (read-only audit) → let the user pick one finding → enter **Plan**.
    - Repeated mistakes or stale agent rules → **`/evolve`**.
    - Save or update my working style as a skill (`<handle>-mode`) → **`/evolve`**.
@@ -83,4 +83,4 @@ Use this when the user shares a GitHub URL, skill repository, or local skill pat
 
 ## Closing Handoff
 
-End every reply with `Next:` naming the concrete next skill (for example `/compass`, `/slice`, `forge`, `recast`, `prove`, `verdict`, `/launch`, or `/evolve`) — or `Next: Done` (close or `/clear` for a fresh session) when nothing further is needed.
+End every reply with `Next:` naming the concrete next skill (for example `/compass`, `forge`, `recast`, `prove`, `verdict`, `/launch`, or `/evolve`) — or `Next: Done` (close or `/clear` for a fresh session) when nothing further is needed.

@@ -65,8 +65,7 @@ flowchart TB
 
     subgraph S1["1. Plan (Rencana)"]
         xray["xray<br/>baca kode & riwayat"]
-        compass(["/compass<br/>wawancara keputusan"])
-        slice(["/slice<br/>spec & potongan tugas"])
+        compass(["/compass<br/>keputusan, spec & slices"])
     end
 
     subgraph S2["2. Design (Rancang)"]
@@ -95,9 +94,9 @@ flowchart TB
     end
 
     ask -. "arahkan tahap mana saja" .-> xray
-    xray --> compass --> slice
+    xray --> compass
     xray -. "bug atau lambat" .-> repro
-    slice --> blueprint & canvas & recast
+    compass --> blueprint & canvas & recast
     blueprint & canvas & recast --> forge
     forge & repro --> prove & verdict
     prove & verdict --> launch
@@ -108,7 +107,7 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,slice,canvas,launch,checkup,evolve userTyped
+    class ask,setup,compass,canvas,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
@@ -121,8 +120,7 @@ flowchart TB
 | **Kapan Saja** | [`/ask-hanster`](../skills/ask-hanster/SKILL.md) | Orchestrator | Meja depan, pemecah tugas campur-campur, penjalan alur, penilai tautan skill luar |
 | **Kapan Saja** | [`/setup-hanster`](../skills/setup-hanster/SKILL.md) | Orchestrator | Deteksi stack, audit file agen lama, pilihan git-tracking, penulis **Project Blueprint** |
 | **1. Plan** | [`xray`](../skills/xray/SKILL.md) | Worker | Baca kode (read-only), lacak riwayat git/PR (`why`), riset sumber resmi, diagram bertahap |
-| **1. Plan** | [`/compass`](../skills/compass/SKILL.md) | Orchestrator | Pertajam ide kabur, wawancara keputusan ronde demi ronde, rawat `GLOSSARY.md` & ADR |
-| **1. Plan** | [`/slice`](../skills/slice/SKILL.md) | Orchestrator | Susun spec berbasis test seam & potongan tugas vertikal lengkap dengan urutan `Blocked by:` |
+| **1. Plan** | [`/compass`](../skills/compass/SKILL.md) | Orchestrator | Pertajam ide kabur, wawancara keputusan, rawat `GLOSSARY.md` & ADR, dan potong spec + tugas vertikal |
 | **2. Design** | [`blueprint`](../skills/blueprint/SKILL.md) | Worker | Bentuk data dulu, antarmuka modul dalam, bandingkan 2–3 rancangan, prototipe logika buangan |
 | **2. Design** | [`/canvas`](../skills/canvas/SKILL.md) | Orchestrator | Petakan semua layar, keadaan & alur dari kode stack apa pun, buktikan tiap tombol dengan diklik, rancang alur baru di satu papan offline sebelum ngoding |
 | **2. Design** | [`recast`](../skills/recast/SKILL.md) | Worker | Audit & desain UI/UX lintas 4 permukaan (6 style landing page, app, docs, aset merek), prototipe HTML offline, QA browser |
@@ -148,12 +146,9 @@ flowchart TB
 #### 1. Plan (Rencana)
 - **`xray`** — *Dipakai sebelum* menyentuh kode yang belum dikenal atau menanyakan cara kerja & sejarah kode (murni baca-saja).
   - **Contoh:** `Pakai xray untuk jelaskan cara hitung pajak faktur dan kenapa tarif pajak disimpan per item.`
-- **`/compass`** — *Dipakai sebelum* membuat fitur baru atau perubahan yang masih kabur agar semua cabang keputusan selesai sebelum ngoding.
-  - **Contoh:** `/compass Kita mau tambah langganan per kursi tim di aplikasi faktur, belum yakin aturan upgrade di tengah bulan.`
-  - **Referensi:** [Format Domain & ADR](../skills/compass/references/domain-formats.md)
-- **`/slice`** — *Dipakai tepat setelah* `/compass` untuk mengubah keputusan jadi spec ringkas dan potongan tugas vertikal berurutan.
-  - **Contoh:** `/slice Ubah keputusan langganan tim tadi jadi spec dan potongan tugas di .scratch/seat-billing.`
-  - **Referensi:** [Template Slice](../skills/slice/references/slice-templates.md)
+- **`/compass`** — *Dipakai sebelum* membuat fitur baru atau perubahan kabur untuk membereskan keputusan, menyusun spec berbasis seam, dan memotong tugas vertikal sebelum ngoding.
+  - **Contoh:** `/compass Kita mau tambah langganan per kursi tim; selesaikan aturan upgrade tengah bulan lalu potong tugas di .scratch/seat-billing.`
+  - **Referensi:** [Format Domain & ADR](../skills/compass/references/domain-formats.md) · [Kuesioner](../skills/compass/references/questionnaire.md) · [Template Slice](../skills/compass/references/slice-templates.md)
 
 #### 2. Design (Rancang)
 - **`blueprint`** — *Dipakai saat* kode baru menyentuh banyak modul, berbagi state, atau mahal untuk dibongkar nanti.

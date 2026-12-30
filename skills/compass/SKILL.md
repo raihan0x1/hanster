@@ -1,80 +1,64 @@
 ---
 name: compass
-description: Sharpen raw ideas, reframe vague problems into engineering terms, run relentless design-tree decision interviews, and maintain GLOSSARY.md and ADRs inline before writing code.
+description: Sharpen raw ideas, run frontier decision interviews, maintain GLOSSARY.md and ADRs inline, and turn settled decisions into a seam-first spec and tracer-bullet vertical slices ready for forge.
 disable-model-invocation: true
 ---
 
 # Compass
 
-Answer in the user's language, using plain explanations and concrete examples. Your goal is **shared understanding before code** — resolve every decision branch, sharpen the domain language, and leave durable documentation only when facts settle.
+Answer in the user's language, using plain explanations and concrete examples. Your goal is **shared understanding before code** — resolve strategic decision branches, lock domain language, and (for multi-step work) produce a seam-first spec and vertical slices ready to build.
 
-Read [domain-formats.md](./references/domain-formats.md) when creating or editing `GLOSSARY.md`, `docs/adr/`, or a multi-session decision map.
+- **Tactical vs. Strategic:** scoped reversible work belongs directly in `forge` or `repro`; use `/compass` when product rules, domain terms, module boundaries, or multi-session scope are open.
+- References: [domain-formats.md](./references/domain-formats.md) (`GLOSSARY.md`, ADRs, Decision Maps), [questionnaire.md](./references/questionnaire.md) (external questionnaires), [slice-templates.md](./references/slice-templates.md) (specs & slices).
 
-## 1. Ground yourself in facts first
+## 1. Ground in Facts First
 
-Look up repository facts directly before consulting the user: inspect existing `GLOSSARY.md`, `docs/adr/`, `AGENTS.md`, `CONSTRAINTS.md`, and relevant code paths (use `xray` or a fresh read-only subagent for wide reads). Reserve questions strictly for **decisions** only the user can make.
+Inspect `GLOSSARY.md`, `docs/adr/`, `AGENTS.md`, `CONSTRAINTS.md`, `docs/agents/tracker.md`, and relevant code paths before consulting the user (use `xray` or a read-only subagent whose kickoff starts with `Read ../ask-hanster/references/worker.md before anything else.`). Reserve questions strictly for decisions only the user can make.
 
-## 2. Reframe & sharpen (only when the prompt is vague or exploratory)
+If decisions are already settled and the user only wants a spec and vertical slices, skip straight to **Section 5**.
 
-If the user brings a raw symptom or fuzzy idea without clear framing:
-1. **Disambiguate:** if the description fits 2–3 different problem classes, list each with the concrete sign that tells them apart and state the likeliest fit.
-2. **Upgrade vocabulary:** offer 5–10 accurate engineering terms tied directly to parts of their description (and real verified patterns or neighboring-field analogies, noting where each analogy breaks).
-3. **Play back:** restate the core goal and what "done" looks like in 2–3 plain sentences so misreadings are caught in one turn.
+## 2. Reframe & Sharpen (Vague or Exploratory Prompts Only)
 
-Skip straight to Step 3 when the request is already concrete.
+When the user brings a raw symptom or fuzzy idea:
+1. **Disambiguate:** if it fits 2–3 problem classes, list each with the concrete sign that tells them apart and name the likeliest fit.
+2. **Upgrade vocabulary:** offer 5–10 accurate engineering terms tied directly to their description (plus verified neighboring-field analogies, noting where each breaks).
+3. **Play back:** restate the core goal and what "done" looks like in 2–3 plain sentences so misreadings surface in one turn.
 
-## 3. Work the design tree in frontier rounds
+Skip straight to Section 3 when the request is already concrete.
 
-Model all open choices as a **design tree** where settled decisions unlock downstream branches.
+## 3. Work the Design Tree in Frontier Rounds
 
-1. Identify the **frontier**: every decision whose prerequisites are already settled (hold downstream questions for later rounds).
-2. **Drop questions with an obvious answer.** If the code, an earlier answer or common practice settles it and changing it later is cheap, write `Going with <choice>, because <reason>.` and move on. The user can still object.
-3. Ask the remaining frontier in one numbered round. Open each question with a **real event**: something that happens in the user's own project (a named screen, record or person's action), or an everyday example when there is no project yet. When more than one path is reasonable, list the paths as options and say what the user would see with each:
+Model open choices as a design tree where settled decisions unlock downstream branches:
 
-```text
-❓ **Q1** - **<short title>**: <the event, then the question in everyday words>
+1. **Pick the frontier:** only ask decisions whose prerequisites are settled; hold downstream questions for later rounds.
+2. **Drop obvious defaults:** if code, prior answers, or common practice settles a cheap-to-reverse choice, write `Going with <choice>, because <reason>.` and move on.
+3. **Ask the remaining frontier in one numbered round**, opening each question with a concrete event in the user's project (or an everyday example when greenfield), listing only genuine options with what happens in that event, and closing with one recommendation tied to the event:
+   - `"yes"` accepts every recommendation; `"1B, rest yes"` overrides one. Use the client's interactive multiple-choice tool when available (see [harness-adapter.md](../ask-hanster/references/harness-adapter.md)). Explain any unfamiliar count or label the first time you use it.
+4. **Rewrite on confusion:** if the user is confused, reframe that one question alone with a simpler example and fewer terms — never repeat the same wording or treat confusion as a yes.
+5. **Challenge actively:** call out overloaded terms against `GLOSSARY.md`, invent edge cases that stress-test boundaries, and surface contradictions with live code.
+6. **Update domain docs inline (inside a code repo):** update `GLOSSARY.md` the moment a project term settles; offer a `docs/adr/NNNN-slug.md` only when all three gates hold (hard to reverse, surprising without context, real trade-off; supersede and delete obsolete ADRs).
+7. Repeat rounds until the frontier is empty.
 
-- **A.** <option>: <what happens in that event>
-- **B.** <option>: <what happens in that event>
-- **C.** <only if it is a real third path>
+## 4. Multi-Session Fog & External Questionnaires
 
-➡️ Recommendation: **A**, because <reason tied to the event>. <when B would be better>
-```
+- **Fog mode (huge or greenfield initiatives):** switch to a **Decision Map** per [domain-formats.md](./references/domain-formats.md) (`Destination`, `Settled decisions`, `Open decisions`, `Fog`, optional `What I need from you`, `Out of scope`) and settle one branch at a time across sessions.
+- **External prerequisites & questionnaires:** when an item needs an answer from someone else (teammate, client, vendor), produce one copy-pasteable questionnaire per recipient and route returned answers following [questionnaire.md](./references/questionnaire.md) (immediately in fog mode, or at the Stop Point otherwise).
 
-   For example, for an online shop: *"Someone fills their Cart, closes the browser and comes back tomorrow. Is the Cart still full? A. Yes, saved to their account: works on any phone, but they must sign in. B. Yes, saved in that browser only: no sign-in, but empty on another phone. Recommendation: B, because your shop has no accounts yet."*
+## 5. Seam-First Spec & Vertical Slices (Multi-Step Work)
 
-   `"yes"` accepts every recommendation, and `"1B, rest yes"` changes one. Use the client's multiple-choice tool when it has one. Explain where a number or name comes from the first time you use it: *"10 screens"* means nothing until the user knows which ten.
-4. **If the user is confused, rewrite the question.** Use a different, more ordinary example and fewer terms, and ask that one question alone. Never repeat the same wording, and never take confusion as a yes.
-5. **Challenge actively as you go:**
-   - Call out conflicting or overloaded terms (*"GLOSSARY.md defines X as A, but here it means B — which is right?"*).
-   - Invent concrete edge-case scenarios that stress-test boundaries between concepts.
-   - Surface contradictions between what the user assumes and what the existing code actually does.
-6. **Update domain docs inline (inside a code repository):**
-   - The moment a project-specific term settles, add or update it in `GLOSSARY.md` (tight 1–2 sentence definition of what it IS, `_Avoid_:` synonyms, zero implementation specs).
-   - Offer an ADR in `docs/adr/NNNN-slug.md` **only when all three gates hold**: (a) hard to reverse, (b) surprising without context, and (c) result of a real trade-off. If a new decision supersedes an old ADR, record the old option in the new ADR and delete the obsolete file.
-7. Repeat rounds until the **frontier is empty**.
+For a small single-session task, skip this section and go to the Stop Point. For multi-step features or risky migrations, stay in this same context window so primary-source reasoning stays intact:
 
-## 4. Multi-session fog mode (huge or greenfield initiatives)
+1. **Agree on test seams first:** propose 1–2 high-leverage seams (naming what bug classes each catches and misses) before writing prose.
+2. **Draft the compact spec** using [slice-templates.md](./references/slice-templates.md) (Problem, Observable Behavior, Key Decisions & Seams, Five Likely Failure/Edge Inputs, Out of Scope).
+3. **Plan-vs-code check:** verify the draft against the live codebase for legacy/on-disk user data, concurrent runs, sibling callers sharing state, mid-flight failures, parity with comparable features, and every accepted input variant. Fold each gap into the failure inputs and slice acceptance checks; reject designs that hurt existing users unless approved.
+4. **Cut tracer-bullet vertical slices** (one fresh context window each): vertical end-to-end slices (not horizontal layers), riskiest unknown first, expand–contract green waves for breaking migrations, explicit `Blocked by:` edges, and per-slice **What I need from you** items.
+5. **Builder check:** have a fresh subagent (`Read ../ask-hanster/references/worker.md before anything else.`) — or a cold self-pass — read the draft spec and slices as the implementer, resolve codebase-settled gaps, and verify every ticket against [brief-contract.md](../ask-hanster/references/brief-contract.md).
 
-When the problem is too big or foggy to resolve in one session, switch to a **Decision Map** (format in [domain-formats.md](./references/domain-formats.md)): record `Destination`, `Settled decisions`, `Open decisions (sharp questions)`, `Fog (not yet specified)`, `What I need from you` *(omit if nothing external is needed)*, and `Out of scope`, then resolve **one decision branch at a time** across sessions without starting implementation prematurely.
+## 6. Combined Stop Point
 
-## Stop Point
+Do not edit application code during `/compass`. Present **one consolidated approval package**:
+- Settled decisions, updated glossary terms/ADRs, and explicit out-of-scope items,
+- **What I need from you** *(omit if none)*: `- **<item>**: <purpose>. Free alternative: <option or none>. Runs locally: <yes | no>. Needed: <now | before which step>.`
+- *(For multi-step work)* Spec summary + vertical-slice dependency list (order, blocking edges, per-slice prerequisites).
 
-Do not edit application code or run implementation steps during `/compass`. When the frontier is empty, summarize all settled decisions, updated glossary terms/ADRs, and explicit out-of-scope items.
-
-Whenever the plan needs external prerequisites from the user (API keys, accounts, paid services, hardware, or human decisions), add a concise **What I need from you** list — one item per prerequisite:
-
-```text
-- **<item>**: <what it is for>. Free alternative: <option or none>. Runs locally: <yes (local option) | no>. Needed: <now | before which step>.
-```
-
-Omit **What I need from you** if nothing external is needed.
-
-### External questionnaires
-
-When a **What I need from you** item or open decision needs an answer from someone other than the user (teammate, client, vendor), turn it into a short, copy-pasteable questionnaire — one per recipient (example in [questionnaire.md](./references/questionnaire.md)). Items the user can answer themselves stay normal frontier questions or prerequisite lines. In fog mode, produce the questionnaire as soon as the blocking item appears instead of waiting for the Stop Point.
-
-- **Include:** who it is for; 1–3 sentences of context; numbered questions where each names what it unblocks (in fog mode, the Decision Map entry; outside fog mode, the blocked decision or **What I need from you** item), gives concrete options or the expected answer format, and states one recommendation with a short reason; and a needed-by date or milestone tied to the blocked decision.
-- **When answers return:** in fog mode (when a Decision Map exists), name the Decision Map line each answer settles, move it from **Open decisions** to **Settled decisions** with the answer and who gave it, add new unknowns under **Fog**, and leave partial or missing answers in **Open decisions**. Outside fog mode, record returned answers in the Stop Point settled-decisions summary instead of creating a Decision Map, or, if answers arrive after the session has ended, in the Stop Point summary of the next compass session once it resumes. In both cases, flag any conflict with an already settled decision to the user rather than changing it silently.
-
-Wait for the user's confirmation, then end with `Next: /slice` (multi-slice work) or `Next: forge` / `recast` (single-session build).
+Wait for explicit confirmation. Once approved, publish multi-step specs/slices to the configured tracker or `.scratch/<feature>/spec.md` and `.scratch/<feature>/issues/01-<slug>.md`, suggest a fresh context per slice, and end with `Next: forge` (single-session or first slice), `Next: blueprint` / `recast` / `/canvas` (open design), or `Next: Done` if only recording decisions.

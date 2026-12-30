@@ -19,7 +19,6 @@ const EXPECTED_TIERS = new Map([
   ['ask-hanster', 'orchestrator'],
   ['setup-hanster', 'orchestrator'],
   ['compass', 'orchestrator'],
-  ['slice', 'orchestrator'],
   ['canvas', 'orchestrator'],
   ['launch', 'orchestrator'],
   ['checkup', 'orchestrator'],
@@ -290,6 +289,9 @@ export function checkSuite(root = REPO_ROOT) {
   if (!shipped.length) errors.push('No skills found under skills/');
   if (shipped.includes('ask-raihan')) {
     errors.push('Legacy skills/ask-raihan/ must be removed now that ask-hanster replaces it.');
+  }
+  if (shipped.includes('slice')) {
+    errors.push('Legacy skills/slice/ must be removed now that /compass owns specs and vertical slices.');
   }
 
   // 1. Validate every shipped skill's frontmatter, tier, openai.yaml parity, and reserved-name collision

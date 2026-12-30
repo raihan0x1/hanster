@@ -65,8 +65,7 @@ flowchart TB
 
     subgraph S1["1. Plan"]
         xray["xray<br/>read code & history"]
-        compass(["/compass<br/>decision interview"])
-        slice(["/slice<br/>spec & vertical slices"])
+        compass(["/compass<br/>decisions, spec & slices"])
     end
 
     subgraph S2["2. Design"]
@@ -95,9 +94,9 @@ flowchart TB
     end
 
     ask -. "guides any stage" .-> xray
-    xray --> compass --> slice
+    xray --> compass
     xray -. "bug or slowness" .-> repro
-    slice --> blueprint & canvas & recast
+    compass --> blueprint & canvas & recast
     blueprint & canvas & recast --> forge
     forge & repro --> prove & verdict
     prove & verdict --> launch
@@ -108,7 +107,7 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,slice,canvas,launch,checkup,evolve userTyped
+    class ask,setup,compass,canvas,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
@@ -121,8 +120,7 @@ flowchart TB
 | **Anytime** | [`/ask-hanster`](./skills/ask-hanster/SKILL.md) | Orchestrator | Front-desk mentor, mixed-task splitter, workflow runner, external skill evaluator |
 | **Anytime** | [`/setup-hanster`](./skills/setup-hanster/SKILL.md) | Orchestrator | Stack detector, existing agent-file review, git-tracking choice, **Project Blueprint** writer |
 | **1. Plan** | [`xray`](./skills/xray/SKILL.md) | Worker | Read-only code walkthrough, git/PR history (`why`), primary-source research, progressive diagrams |
-| **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Reframe fuzzy ideas, run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs |
-| **1. Plan** | [`/slice`](./skills/slice/SKILL.md) | Orchestrator | Seam-first specs and tracer-bullet vertical slices with explicit `Blocked by:` order |
+| **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Reframe fuzzy ideas, run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs, and cut seam-first specs & vertical slices |
 | **2. Design** | [`blueprint`](./skills/blueprint/SKILL.md) | Worker | Core data shapes first, deep module interfaces, competing sketches, throwaway logic prototypes |
 | **2. Design** | [`/canvas`](./skills/canvas/SKILL.md) | Orchestrator | Map every screen, state & flow from code in any stack, prove each button by clicking, plan new flows on one offline board before coding |
 | **2. Design** | [`recast`](./skills/recast/SKILL.md) | Worker | UI/UX audit & craft across 4 surfaces (6 landing styles, apps, docs, brand assets), offline HTML prototypes, browser QA |
@@ -148,12 +146,9 @@ flowchart TB
 #### 1. Plan
 - **`xray`** — *Use before* editing unfamiliar code or asking how/why something works (strictly read-only).
   - **Example:** `Use xray to explain invoice tax calculation and why rates are stored per line item.`
-- **`/compass`** — *Use before* new features or ambiguous changes to settle every decision branch before coding.
-  - **Example:** `/compass Add team seat billing; not sure how mid-cycle upgrades should work.`
-  - **References:** [Domain formats](./skills/compass/references/domain-formats.md)
-- **`/slice`** — *Use right after* `/compass` to write a seam-first spec and dependency-ordered vertical tickets.
-  - **Example:** `/slice Turn our settled seat-billing decisions into a spec and slices in .scratch/seat-billing.`
-  - **References:** [Slice templates](./skills/slice/references/slice-templates.md)
+- **`/compass`** — *Use before* new features or ambiguous changes to settle decisions, write seam-first specs, and cut multi-session vertical slices before coding.
+  - **Example:** `/compass Add team seat billing; settle mid-cycle upgrades and cut vertical slices in .scratch/seat-billing.`
+  - **References:** [Domain formats](./skills/compass/references/domain-formats.md) · [Questionnaires](./skills/compass/references/questionnaire.md) · [Slice templates](./skills/compass/references/slice-templates.md)
 
 #### 2. Design
 - **`blueprint`** — *Use when* new code crosses module boundaries, shares state, or is expensive to reverse.
