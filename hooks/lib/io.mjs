@@ -6,10 +6,11 @@
 // - hooks/guard-delete-outside.mjs:  Fail-open (`{}`) on empty/malformed stdin or internal error.
 // - hooks/guard-protected-push.mjs:  Fail-open (`{}`) on empty/malformed stdin or internal error.
 // - hooks/guard-install-isolation.mjs: Fail-open (`{}`) on empty/malformed stdin or internal error.
+// - hooks/guard-wsl-disk.mjs:          Fail-open (`{}`) on empty/malformed stdin or internal error.
 // - hooks/guard-headless-agents.mjs: Fail-closed on empty/malformed stdin, unreadable/unverified scripts, depth overflow, or internal error
 //                                    (asks on Claude Code, denies on Codex/Antigravity, and emits a dual-client deny+ask payload when client
 //                                    identity is unknown so Antigravity honors `decision: "deny"` while Claude Code reads `hookSpecificOutput`).
-// - hooks/opencode-guards.mjs:       Runs the five PreToolUse guards in-process (throws to deny); unexpected wrapper errors fail open.
+// - hooks/opencode-guards.mjs:       Runs the six PreToolUse guards in-process (throws to deny); unexpected wrapper errors fail open.
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,10 +116,13 @@ export function parseEvent(payload, env = process.env) {
             ? args.AbsolutePath
             : typeof args.TargetFile === 'string'
               ? args.TargetFile
-              : typeof args.SearchPath === 'string'
-                ? args.SearchPath
-                : '',
+              : typeof args.NotebookPath === 'string'
+                ? args.NotebookPath
+                : typeof args.SearchPath === 'string'
+                  ? args.SearchPath
+                  : '',
       globPattern: '',
+      toolInput: args,
       cwd:
         typeof payload.cwd === 'string' && payload.cwd
           ? payload.cwd
@@ -132,9 +136,11 @@ export function parseEvent(payload, env = process.env) {
   const filePath =
     typeof input.file_path === 'string' && input.file_path
       ? input.file_path
-      : typeof input.path === 'string' && input.path
-        ? input.path
-        : '';
+      : typeof input.notebook_path === 'string' && input.notebook_path
+        ? input.notebook_path
+        : typeof input.path === 'string' && input.path
+          ? input.path
+          : '';
   return {
     isAntigravity: false,
     isCodex: isCodexClient(payload, env),
@@ -142,6 +148,7 @@ export function parseEvent(payload, env = process.env) {
     command: typeof input.command === 'string' ? input.command : '',
     filePath,
     globPattern: typeof input.glob === 'string' ? input.glob : '',
+    toolInput: input,
     cwd: typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd(),
   };
 }

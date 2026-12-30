@@ -13,6 +13,7 @@ import { checkHeadlessAgentsEvent } from '../hooks/guard-headless-agents.mjs';
 import { checkInstallIsolationEvent } from '../hooks/guard-install-isolation.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
+import { checkWslDiskEvent } from '../hooks/guard-wsl-disk.mjs';
 import {
   analyzeShellCommand as directAnalyzeShellCommand,
   analyzeWordExpansion as directAnalyzeWordExpansion,
@@ -1816,6 +1817,7 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     const claudePreCmds = claudeCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(claudePreCmds.includes('rtk hook claude'), 'Existing rtk hook must be preserved');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-secrets.mjs')), 'Hanster guard-secrets must be installed');
+    assert.ok(claudePreCmds.some((c) => c.includes('guard-wsl-disk.mjs')), 'Hanster guard-wsl-disk must be installed');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-headless-agents.mjs')), 'Hanster guard-headless-agents must be installed');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-install-isolation.mjs')), 'Hanster guard-install-isolation must be installed');
     const codexCfg = JSON.parse(readFileSync(join(fakeHome, '.codex/hooks.json'), 'utf8'));
@@ -1920,10 +1922,10 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny for: ${cmd}`);
   }
 
-  // The other 5 hooks must fail-open cleanly ({}) on empty or malformed stdin.
+  // The other 6 hooks must fail-open cleanly ({}) on empty or malformed stdin.
   // guard-headless-agents.mjs is intentionally carved out: it fails closed (ask/deny) so malformed input
   // can never bypass the headless subscription-quota gate.
-  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/guard-install-isolation.mjs', 'hooks/session-context.mjs']) {
+  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/guard-install-isolation.mjs', 'hooks/guard-wsl-disk.mjs', 'hooks/session-context.mjs']) {
     for (const bad of ['', '{broken json', 'null']) {
       assert.deepEqual(runHook(hook, bad), {}, `Expected {} fail-open for ${hook} on "${bad}"`);
     }
@@ -3151,6 +3153,519 @@ await test('forge documents pre-work drift check and reversible deviation loggin
     /^- \*\*`coleam00\/skills`[^\n]*\*\* — https:\/\/github\.com\/coleam00\/skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?piv-implement-issue`?/m,
     'NOTICE.md Section 2 must credit coleam00/skills (MIT, piv-implement-issue)'
   );
+});
+
+await test('guard-wsl-disk guards WSL sparse mode, .wslconfig writes, sparseVhd=true writes, and disk formatting while allowing read-only inspection', () => {
+  // Build the historical remote SSH + PowerShell command dynamically so private-data home-path checks stay clean.
+  const winUser = 'example';
+  const winWslCfg = `C:\\\\Users\\\\${winUser}\\\\.wslconfig`;
+  const historicalCmd =
+    `ssh -o BatchMode=yes -o ConnectTimeout=5 example-pc "powershell -NoProfile -Command \\"` +
+    `Copy-Item '${winWslCfg}' '${winWslCfg}.bak' -Force; ` +
+    `@('[wsl2]','memory=10GB','swap=6GB','','[experimental]','autoMemoryReclaim=gradual','sparseVhd=true') | ` +
+    `Set-Content -Path '${winWslCfg}' -Encoding ascii; wsl --shutdown\\""`;
+
+  // 1. Historical command requires approval across all 4 clients (ask on Claude Code, deny on Codex/Antigravity/OpenCode)
+  const histCc = runHook('hooks/guard-wsl-disk.mjs', {
+    cwd: REPO_ROOT,
+    tool_name: 'Bash',
+    tool_input: { command: historicalCmd },
+  });
+  assert.equal(histCc.hookSpecificOutput?.permissionDecision, 'ask', 'Claude Code must prompt on historical SSH .wslconfig command');
+
+  const histCodex = runHook(
+    'hooks/guard-wsl-disk.mjs',
+    { cwd: REPO_ROOT, tool_name: 'Bash', tool_input: { command: historicalCmd } },
+    { HANSTER_HOOK_CLIENT: 'codex' }
+  );
+  assert.equal(histCodex.hookSpecificOutput?.permissionDecision, 'deny', 'Codex must deny on historical SSH .wslconfig command');
+
+  const histAgy = runHook('hooks/guard-wsl-disk.mjs', {
+    conversationId: 'c-wsl-1',
+    cwd: REPO_ROOT,
+    toolCall: { name: 'run_command', args: { CommandLine: historicalCmd } },
+  });
+  assert.equal(histAgy.decision, 'deny', 'Antigravity must deny on historical SSH .wslconfig command');
+
+  assert.match(
+    checkOpenCodeTool('shell', { command: historicalCmd }, '/work/repo', {}),
+    /guard-wsl-disk.*ask the user to run/s,
+    'OpenCode must deny historical SSH .wslconfig command'
+  );
+
+  // 2. Shell commands that MUST require approval
+  const encodedSetContent = Buffer.from("Set-Content -Path 'C:\\Users\\user\\.wslconfig' -Value '[wsl2]'", 'utf16le').toString('base64');
+  const guardedCommands = [
+    // WSL sparse mode
+    'wsl --set-sparse true',
+    'wsl --manage Ubuntu --set-sparse true',
+    'wsl.exe --manage Ubuntu --set-sparse false',
+    'ssh example-pc "wsl --manage Ubuntu --set-sparse true"',
+    'ssh -o BatchMode=yes example-pc \'powershell -NoProfile -Command "wsl --manage Ubuntu --set-sparse true"\'',
+    'bash -c "wsl --manage Ubuntu --set-sparse true"',
+    'rtk bypass wsl --manage Ubuntu --set-sparse true',
+    // .wslconfig writes (PowerShell, redirects, tee, sed -i, copy/move onto it, python/node, cmd, nested)
+    'powershell -NoProfile -Command "Set-Content -Path \'C:\\Users\\user\\.wslconfig\' -Value \'[wsl2]\'"',
+    'powershell -Command "Add-Content \'C:\\Users\\user\\.wslconfig\' \'memory=8GB\'"',
+    'powershell -Command "\'[wsl2]\' | Out-File -FilePath \'C:\\Users\\user\\.wslconfig\'"',
+    'powershell -Command "Copy-Item \'C:\\temp\\new.ini\' \'C:\\Users\\user\\.wslconfig\' -Force"',
+    'powershell -Command "Copy-Item -Destination \'C:\\Users\\user\\.wslconfig\' -Path \'C:\\temp\\new.ini\'"',
+    'powershell -Command "Move-Item \'C:\\temp\\new.ini\' \'C:\\Users\\user\\.wslconfig\' -Force"',
+    'powershell -Command "[System.IO.File]::WriteAllText(\'C:\\Users\\user\\.wslconfig\', \'[wsl2]\')"',
+    `powershell -NoProfile -EncodedCommand ${encodedSetContent}`,
+    'echo "[wsl2]" > ~/.wslconfig',
+    'echo "memory=8GB" >> /mnt/c/Users/user/.wslconfig',
+    'printf "[wsl2]\\n" >|.wslconfig',
+    'echo "[wsl2]" | tee ~/.wslconfig',
+    'echo "[wsl2]" | tee -a /mnt/c/Users/user/.wslconfig',
+    'powershell -Command "\'[wsl2]\' | Tee-Object -FilePath \'C:\\Users\\user\\.wslconfig\'"',
+    "sed -i 's/10GB/8GB/' ~/.wslconfig",
+    "sed -i.bak 's/10GB/8GB/' /mnt/c/Users/user/.wslconfig",
+    'cp /tmp/new.ini ~/.wslconfig',
+    'mv /tmp/new.ini /mnt/c/Users/user/.wslconfig',
+    'python3 -c "open(\'/mnt/c/Users/user/.wslconfig\', \'w\').write(\'[wsl2]\\n\')"',
+    'python -c "from pathlib import Path; Path(r\'C:\\Users\\user\\.wslconfig\').write_text(\'[wsl2]\')"',
+    'node -e "require(\'fs\').writeFileSync(\'/mnt/c/Users/user/.wslconfig\', \'[wsl2]\')"',
+    'node -e "require(\'fs\').appendFileSync(\'.wslconfig\', \'memory=8GB\\n\')"',
+    'ssh example-pc "bash -c \'echo [wsl2] > ~/.wslconfig\'"',
+    'cmd /c "echo [wsl2] > C:\\Users\\user\\.wslconfig"',
+    // Writing sparseVhd=true anywhere
+    'echo "sparseVhd=true" > /tmp/wsl.ini',
+    'echo "sparseVhd = true" | tee /tmp/wsl.ini',
+    'powershell -Command "@(\'sparseVhd=true\') | Set-Content -Path \'C:\\temp\\test.ini\'"',
+    'python3 -c "open(\'/tmp/test.ini\', \'w\').write(\'sparseVhd=true\\n\')"',
+    'node -e "require(\'fs\').writeFileSync(\'/tmp/test.ini\', \'sparseVhd=true\\n\')"',
+    'echo "sparseVhd=true" | ssh example-pc "cat > /tmp/test.ini"',
+    // Disk formatting & destructive partition commands
+    'mkfs.ext4 /dev/sdb1',
+    'sudo /sbin/mkfs.ntfs /dev/nvme0n1p2',
+    'mkfs -t ext4 /dev/sdb',
+    'format D: /fs:ntfs /q',
+    'cmd /c "format X: /y"',
+    'powershell -Command "Format-Volume -DriveLetter D -FileSystem NTFS"',
+    'diskpart /s wipe.txt',
+    'ssh example-pc "powershell -NoProfile -Command \\"Clear-Disk -Number 1 -RemoveData\\""',
+    'powershell -NoProfile -Command "Remove-Partition -DiskNumber 1 -PartitionNumber 2"',
+  ];
+  for (const cmd of guardedCommands) {
+    assert.ok(
+      checkWslDiskEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: REPO_ROOT }),
+      `Expected guard-wsl-disk to flag: ${cmd}`
+    );
+  }
+
+  // 3. File tools Write/Edit on .wslconfig require approval; Read/Grep and other paths are allowed
+  for (const toolName of ['Write', 'Edit', 'MultiEdit']) {
+    for (const filePath of ['C:\\Users\\user\\.wslconfig', '/mnt/c/Users/user/.wslconfig', '/home/user/.wslconfig']) {
+      const cc = runHook('hooks/guard-wsl-disk.mjs', {
+        cwd: REPO_ROOT,
+        tool_name: toolName,
+        tool_input: { file_path: filePath },
+      });
+      assert.equal(cc.hookSpecificOutput?.permissionDecision, 'ask', `Expected Claude ask for ${toolName} ${filePath}`);
+      const codex = runHook(
+        'hooks/guard-wsl-disk.mjs',
+        { cwd: REPO_ROOT, tool_name: toolName, tool_input: { file_path: filePath } },
+        { HANSTER_HOOK_CLIENT: 'codex' }
+      );
+      assert.equal(codex.hookSpecificOutput?.permissionDecision, 'deny', `Expected Codex deny for ${toolName} ${filePath}`);
+    }
+  }
+  for (const [toolName, args] of [
+    ['write_file', { Path: '/home/user/.wslconfig' }],
+    ['edit_file', { TargetFile: 'C:\\Users\\user\\.wslconfig' }],
+    ['write_to_file', { AbsolutePath: '/mnt/c/Users/user/.wslconfig' }],
+  ]) {
+    const agy = runHook('hooks/guard-wsl-disk.mjs', {
+      conversationId: 'c-wsl-2',
+      cwd: REPO_ROOT,
+      toolCall: { name: toolName, args },
+    });
+    assert.equal(agy.decision, 'deny', `Expected Antigravity deny for ${toolName}`);
+  }
+  assert.match(checkOpenCodeTool('write', { filePath: '/home/user/.wslconfig' }, '/work/repo', {}), /guard-wsl-disk/);
+  assert.match(checkOpenCodeTool('edit', { path: 'C:\\Users\\user\\.wslconfig' }, '/work/repo', {}), /guard-wsl-disk/);
+  assert.match(
+    checkOpenCodeTool('patch', { patchText: '*** Begin Patch\n*** Update File: C:\\Users\\user\\.wslconfig\n@@\n+[wsl2]\n*** End Patch' }, '/work/repo', {}),
+    /guard-wsl-disk/
+  );
+  assert.match(
+    checkOpenCodeTool('patch', { patchText: '*** Begin Patch\n*** Update File: /tmp/other.ini\n@@\n+sparseVhd=true\n*** End Patch' }, '/work/repo', {}),
+    /guard-wsl-disk/
+  );
+
+  // Read-only file tools and non-.wslconfig edits remain allowed
+  assert.deepEqual(
+    runHook('hooks/guard-wsl-disk.mjs', { cwd: REPO_ROOT, tool_name: 'Read', tool_input: { file_path: 'C:\\Users\\user\\.wslconfig' } }),
+    {}
+  );
+  assert.deepEqual(
+    runHook('hooks/guard-wsl-disk.mjs', { cwd: REPO_ROOT, tool_name: 'Write', tool_input: { file_path: 'C:\\Users\\user\\.wslconfig.bak' } }),
+    {}
+  );
+  assert.equal(checkOpenCodeTool('read', { filePath: '/home/user/.wslconfig' }, '/work/repo', {}), null);
+
+  // 4. Read-only inspection and unrelated safe commands MUST be allowed
+  const allowedCommands = [
+    'cat ~/.wslconfig',
+    'cat /mnt/c/Users/user/.wslconfig',
+    'powershell -NoProfile -Command "Get-Content \'C:\\Users\\user\\.wslconfig\'"',
+    'ssh example-pc "powershell -NoProfile -Command \\"Get-Content \'C:\\\\Users\\\\user\\\\.wslconfig\'\\""',
+    'grep -i sparse ~/.wslconfig',
+    'grep -i "sparseVhd=true" ~/.wslconfig 2>/dev/null',
+    'rg "sparseVhd=true" /mnt/c/Users/user/.wslconfig',
+    'powershell -Command "Select-String -Pattern \'sparseVhd=true\' -Path \'C:\\Users\\user\\.wslconfig\'"',
+    "sed -n '1,10p' ~/.wslconfig",
+    'python3 -c "print(open(\'/mnt/c/Users/user/.wslconfig\').read())"',
+    'node -e "console.log(require(\'fs\').readFileSync(\'/mnt/c/Users/user/.wslconfig\', \'utf8\'))"',
+    'powershell -Command "Copy-Item \'C:\\Users\\user\\.wslconfig\' \'C:\\Users\\user\\.wslconfig.bak\' -Force"',
+    'cp ~/.wslconfig ~/.wslconfig.bak',
+    'wsl --status',
+    'wsl --list --verbose',
+    'wsl -l -v',
+    'wsl --manage Ubuntu --help',
+    'wsl --manage',
+    'fsutil sparse queryflag C:\\wsl\\ext4.vhdx',
+    'ssh example-pc "fsutil sparse queryflag C:\\\\wsl\\\\ext4.vhdx"',
+    'ssh example-pc "wsl --status"',
+    'npm run format',
+    'git log --format=%H -n 5',
+    'git commit -m "guard against wsl --set-sparse and format C:"',
+    'powershell -Command "Get-Disk; Get-Volume; Get-Partition"',
+  ];
+  for (const cmd of allowedCommands) {
+    assert.equal(
+      checkWslDiskEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: REPO_ROOT }),
+      null,
+      `Expected guard-wsl-disk to allow read-only/safe command: ${cmd}`
+    );
+  }
+  assert.equal(checkOpenCodeTool('shell', { command: 'wsl --status' }, '/work/repo', {}), null);
+});
+
+await test('guard-wsl-disk regressions: analyzer script reading, symlink CLI, unquoted Windows paths, file-tool contents, generic bypasses, and doc/filter allowlists', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-wsl-regress-'));
+  try {
+    // 1. Script contents read through analyzer.mjs (shell, PowerShell, Python, Node, Ruby, Perl; safe scripts allowed)
+    const sparseSh = join(scratch, 'enable-sparse.sh');
+    writeFileSync(sparseSh, '#!/bin/bash\nwsl --manage Ubuntu --set-sparse true\n', 'utf8');
+    chmodSync(sparseSh, 0o755);
+
+    const psVarScript = join(scratch, 'tune.ps1');
+    writeFileSync(psVarScript, '$cfg = "$env:USERPROFILE\\.wslconfig"\nSet-Content -Path $cfg -Value "[wsl2]"\n', 'utf8');
+
+    const pyWrite = join(scratch, 'write_wsl.py');
+    writeFileSync(pyWrite, "from pathlib import Path\nPath(r'C:\\Users\\user\\.wslconfig').write_text('[wsl2]\\n')\n", 'utf8');
+
+    const pySubproc = join(scratch, 'run_wsl.py');
+    writeFileSync(pySubproc, "import subprocess\nsubprocess.run(['wsl', '--manage', 'Ubuntu', '--set-sparse', 'true'])\n", 'utf8');
+
+    const nodeSpawn = join(scratch, 'spawn_mkfs.mjs');
+    writeFileSync(nodeSpawn, "import { execFileSync } from 'node:child_process';\nexecFileSync('mkfs.ext4', ['/dev/sdb1']);\n", 'utf8');
+
+    const safeSh = join(scratch, 'safe-read.sh');
+    writeFileSync(safeSh, '#!/bin/bash\ncat ~/.wslconfig\nwsl --status\n', 'utf8');
+    chmodSync(safeSh, 0o755);
+
+    const safePy = join(scratch, 'safe_read.py');
+    writeFileSync(safePy, "print(open('/mnt/c/Users/user/.wslconfig').read())\n", 'utf8');
+
+    for (const cmd of [
+      `bash "${sparseSh}"`,
+      `source "${sparseSh}"`,
+      `"${sparseSh}"`,
+      `cat "${sparseSh}" | bash`,
+      `bash < "${sparseSh}"`,
+      `powershell -NoProfile -File "${psVarScript}"`,
+      `python3 "${pyWrite}"`,
+      `python3 "${pySubproc}"`,
+      `node "${nodeSpawn}"`,
+    ]) {
+      assert.ok(
+        checkWslDiskEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: scratch }),
+        `Expected guard-wsl-disk to catch dangerous script via analyzer: ${cmd}`
+      );
+    }
+    for (const cmd of [`bash "${safeSh}"`, `"${safeSh}"`, `python3 "${safePy}"`]) {
+      assert.equal(
+        checkWslDiskEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: scratch }),
+        null,
+        `Expected guard-wsl-disk to allow read-only script: ${cmd}`
+      );
+    }
+
+    // 2. Symlink execution check via isMainModule
+    const symlinkHook = join(scratch, 'guard-wsl-disk-link.mjs');
+    symlinkSync(join(REPO_ROOT, 'hooks/guard-wsl-disk.mjs'), symlinkHook);
+    const symRes = spawnSync(process.execPath, [symlinkHook], {
+      input: JSON.stringify({
+        cwd: scratch,
+        tool_name: 'Bash',
+        tool_input: { command: 'wsl --manage Ubuntu --set-sparse true' },
+      }),
+      encoding: 'utf8',
+    });
+    assert.equal(symRes.status, 0, `symlinked guard-wsl-disk failed: ${symRes.stderr}`);
+    assert.equal(
+      JSON.parse(symRes.stdout.trim()).hookSpecificOutput?.permissionDecision,
+      'ask',
+      'Symlinked guard-wsl-disk.mjs must execute CLI and prompt'
+    );
+
+    // 3. Unquoted backslash paths such as $env:USERPROFILE\.wslconfig (on both PowerShell and Bash tools)
+    const unquotedWinCmds = [
+      ['PowerShell', 'Set-Content $env:USERPROFILE\\.wslconfig "[wsl2]"'],
+      ['PowerShell', 'Set-Content -Path $env:USERPROFILE\\.wslconfig -Value "[wsl2]"'],
+      ['PowerShell', 'Set-Content -Path:$env:USERPROFILE\\.wslconfig -Value "[wsl2]"'],
+      ['PowerShell', 'Add-Content ${env:USERPROFILE}\\.wslconfig "memory=8GB"'],
+      ['PowerShell', 'Out-File $env:USERPROFILE\\.wslconfig'],
+      ['PowerShell', 'echo "[wsl2]" > $env:USERPROFILE\\.wslconfig'],
+      ['PowerShell', 'Copy-Item C:\\temp\\new.ini $env:USERPROFILE\\.wslconfig'],
+      ['PowerShell', 'Copy-Item C:\\temp\\.wslconfig $env:USERPROFILE\\'],
+      ['PowerShell', 'Set-Content -Path (Join-Path $env:USERPROFILE \'.wslconfig\') -Value "[wsl2]"'],
+      ['Bash', 'powershell -NoProfile -Command "Set-Content -Path $env:USERPROFILE\\.wslconfig -Value \'[wsl2]\'"'],
+      ['Bash', 'powershell -NoProfile -Command Set-Content $env:USERPROFILE\\.wslconfig [wsl2]'],
+      ['Bash', 'cmd /c echo [wsl2] > %USERPROFILE%\\.wslconfig'],
+      ['Bash', 'cmd /c copy /y C:\\temp\\new.ini %USERPROFILE%\\.wslconfig'],
+      ['Bash', 'echo "[wsl2]" > .\\.wslconfig'],
+      ['Bash', 'echo "[wsl2]" > ~\\.wslconfig'],
+    ];
+    for (const [toolName, cmd] of unquotedWinCmds) {
+      assert.ok(
+        checkWslDiskEvent({ toolName, command: cmd, filePath: '', cwd: scratch }),
+        `Expected guard-wsl-disk (${toolName}) to catch unquoted Windows path: ${cmd}`
+      );
+    }
+
+    // 4. Write / Edit / MultiEdit / NotebookEdit (and Antigravity/OpenCode) content checks
+    const guardedFilePayloads = [
+      { tool_name: 'Write', tool_input: { file_path: '/tmp/wsl.ini', content: '[experimental]\nsparseVhd=true\n' } },
+      { tool_name: 'Write', tool_input: { file_path: '/tmp/setup.ps1', content: "Set-Content $env:USERPROFILE\\.wslconfig '[wsl2]'" } },
+      { tool_name: 'Write', tool_input: { file_path: '/tmp/setup.sh', content: '#!/bin/bash\necho "[wsl2]" > ~/.wslconfig\n' } },
+      { tool_name: 'Write', tool_input: { file_path: '/tmp/fix.py', content: "Path(r'C:\\Users\\user\\.wslconfig').write_text('[wsl2]')" } },
+      { tool_name: 'Edit', tool_input: { file_path: '/tmp/wsl.ini', old_string: 'memory=8GB', new_string: 'memory=8GB\nsparseVhd=true' } },
+      { tool_name: 'Edit', tool_input: { file_path: '/tmp/setup.sh', old_string: 'echo ok', new_string: 'wsl --manage Ubuntu --set-sparse true' } },
+      {
+        tool_name: 'MultiEdit',
+        tool_input: {
+          file_path: '/tmp/wsl.ini',
+          edits: [
+            { old_string: 'a', new_string: 'b' },
+            { old_string: 'c', new_string: 'sparseVhd = true' },
+          ],
+        },
+      },
+      {
+        tool_name: 'MultiEdit',
+        tool_input: {
+          file_path: '/tmp/setup.ps1',
+          edits: [{ old_string: 'x', new_string: 'Out-File $env:USERPROFILE\\.wslconfig' }],
+        },
+      },
+      {
+        tool_name: 'NotebookEdit',
+        tool_input: {
+          notebook_path: '/tmp/ops.ipynb',
+          cell_type: 'code',
+          new_source: "Path(r'C:\\Users\\user\\.wslconfig').write_text('[experimental]\\nsparseVhd=true')",
+        },
+      },
+      {
+        tool_name: 'NotebookEdit',
+        tool_input: {
+          notebook_path: '/tmp/ops.ipynb',
+          cell_type: 'code',
+          new_source: '!wsl --manage Ubuntu --set-sparse true',
+        },
+      },
+      {
+        tool_name: 'NotebookEdit',
+        tool_input: {
+          notebook_path: '/tmp/ops.ipynb',
+          cell_type: 'code',
+          new_source: '%%bash\necho "[wsl2]" > ~/.wslconfig\n',
+        },
+      },
+    ];
+    for (const payload of guardedFilePayloads) {
+      const cc = runHook('hooks/guard-wsl-disk.mjs', { cwd: scratch, ...payload });
+      assert.equal(
+        cc.hookSpecificOutput?.permissionDecision,
+        'ask',
+        `Expected Claude ask for ${payload.tool_name} on ${payload.tool_input.file_path || payload.tool_input.notebook_path}`
+      );
+      const codex = runHook('hooks/guard-wsl-disk.mjs', { cwd: scratch, ...payload }, { HANSTER_HOOK_CLIENT: 'codex' });
+      assert.equal(
+        codex.hookSpecificOutput?.permissionDecision,
+        'deny',
+        `Expected Codex deny for ${payload.tool_name} on ${payload.tool_input.file_path || payload.tool_input.notebook_path}`
+      );
+    }
+
+    // Antigravity & OpenCode content checks
+    const agyWriteSparse = runHook('hooks/guard-wsl-disk.mjs', {
+      conversationId: 'c-wsl-content',
+      cwd: scratch,
+      toolCall: { name: 'write_file', args: { Path: '/tmp/wsl.ini', Content: '[experimental]\nsparseVhd=true\n' } },
+    });
+    assert.equal(agyWriteSparse.decision, 'deny', 'Antigravity write_file with sparseVhd=true must deny');
+    const agyMultiEdit = runHook('hooks/guard-wsl-disk.mjs', {
+      conversationId: 'c-wsl-content-2',
+      cwd: scratch,
+      toolCall: {
+        name: 'multi_replace_file_content',
+        args: { TargetFile: '/tmp/setup.ps1', ReplacementChunks: [{ ReplacementContent: "Set-Content $env:USERPROFILE\\.wslconfig '[wsl2]'" }] },
+      },
+    });
+    assert.equal(agyMultiEdit.decision, 'deny', 'Antigravity multi_replace_file_content writing .wslconfig must deny');
+    assert.match(
+      checkOpenCodeTool('write', { filePath: '/tmp/wsl.ini', content: 'sparseVhd=true\n' }, scratch, {}),
+      /guard-wsl-disk/
+    );
+    assert.match(
+      checkOpenCodeTool('edit', { path: '/tmp/wsl.ini', newString: 'sparseVhd=true' }, scratch, {}),
+      /guard-wsl-disk/
+    );
+    assert.match(
+      checkOpenCodeTool('patch', { patchText: '*** Begin Patch\n*** Update File: /tmp/setup.ps1\n@@\n+Set-Content $env:USERPROFILE\\.wslconfig "[wsl2]"\n*** End Patch' }, scratch, {}),
+      /guard-wsl-disk/
+    );
+
+    // 5. Generic shell bypasses covered by analyzer.mjs
+    const bypassCommands = [
+      'env -S "wsl --manage Ubuntu --set-sparse true"',
+      'sudo wsl --set-sparse true',
+      'nohup wsl --manage Ubuntu --set-sparse true',
+      'setsid wsl --set-sparse true',
+      'stdbuf -oL mkfs.ext4 /dev/sdb1',
+      'flock /tmp/lck wsl --set-sparse true',
+      'script -q /dev/null -c "wsl --set-sparse true"',
+      'find /tmp -maxdepth 0 -exec mkfs.ext4 /dev/sdb1 \\;',
+      'powershell -Command "iex \'wsl --manage Ubuntu --set-sparse true\'"',
+      'powershell -Command "Start-Process wsl -ArgumentList \'--manage\',\'Ubuntu\',\'--set-sparse\',\'true\'"',
+      'cmd /c start "" /b wsl --set-sparse true',
+      'cmd /c call format D: /q',
+      'echo "wsl --set-sparse true" | bash',
+      'bash <<< "wsl --set-sparse true"',
+      'eval "wsl --set-sparse true"',
+      "bash <<'EOF'\nwsl --manage Ubuntu --set-sparse true\nEOF",
+      "python3 <<'EOF'\nimport subprocess\nsubprocess.run(['wsl', '--manage', 'Ubuntu', '--set-sparse', 'true'])\nEOF",
+      'ruby -e \'`wsl --set-sparse true`\'',
+      'perl -e \'system("mkfs.ext4", "/dev/sdb1")\'',
+      'echo $(wsl --set-sparse true)',
+      'rtk run -c "wsl --manage Ubuntu --set-sparse true"',
+      "sed -i '' 's/10GB/8GB/' ~/.wslconfig",
+      "sed -i 's/foo/sparseVhd=true/' /tmp/wsl.ini",
+      "awk -i inplace '{sub(/8GB/, \"10GB\")} 1' ~/.wslconfig",
+      'awk \'BEGIN { print "[wsl2]" > "/home/user/.wslconfig" }\'',
+      'grep "foo" /tmp/a > ~/.wslconfig',
+    ];
+    for (const cmd of bypassCommands) {
+      assert.ok(
+        checkWslDiskEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: scratch }),
+        `Expected guard-wsl-disk to catch generic bypass: ${cmd}`
+      );
+    }
+
+    // 6. No false positives on docs and on read-only sed/awk/grep
+    const allowedDocAndFilterPayloads = [
+      { tool_name: 'Write', tool_input: { file_path: 'docs/wsl-incident.md', content: 'Never set sparseVhd=true in ~/.wslconfig\n' } },
+      { tool_name: 'Edit', tool_input: { file_path: 'README.md', old_string: 'old', new_string: 'Set-Content $env:USERPROFILE\\.wslconfig sparseVhd=true' } },
+      { tool_name: 'MultiEdit', tool_input: { file_path: 'docs/notes.txt', edits: [{ old_string: 'a', new_string: 'sparseVhd=true' }] } },
+      { tool_name: 'Edit', tool_input: { file_path: '/tmp/wsl.ini', old_string: 'sparseVhd=true', new_string: 'sparseVhd=false' } },
+      { tool_name: 'NotebookEdit', tool_input: { notebook_path: '/tmp/notes.ipynb', cell_type: 'markdown', new_source: 'Never enable `sparseVhd=true` in `.wslconfig`.' } },
+      { tool_name: 'NotebookEdit', tool_input: { notebook_path: '/tmp/notes.ipynb', cell_type: 'code', new_source: "print(open('/mnt/c/Users/user/.wslconfig').read())" } },
+      { tool_name: 'Write', tool_input: { file_path: '/tmp/check.sh', content: '#!/bin/bash\ncat ~/.wslconfig\ngrep sparseVhd=true ~/.wslconfig\n' } },
+    ];
+    for (const payload of allowedDocAndFilterPayloads) {
+      assert.deepEqual(
+        runHook('hooks/guard-wsl-disk.mjs', { cwd: scratch, ...payload }),
+        {},
+        `Expected guard-wsl-disk to allow doc/read-only file edit: ${payload.tool_name} ${payload.tool_input.file_path || payload.tool_input.notebook_path}`
+      );
+    }
+    assert.equal(checkOpenCodeTool('write', { filePath: 'docs/notes.md', content: 'sparseVhd=true\n' }, scratch, {}), null);
+    assert.equal(
+      checkOpenCodeTool('patch', { patchText: '*** Begin Patch\n*** Update File: docs/notes.md\n@@\n+Never set sparseVhd=true in .wslconfig\n*** End Patch' }, scratch, {}),
+      null
+    );
+
+    const allowedShellCmds = [
+      "cat <<'EOF' > docs/wsl-incident.md\nNever set sparseVhd=true in ~/.wslconfig or run wsl --manage Ubuntu --set-sparse true\nEOF",
+      "cat <<'EOF' > docs/guide.mdx\nDo not run wsl --set-sparse true\nEOF",
+      'echo "Never set sparseVhd=true" >> README.md',
+      'echo "sparseVhd=true caused data loss" | tee docs/notes.txt',
+      'powershell -Command "Set-Content -Path \'docs/wsl.md\' -Value \'Never set sparseVhd=true\'"',
+      'python3 -c "open(\'docs/wsl.md\', \'w\').write(\'Never enable sparseVhd=true\\n\')"',
+      'git commit -m "$(cat <<\'EOF\'\nGuard against wsl --set-sparse true and sparseVhd=true\nEOF\n)"',
+      'gh pr edit 16 --body "Blocks wsl --set-sparse and sparseVhd=true writes"',
+      "sed -n '/sparseVhd=true/p' ~/.wslconfig",
+      "sed 's/sparseVhd=true/sparseVhd=false/' ~/.wslconfig",
+      "sed -n '/sparseVhd=true/p' ~/.wslconfig > /tmp/matches.out",
+      "sed -i 's/foo/sparseVhd=true/' docs/guide.md",
+      "awk '/sparseVhd=true/' ~/.wslconfig",
+      "awk '{print $0}' ~/.wslconfig > /tmp/copy.out",
+      'grep -i "sparseVhd=true" ~/.wslconfig',
+      'grep -rn "sparseVhd=true" docs/ > /tmp/matches.out',
+      'grep "sparseVhd=true" ~/.wslconfig | tee /tmp/check.log',
+      'echo "done" > /tmp/status.log && grep "sparseVhd=true" ~/.wslconfig',
+      'rg "sparseVhd=true" /mnt/c/Users/user/.wslconfig > /tmp/found.out',
+      'powershell -Command "Select-String -Pattern \'sparseVhd=true\' -Path $env:USERPROFILE\\.wslconfig"',
+      'powershell -Command "$p = \\"$env:USERPROFILE\\\\.wslconfig\\"; Get-Content $p"',
+    ];
+    for (const cmd of allowedShellCmds) {
+      assert.equal(
+        checkWslDiskEvent({ toolName: 'Bash', command: cmd, filePath: '', cwd: scratch }),
+        null,
+        `Expected guard-wsl-disk to allow doc write or read-only sed/awk/grep: ${cmd}`
+      );
+    }
+
+    // 7. Windows (win32) regression: nested escaped double quotes in ssh/powershell/cmd must unescape cleanly
+    // so guard-headless-agents does not false-positive on `\"Copy-Item` and guard-wsl-disk still catches inner commands.
+    const origPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    try {
+      const winWslCfg = 'C:\\\\Users\\\\user\\\\.wslconfig';
+      const winHistCmd =
+        `ssh -o BatchMode=yes -o ConnectTimeout=5 example-pc "powershell -NoProfile -Command \\"` +
+        `Copy-Item '${winWslCfg}' '${winWslCfg}.bak' -Force; ` +
+        `@('[wsl2]','sparseVhd=true') | Set-Content -Path '${winWslCfg}' -Encoding ascii; wsl --shutdown\\""`;
+      assert.equal(
+        checkHeadlessAgentsEvent({ toolName: 'Bash', command: winHistCmd, filePath: '', cwd: scratch }),
+        null,
+        'win32: guard-headless-agents must not false-positive on escaped quotes inside ssh powershell -Command'
+      );
+      assert.match(
+        checkOpenCodeTool('shell', { command: winHistCmd }, scratch, {}),
+        /guard-wsl-disk.*ask the user to run/s,
+        'win32: OpenCode must attribute historical SSH .wslconfig command to guard-wsl-disk'
+      );
+      assert.ok(
+        checkWslDiskEvent({
+          toolName: 'Bash',
+          command: 'ssh example-pc "powershell -NoProfile -Command \\"Clear-Disk -Number 1 -RemoveData\\""',
+          filePath: '',
+          cwd: scratch,
+        }),
+        'win32: guard-wsl-disk must catch Clear-Disk inside escaped ssh powershell -Command'
+      );
+      assert.equal(
+        checkOpenCodeTool(
+          'shell',
+          { command: 'ssh example-pc "powershell -NoProfile -Command \\"Get-Content \'C:\\\\Users\\\\user\\\\.wslconfig\'\\""' },
+          scratch,
+          {}
+        ),
+        null,
+        'win32: OpenCode must allow read-only Get-Content inside escaped ssh powershell -Command'
+      );
+    } finally {
+      Object.defineProperty(process, 'platform', { value: origPlatform, configurable: true });
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
 
 await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, heredocs, probes, and batch runs while allowing safe invocations', () => {
