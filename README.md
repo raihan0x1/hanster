@@ -71,7 +71,8 @@ flowchart TB
     subgraph S2["2. Design"]
         blueprint["blueprint<br/>code shape"]
         canvas(["/canvas<br/>screens & flow board"])
-        recast["recast<br/>UI & mockups"]
+        recast["recast<br/>web UI & QA"]
+        emblem(["/emblem<br/>logos & banners"])
     end
 
     subgraph S3["3. Build"]
@@ -107,7 +108,7 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,canvas,launch,checkup,evolve userTyped
+    class ask,setup,compass,canvas,emblem,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
@@ -123,7 +124,8 @@ flowchart TB
 | **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Reframe fuzzy ideas, run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs, and cut seam-first specs & vertical slices |
 | **2. Design** | [`blueprint`](./skills/blueprint/SKILL.md) | Worker | Core data shapes first, deep module interfaces, competing sketches, throwaway logic prototypes |
 | **2. Design** | [`/canvas`](./skills/canvas/SKILL.md) | Orchestrator | Map every screen, state & flow from code in any stack, prove each button by clicking, plan new flows on one offline board before coding |
-| **2. Design** | [`recast`](./skills/recast/SKILL.md) | Worker | UI/UX audit & craft across 4 surfaces (6 landing styles, apps, docs, brand assets), offline HTML prototypes, browser QA |
+| **2. Design** | [`recast`](./skills/recast/SKILL.md) | Worker | Web UI/UX audit & craft across 3 surfaces (6 landing styles, apps, docs), offline HTML prototypes, browser QA |
+| **2. Design** | [`/emblem`](./skills/emblem/SKILL.md) | Orchestrator | Static brand & repo visual assets: logos, emblems, Light/Dark README banners (`1600x400`), OG cards (`1280x640`), 4-gate visual QA |
 | **3. Build** | [`forge`](./skills/forge/SKILL.md) | Worker | Smallest-complete-change ladder, agreed-seam red→green TDD, optional parallel worktrees |
 | **3. Build** | [`repro`](./skills/repro/SKILL.md) | Worker | Red-loop-first debugging, attack-the-premise after 2 failed fixes, alternating A/B benchmarks |
 | **4. Test** | [`prove`](./skills/prove/SKILL.md) | Worker | Real-artifact proof, diff test-gap & mutation sanity checks, project `verify-<app>` harness builder |
@@ -157,9 +159,11 @@ flowchart TB
 - **`/canvas`** — *Use when* you want to see how an app's screens connect and what each button does, or agree on a new flow before it is coded. The map stays in `docs/flow.md`; the board stays on your laptop.
   - **Example:** `/canvas Map the checkout flow, then draw what happens when a payment fails.`
   - **References:** [Flow map](./skills/canvas/references/flow-map.md) · [Plan a flow](./skills/canvas/references/plan-flow.md) · [Build a flow](./skills/canvas/references/build-flow.md)
-- **`recast`** — *Use for* UI/UX audits, redesign pilots, landing pages, interactive offline HTML mockups, and browser QA.
+- **`recast`** — *Use for* web UI/UX audits, redesign pilots, landing pages, interactive offline HTML mockups, and browser QA.
   - **Example:** `Use recast to audit the Orders page in dark mode, test Escape/Enter in the page-size menu, findings only.`
-  - **References:** [Audit & direction](./skills/recast/references/audit-and-direction.md) · [Creative synthesis](./skills/recast/references/creative-synthesis.md) · [Design First](./skills/recast/references/design-before-code.md) · [Craft recipes](./skills/recast/references/senior-craft-recipes.md) · [Landing pages](./skills/recast/references/persuade-pages.md) · [App screens](./skills/recast/references/app-screens.md) · [Motion & feel](./skills/recast/references/motion-and-feel.md) · [Photos](./skills/recast/references/photos.md) · [Brand assets](./skills/recast/references/brand-assets.md) · [QA critic](./skills/recast/references/stateful-qa-critic.md)
+  - **References:** [Audit & direction](./skills/recast/references/audit-and-direction.md) · [Creative synthesis](./skills/recast/references/creative-synthesis.md) · [Design First](./skills/recast/references/design-before-code.md) · [Craft recipes](./skills/recast/references/senior-craft-recipes.md) · [Landing pages](./skills/recast/references/persuade-pages.md) · [App screens](./skills/recast/references/app-screens.md) · [Motion & feel](./skills/recast/references/motion-and-feel.md) · [Photos](./skills/recast/references/photos.md) · [Revision & rollout](./skills/recast/references/revision-and-rollout.md) · [QA critic](./skills/recast/references/stateful-qa-critic.md)
+- **`/emblem`** — *Use for* static brand & repo visual assets: logos, emblems, Light/Dark README banners (`1600x400`), OG cards (`1280x640`), and mascots with 4-gate visual QA.
+  - **Example:** `/emblem Create matching Light and Dark 1600x400 README banners and a die-cut emblem for this CLI repo.`
 
 #### 3. Build
 - **`forge`** — *Use when* requirements are clear and you are ready to build using red→green vertical slices.

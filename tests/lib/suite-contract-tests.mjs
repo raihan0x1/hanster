@@ -679,6 +679,23 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
       const longDesc = checkSuite(dir);
       assert.equal(longDesc.ok, false);
       assert.ok(longDesc.errors.some((e) => /xray\/SKILL\.md.*1024/i.test(e)), `Expected description length error, got: ${longDesc.errors.join('\n')}`);
+      writeFileSync(xrayPath, origXray);
+
+      // SKILL.md > 7 KB emits warning without failing; > 12 KB or > 300 lines fails hard
+      writeFileSync(xrayPath, `${origXray}\n${'x'.repeat(5000)}\n`);
+      const warnRes = checkSuite(dir);
+      assert.equal(warnRes.ok, true, `7-12 KB SKILL.md must warn, not fail: ${warnRes.errors.join('\n')}`);
+      assert.ok(warnRes.warnings.some((w) => /xray\/SKILL\.md.*7\.0 KB/.test(w)), 'Expected warning for 8 KB xray/SKILL.md');
+
+      writeFileSync(xrayPath, `${origXray}\n${'x'.repeat(11000)}\n`);
+      const tooBig = checkSuite(dir);
+      assert.equal(tooBig.ok, false);
+      assert.ok(tooBig.errors.some((e) => /xray\/SKILL\.md.*12 KB/.test(e)), `Expected 12 KB hard cap error, got: ${tooBig.errors.join('\n')}`);
+
+      writeFileSync(xrayPath, `${origXray}\n${'a\n'.repeat(280)}`);
+      const tooManyLines = checkSuite(dir);
+      assert.equal(tooManyLines.ok, false);
+      assert.ok(tooManyLines.errors.some((e) => /xray\/SKILL\.md.*300 lines/.test(e)), `Expected 300-line hard cap error, got: ${tooManyLines.errors.join('\n')}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

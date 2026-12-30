@@ -20,6 +20,7 @@ const EXPECTED_TIERS = new Map([
   ['setup-hanster', 'orchestrator'],
   ['compass', 'orchestrator'],
   ['canvas', 'orchestrator'],
+  ['emblem', 'orchestrator'],
   ['launch', 'orchestrator'],
   ['checkup', 'orchestrator'],
   ['evolve', 'orchestrator'],
@@ -273,6 +274,8 @@ const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_SKILL_NAME_LEN = 64;
 const MAX_SKILL_DESC_LEN = 1024;
 const MAX_GLOBAL_RULE_BYTES = 3584; // 3.5 KB hard cap
+const MAX_SKILL_MD_BYTES = 12288;   // 12 KB hard cap
+const MAX_SKILL_MD_LINES = 300;     // 300 lines hard cap
 const WARN_SKILL_MD_BYTES = 7168;   // 7 KB progressive-disclosure warning
 
 export function checkSuite(root = REPO_ROOT) {
@@ -323,8 +326,14 @@ export function checkSuite(root = REPO_ROOT) {
       }
     }
     const skillBytes = Buffer.byteLength(rawMd, 'utf8');
-    if (skillBytes > WARN_SKILL_MD_BYTES) {
+    const skillLines = rawMd.split(/\r?\n/).length;
+    if (skillBytes > MAX_SKILL_MD_BYTES) {
+      errors.push(`${slug}/SKILL.md is ${skillBytes} bytes (hard cap: ${MAX_SKILL_MD_BYTES} bytes / 12 KB).`);
+    } else if (skillBytes > WARN_SKILL_MD_BYTES) {
       warnings.push(`${slug}/SKILL.md is ${(skillBytes / 1024).toFixed(1)} KB (> 7.0 KB progressive-disclosure target).`);
+    }
+    if (skillLines > MAX_SKILL_MD_LINES) {
+      errors.push(`${slug}/SKILL.md is ${skillLines} lines (hard cap: ${MAX_SKILL_MD_LINES} lines).`);
     }
     // Installers parse strict YAML and silently skip the skill when an unquoted value contains ": " or " #".
     for (const [key, value] of Object.entries(fm.fields)) {

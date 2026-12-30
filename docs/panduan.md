@@ -71,7 +71,8 @@ flowchart TB
     subgraph S2["2. Design (Rancang)"]
         blueprint["blueprint<br/>bentuk kode & modul"]
         canvas(["/canvas<br/>papan layar & alur"])
-        recast["recast<br/>tampilan UI & mockup"]
+        recast["recast<br/>web UI & QA"]
+        emblem(["/emblem<br/>logo & banner"])
     end
 
     subgraph S3["3. Build (Bangun)"]
@@ -107,7 +108,7 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,canvas,launch,checkup,evolve userTyped
+    class ask,setup,compass,canvas,emblem,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
@@ -123,7 +124,8 @@ flowchart TB
 | **1. Plan** | [`/compass`](../skills/compass/SKILL.md) | Orchestrator | Pertajam ide kabur, wawancara keputusan, rawat `GLOSSARY.md` & ADR, dan potong spec + tugas vertikal |
 | **2. Design** | [`blueprint`](../skills/blueprint/SKILL.md) | Worker | Bentuk data dulu, antarmuka modul dalam, bandingkan 2–3 rancangan, prototipe logika buangan |
 | **2. Design** | [`/canvas`](../skills/canvas/SKILL.md) | Orchestrator | Petakan semua layar, keadaan & alur dari kode stack apa pun, buktikan tiap tombol dengan diklik, rancang alur baru di satu papan offline sebelum ngoding |
-| **2. Design** | [`recast`](../skills/recast/SKILL.md) | Worker | Audit & desain UI/UX lintas 4 permukaan (6 style landing page, app, docs, aset merek), prototipe HTML offline, QA browser |
+| **2. Design** | [`recast`](../skills/recast/SKILL.md) | Worker | Audit & desain web UI/UX lintas 3 permukaan (6 style landing page, app, docs), prototipe HTML offline, QA browser |
+| **2. Design** | [`/emblem`](../skills/emblem/SKILL.md) | Orchestrator | Aset visual merek statis: logo, emblem, banner README terang/gelap (`1600x400`), kartu OG (`1280x640`), QA visual 4-gate |
 | **3. Build** | [`forge`](../skills/forge/SKILL.md) | Worker | Perubahan paling kecil yang tuntas, TDD red→green di seam, opsional worktree paralel |
 | **3. Build** | [`repro`](../skills/repro/SKILL.md) | Worker | Debug wajib reproduksi gagal dulu, uji ulang asumsi setelah 2 gagal, benchmark A/B terukur |
 | **4. Test** | [`prove`](../skills/prove/SKILL.md) | Worker | Bukti langsung di app asli, cek celah tes & mutasi, pembuat harness lokal `verify-<app>` |
@@ -157,9 +159,11 @@ flowchart TB
 - **`/canvas`** — *Dipakai saat* mau melihat bagaimana layar aplikasi saling tersambung dan apa yang dikerjakan tiap tombol, atau menyepakati alur baru sebelum dikoding. Petanya di `docs/flow.md`; papannya tetap di laptopmu.
   - **Contoh:** `/canvas Petakan alur checkout, lalu gambar apa yang terjadi kalau pembayaran gagal.`
   - **Referensi:** [Peta alur](../skills/canvas/references/flow-map.md) · [Rancang alur](../skills/canvas/references/plan-flow.md) · [Bangun alur](../skills/canvas/references/build-flow.md)
-- **`recast`** — *Dipakai untuk* audit UI/UX, pilot redesain, landing page, prototipe HTML interaktif offline, dan QA di browser nyata.
+- **`recast`** — *Dipakai untuk* audit web UI/UX, pilot redesain, landing page, prototipe HTML interaktif offline, dan QA di browser nyata.
   - **Contoh:** `Pakai recast untuk audit halaman Pesanan di mode gelap, tes tombol Escape/Enter pada menu jumlah baris, laporkan temuan saja.`
-  - **Referensi:** [Audit & arah](../skills/recast/references/audit-and-direction.md) · [Sintesis kreatif](../skills/recast/references/creative-synthesis.md) · [Design First](../skills/recast/references/design-before-code.md) · [Resep craft](../skills/recast/references/senior-craft-recipes.md) · [Landing pages](../skills/recast/references/persuade-pages.md) · [Layar aplikasi](../skills/recast/references/app-screens.md) · [Gerak & rasa](../skills/recast/references/motion-and-feel.md) · [Foto](../skills/recast/references/photos.md) · [Aset merek](../skills/recast/references/brand-assets.md) · [QA critic](../skills/recast/references/stateful-qa-critic.md)
+  - **Referensi:** [Audit & arah](../skills/recast/references/audit-and-direction.md) · [Sintesis kreatif](../skills/recast/references/creative-synthesis.md) · [Design First](../skills/recast/references/design-before-code.md) · [Resep craft](../skills/recast/references/senior-craft-recipes.md) · [Landing pages](../skills/recast/references/persuade-pages.md) · [Layar aplikasi](../skills/recast/references/app-screens.md) · [Gerak & rasa](../skills/recast/references/motion-and-feel.md) · [Foto](../skills/recast/references/photos.md) · [Revisi & rollout](../skills/recast/references/revision-and-rollout.md) · [QA critic](../skills/recast/references/stateful-qa-critic.md)
+- **`/emblem`** — *Dipakai untuk* aset visual merek statis: logo, emblem, banner README terang/gelap (`1600x400`), kartu OG (`1280x640`), dan maskot dengan QA visual 4-gate.
+  - **Contoh:** `/emblem Buat banner README 1600x400 varian terang & gelap plus emblem die-cut untuk repo CLI ini.`
 
 #### 3. Build (Bangun)
 - **`forge`** — *Dipakai saat* spesifikasi sudah jelas dan siap menulis kode produksi dengan potongan vertikal red→green.

@@ -117,7 +117,7 @@ await test('check-suite invariants pass on repository', () => {
   const res = checkSuite(REPO_ROOT);
   assert.equal(res.ok, true, `Errors:\n${res.errors.join('\n')}`);
   assert.deepEqual(res.shipped, [
-    'ask-hanster', 'blueprint', 'canvas', 'checkup', 'compass', 'evolve', 'forge',
+    'ask-hanster', 'blueprint', 'canvas', 'checkup', 'compass', 'emblem', 'evolve', 'forge',
     'launch', 'prove', 'recast', 'repro', 'setup-hanster',
     'verdict', 'xray',
   ]);
@@ -1907,7 +1907,7 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
 
     // Dry-run changes nothing
     const dry = runner.runInstall({ dryRun: true, withGlobalRule: true, withHooks: true });
-    assert.equal(dry.skills.length, 14);
+    assert.equal(dry.skills.length, 15);
     assert.equal(existsSync(join(fakeHome, '.claude/skills/ask-hanster')), false);
 
     // Real install across all 4 agents + global rule + hooks

@@ -15,6 +15,7 @@
     "./skills/canvas",
     "./skills/checkup",
     "./skills/compass",
+    "./skills/emblem",
     "./skills/evolve",
     "./skills/forge",
     "./skills/launch",

@@ -249,7 +249,13 @@ export async function runRecastCoreTests() {
   assert.match(skillDoc, /\.recast\/references\//);
   assert.match(skillDoc, /~\/\.recast\/references\//);
   assert.match(skillDoc, /ask permission before saving/i);
-  for (const surface of ['Persuade', 'Operate', 'Read', 'Asset']) assert.ok(skillDoc.includes(`\`${surface}\``), `SKILL.md must group ${surface}`);
+  for (const surface of ['Persuade', 'Operate', 'Read']) assert.ok(skillDoc.includes(`\`${surface}\``), `SKILL.md must group ${surface}`);
+  assert.match(skillDoc, /\/emblem/, 'recast SKILL.md must route static brand assets to /emblem');
+  const emblemDoc = readFileSync(join(ROOT, 'skills/emblem/SKILL.md'), 'utf8');
+  assert.match(emblemDoc, /1600x400/, 'emblem SKILL.md must cover 1600x400 README banners');
+  assert.match(emblemDoc, /1280x640/, 'emblem SKILL.md must cover 1280x640 OG cards');
+  assert.match(emblemDoc, /border flood-fill/i, 'emblem SKILL.md must preserve die-cut extraction craft');
+  assert.match(emblemDoc, /Mandatory 4-Gate Visual QA/i, 'emblem SKILL.md must preserve 4-gate visual QA');
   for (const appStyle of ['daylight-cards', 'workbench', 'telemetry']) {
     assert.ok(skillDoc.includes(`\`${appStyle}\``), `SKILL.md must offer app style ${appStyle}`);
     assert.ok(guide('references/creative-synthesis.md').includes(`\`${appStyle}\``), `creative-synthesis.md must define app style ${appStyle}`);

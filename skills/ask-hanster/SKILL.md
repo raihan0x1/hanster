@@ -38,6 +38,7 @@ Use this when the user wants work done now.
    - Plain question or 1-line tweak → handle directly with zero ceremony.
    - Codebase walkthrough, git history, or primary-source question → **`xray`**.
    - UI / UX audit, redesign, or polish → **`recast`**.
+   - Static logos, README banners (`1600x400`), OG cards, or brand marks → **`/emblem`**.
    - "How do the screens connect?", "what does this button really do?", or a new multi-screen flow to agree on before coding → **`/canvas`**.
    - Code architecture, module shape, or logic prototype → **`blueprint`**.
    - Bug or slowness → **`xray`** (read callers) → **`repro`** (red loop first, root cause, attack-the-premise) → **`prove`** + **`verdict`**.
