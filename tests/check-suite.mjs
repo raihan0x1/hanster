@@ -465,9 +465,19 @@ export function checkSuite(root = REPO_ROOT) {
       errors.push(`${manifestRel} guard-secrets matcher must include Grep.`);
     }
     for (const group of manifestObj.hooks?.PreToolUse || []) {
-      const matchers = String(group.matcher || '').split('|').filter(Boolean);
-      if (matchers.includes('Bash') && !matchers.includes('PowerShell')) {
-        errors.push(`${manifestRel} PreToolUse matcher "${group.matcher}" includes Bash without PowerShell.`);
+      const rawMatcher = String(group.matcher || '');
+      if (rawMatcher) {
+        let partialRe;
+        let fullRe;
+        try {
+          partialRe = new RegExp(rawMatcher);
+          fullRe = new RegExp(`^(?:${rawMatcher})$`);
+        } catch {
+          errors.push(`${manifestRel} PreToolUse matcher "${rawMatcher}" is not a valid regular expression.`);
+        }
+        if (partialRe && fullRe && (partialRe.test('Bash') || fullRe.test('Bash')) && !fullRe.test('PowerShell')) {
+          errors.push(`${manifestRel} PreToolUse matcher "${rawMatcher}" includes Bash without PowerShell.`);
+        }
       }
       if (manifestRel === 'hooks/codex-hooks.json') {
         for (const h of group.hooks || []) {
