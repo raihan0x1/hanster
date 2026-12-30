@@ -205,7 +205,7 @@ Short standing principles and deterministic checks stay outside the skill menu:
 
 - **[`rules/AGENTS.md`](./rules/AGENTS.md)** — compact global guardrails: smallest-complete-change ladder, `shortcut:` debt convention, evidence-first debugging, Stop Points, and Unattended / AFK rules.
 - **[`scripts/codebase-map.mjs`](./scripts/codebase-map.mjs)** — zero-dependency `<2KB` export map injected on `SessionStart` so agents reuse existing helpers before writing new code.
-- **[`hooks/`](./hooks/)** — fail-open deterministic guards across all 4 agents: hard `deny` on secrets/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for outside-workspace deletes (`guard-delete-outside.mjs`), main/force pushes (`guard-protected-push.mjs`), and WSL sparse/config edits or disk formatting (`guard-wsl-disk.mjs`).
+- **[`hooks/`](./hooks/)** — deterministic guards across all 4 agents: fail-open hard `deny` on secrets/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for outside-workspace deletes (`guard-delete-outside.mjs`), main/force pushes (`guard-protected-push.mjs`), WSL sparse/config edits or disk formatting (`guard-wsl-disk.mjs`), and headless agent CLI runs (`guard-headless-agents.mjs`, which fails closed on malformed input and unreadable scripts).
 - **[Stack Guides](./skills/ask-hanster/references/stack-guides/)** — on-demand references (`typescript-react`, `python`, `postgres-supabase`, `rust`) loaded only when touching that stack, adding zero entries to the global skill menu.
 
 ---
@@ -219,7 +219,7 @@ Short standing principles and deterministic checks stay outside the skill menu:
 - `skills/` — all 15 shipped skills (each with `SKILL.md`, `agents/openai.yaml`, and optional `references/` / `scripts/`).
 - `rules/` — compact global standing rules (`rules/AGENTS.md`).
 - `hooks/` — 4-agent lifecycle hooks and OpenCode guard plugin.
-- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, and `model-router.mjs` read-only quota and model-routing checker).
+- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, `model-router.mjs` read-only quota and model-routing checker, and `headless-batch.mjs` cap-enforcing sequential Claude batch runner).
 - `tests/` — automated suite invariants, behavioral tests, Playwright Recast checks, and live CLI guard probe.
 - `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)), banners, and internal architecture records ([`docs/adr/`](./docs/adr/)).
 

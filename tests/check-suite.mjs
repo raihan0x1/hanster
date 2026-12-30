@@ -45,6 +45,111 @@ function parseFrontmatter(text) {
   return { raw: block, fields };
 }
 
+// JSON.parse silently drops duplicate keys (e.g. a merge conflict keeping two "command" entries in one hook object).
+export function findDuplicateJsonKeys(text) {
+  const duplicates = [];
+  let i = 0;
+  const len = text.length;
+
+  function skipWs() {
+    while (i < len && (text[i] === ' ' || text[i] === '\t' || text[i] === '\r' || text[i] === '\n')) i++;
+  }
+
+  function readString() {
+    const start = i;
+    i++; // opening "
+    while (i < len) {
+      const ch = text[i];
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        i++;
+        return JSON.parse(text.slice(start, i));
+      }
+      i++;
+    }
+    throw new SyntaxError('Unterminated JSON string');
+  }
+
+  function readValue(path) {
+    skipWs();
+    if (i >= len) throw new SyntaxError('Unexpected end of JSON');
+    const ch = text[i];
+    if (ch === '{') {
+      i++;
+      skipWs();
+      const seen = new Set();
+      if (text[i] === '}') {
+        i++;
+        return;
+      }
+      while (i < len) {
+        skipWs();
+        if (text[i] !== '"') throw new SyntaxError(`Expected string key at ${i}`);
+        const keyPos = i;
+        const key = readString();
+        const keyPath = path ? `${path}.${key}` : key;
+        if (seen.has(key)) {
+          const line = text.slice(0, keyPos).split(/\r?\n/).length;
+          duplicates.push({ key, path: keyPath, line });
+        } else {
+          seen.add(key);
+        }
+        skipWs();
+        if (text[i] !== ':') throw new SyntaxError(`Expected ":" at ${i}`);
+        i++;
+        readValue(keyPath);
+        skipWs();
+        if (text[i] === ',') {
+          i++;
+          continue;
+        }
+        if (text[i] === '}') {
+          i++;
+          return;
+        }
+        throw new SyntaxError(`Expected "," or "}" at ${i}`);
+      }
+      throw new SyntaxError('Unterminated JSON object');
+    }
+    if (ch === '[') {
+      i++;
+      skipWs();
+      if (text[i] === ']') {
+        i++;
+        return;
+      }
+      let idx = 0;
+      while (i < len) {
+        readValue(`${path}[${idx++}]`);
+        skipWs();
+        if (text[i] === ',') {
+          i++;
+          continue;
+        }
+        if (text[i] === ']') {
+          i++;
+          return;
+        }
+        throw new SyntaxError(`Expected "," or "]" at ${i}`);
+      }
+      throw new SyntaxError('Unterminated JSON array');
+    }
+    if (ch === '"') {
+      readString();
+      return;
+    }
+    const start = i;
+    while (i < len && !/[\s,}\]]/.test(text[i])) i++;
+    if (i === start) throw new SyntaxError(`Unexpected token at ${i}`);
+  }
+
+  readValue('');
+  return duplicates;
+}
+
 function readJson(relPath, errors, root = REPO_ROOT) {
   const full = join(root, relPath);
   if (!existsSync(full)) {
@@ -52,7 +157,12 @@ function readJson(relPath, errors, root = REPO_ROOT) {
     return null;
   }
   try {
-    return JSON.parse(readFileSync(full, 'utf8'));
+    const raw = readFileSync(full, 'utf8');
+    const parsed = JSON.parse(raw);
+    for (const dup of findDuplicateJsonKeys(raw)) {
+      errors.push(`Duplicate JSON key "${dup.key}" in ${relPath} at ${dup.path} (line ${dup.line})`);
+    }
+    return parsed;
   } catch (err) {
     errors.push(`Invalid JSON in ${relPath}: ${err.message}`);
     return null;
@@ -247,6 +357,7 @@ export function checkSuite(root = REPO_ROOT) {
   const agyPlugin = readJson('plugin.json', errors, root);
   const agyHooks = readJson('hooks.json', errors, root);
   const ccHooks = readJson('hooks/claude-codex-hooks.json', errors, root);
+  const codexHooks = readJson('hooks/codex-hooks.json', errors, root);
 
   if (claudePlugin && codexPlugin && claudePlugin.version !== codexPlugin.version) {
     errors.push(`Plugin version mismatch: .claude-plugin (${claudePlugin.version}) vs .codex-plugin (${codexPlugin.version}).`);
@@ -264,6 +375,10 @@ export function checkSuite(root = REPO_ROOT) {
     errors.push('.claude-plugin/plugin.json must declare a skills array.');
   }
 
+  if (codexPlugin && codexPlugin.hooks !== './hooks/codex-hooks.json') {
+    errors.push(`.codex-plugin/plugin.json hooks must point to "./hooks/codex-hooks.json" (got "${codexPlugin.hooks}").`);
+  }
+
   if (agyPlugin && !agyPlugin.name) {
     errors.push('Root plugin.json must declare a non-empty name.');
   }
@@ -279,14 +394,21 @@ export function checkSuite(root = REPO_ROOT) {
     'skills/ask-hanster/references/stack-guides/postgres-supabase.md',
     'skills/ask-hanster/references/stack-guides/rust.md',
     'scripts/codebase-map.mjs',
+    'scripts/headless-batch.mjs',
     'scripts/install.mjs',
     'hooks/lib.mjs',
+    'hooks/lib/io.mjs',
+    'hooks/lib/legacy-tokenizer.mjs',
+    'hooks/lib/analyzer.mjs',
     'hooks/guard-secrets.mjs',
     'hooks/guard-delete-outside.mjs',
     'hooks/guard-protected-push.mjs',
     'hooks/guard-wsl-disk.mjs',
+    'hooks/guard-headless-agents.mjs',
+    'hooks/guard-install-isolation.mjs',
     'hooks/session-context.mjs',
     'hooks/opencode-guards.mjs',
+    'hooks/codex-hooks.json',
     'docs/adr/0001-self-contained-suite.md',
     'docs/adr/0002-three-tier-architecture.md',
     'docs/adr/0003-flow-map-and-design-reference.md',
@@ -333,25 +455,56 @@ export function checkSuite(root = REPO_ROOT) {
       errors.push('hooks.json guard-wsl-disk matcher must include run_command, write_file, and edit_file.');
     }
   }
-  if (ccHooks) {
-    const raw = JSON.stringify(ccHooks);
+  for (const [manifestRel, manifestObj] of [
+    ['hooks/claude-codex-hooks.json', ccHooks],
+    ['hooks/codex-hooks.json', codexHooks],
+  ]) {
+    if (!manifestObj) continue;
+    const raw = JSON.stringify(manifestObj);
     for (const m of raw.matchAll(/hooks\/([a-z0-9-]+\.mjs)/g)) {
       if (!existsSync(join(root, 'hooks', m[1]))) {
-        errors.push(`hooks/claude-codex-hooks.json references missing hook script: hooks/${m[1]}`);
+        errors.push(`${manifestRel} references missing hook script: hooks/${m[1]}`);
       }
     }
-    const ccSecretsGroup = (ccHooks.hooks?.PreToolUse || []).find((g) =>
+    const secretsGroup = (manifestObj.hooks?.PreToolUse || []).find((g) =>
       (g.hooks || []).some((h) => String(h.command || '').includes('guard-secrets.mjs'))
     );
-    if (!ccSecretsGroup || !String(ccSecretsGroup.matcher || '').split('|').includes('Grep')) {
-      errors.push('hooks/claude-codex-hooks.json guard-secrets matcher must include Grep.');
+    if (!secretsGroup || !String(secretsGroup.matcher || '').split('|').includes('Grep')) {
+      errors.push(`${manifestRel} guard-secrets matcher must include Grep.`);
+    }
+    for (const group of manifestObj.hooks?.PreToolUse || []) {
+      const matchers = String(group.matcher || '').split('|').filter(Boolean);
+      if (matchers.includes('Bash') && !matchers.includes('PowerShell')) {
+        errors.push(`${manifestRel} PreToolUse matcher "${group.matcher}" includes Bash without PowerShell.`);
+      }
+      if (manifestRel === 'hooks/codex-hooks.json') {
+        for (const h of group.hooks || []) {
+          const cmd = String(h.command || '');
+          if (/hooks\/guard-[a-z0-9-]+\.mjs/.test(cmd) && !/--client\s+codex\b/.test(cmd)) {
+            errors.push(`${manifestRel} guard hook command must pass "--client codex": ${cmd}`);
+          }
+        }
+      }
+    }
+  }
+  if (ccHooks && codexHooks) {
+    const ccMatchers = (ccHooks.hooks?.PreToolUse || []).map((g) => g.matcher);
+    const codexMatchers = (codexHooks.hooks?.PreToolUse || []).map((g) => g.matcher);
+    if (JSON.stringify(ccMatchers) !== JSON.stringify(codexMatchers)) {
+      errors.push(`hooks/codex-hooks.json PreToolUse matchers [${codexMatchers.join(', ')}] do not match hooks/claude-codex-hooks.json [${ccMatchers.join(', ')}].`);
     }
     const ccWslDiskGroup = (ccHooks.hooks?.PreToolUse || []).find((g) =>
       (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
     );
     const ccWslMatchers = String(ccWslDiskGroup?.matcher || '').split('|');
-    if (!ccWslDiskGroup || !['Bash', 'Write', 'Edit'].every((t) => ccWslMatchers.includes(t))) {
-      errors.push('hooks/claude-codex-hooks.json guard-wsl-disk matcher must include Bash, Write, and Edit.');
+    if (!ccWslDiskGroup || !['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit'].every((t) => ccWslMatchers.includes(t))) {
+      errors.push('hooks/claude-codex-hooks.json guard-wsl-disk matcher must include Bash, PowerShell, Write, Edit, MultiEdit, and NotebookEdit.');
+    }
+    const codexWslDiskGroup = (codexHooks.hooks?.PreToolUse || []).find((g) =>
+      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
+    );
+    if (!codexWslDiskGroup) {
+      errors.push('hooks/codex-hooks.json must register guard-wsl-disk.mjs.');
     }
   }
 
