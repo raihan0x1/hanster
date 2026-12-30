@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Enforces Hanster Suite structural invariants across all shipped skills, manifests, hooks, and references.
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { scanPrivateData } from './private-data.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -19,8 +19,8 @@ const EXPECTED_TIERS = new Map([
   ['ask-hanster', 'orchestrator'],
   ['setup-hanster', 'orchestrator'],
   ['compass', 'orchestrator'],
-  ['slice', 'orchestrator'],
   ['canvas', 'orchestrator'],
+  ['emblem', 'orchestrator'],
   ['launch', 'orchestrator'],
   ['checkup', 'orchestrator'],
   ['evolve', 'orchestrator'],
@@ -196,12 +196,19 @@ function checkRelativeLinks(root, relPath, errors) {
   const text = readFileSync(filePath, 'utf8').replace(/```[\s\S]*?```/g, '');
   const dir = dirname(filePath);
   const displayPath = relPath.replace(/\\/g, '/');
+  const inSkills = displayPath.startsWith('skills/');
+  const skillsRoot = resolve(root, 'skills');
+  const allowedOutsideSkills = new Set([resolve(root, 'LICENSE'), resolve(root, 'NOTICE.md')]);
   for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
     const target = match[1].split('#')[0].trim();
     if (!target || /^(https?:|mailto:|#)/.test(target)) continue;
     const resolved = resolve(dir, target);
     if (!existsSync(resolved)) {
       errors.push(`Broken relative link in ${displayPath}: "${target}"`);
+      continue;
+    }
+    if (inSkills && !resolved.startsWith(`${skillsRoot}${sep}`) && !allowedOutsideSkills.has(resolved)) {
+      errors.push(`Skill doc ${displayPath} links outside skills/ to "${target}" (only sibling skills or root LICENSE/NOTICE.md are allowed).`);
     }
   }
 }
@@ -270,10 +277,43 @@ function checkNextHandoff(slug, rawMd, shippedSet, errors) {
   }
 }
 
+const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAX_SKILL_NAME_LEN = 64;
+const MAX_SKILL_DESC_LEN = 1024;
+const MAX_GLOBAL_RULE_BYTES = 3584; // 3.5 KB hard cap
+const MAX_SKILL_MD_BYTES = 12288;   // 12 KB hard cap
+const MAX_SKILL_MD_LINES = 300;     // 300 lines hard cap
+const WARN_SKILL_MD_BYTES = 7168;   // 7 KB progressive-disclosure warning
+
+const ROOT_PATH_LEAK_RE = /(?:(?:\.\.\/)+|(?:\.\/)+|(?<![./\w-]))(?:rules\/AGENTS\.md|scripts\/(?:model-router|headless-batch|codebase-map|install)\.mjs|hooks\/guard-[a-z0-9-]+\.mjs)\b/;
+const ROOT_PATH_LEAK_ALLOWLIST = new Set([
+  'skills/ask-hanster/references/suite-map.md',
+]);
+
+function walkMarkdownFiles(dir, out = []) {
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, ent.name);
+    if (ent.isDirectory()) walkMarkdownFiles(full, out);
+    else if (ent.isFile() && ent.name.endsWith('.md')) out.push(full);
+  }
+  return out;
+}
+
+function checkNoRootPathLeaks(root, relPath, errors) {
+  const displayPath = relPath.replace(/\\/g, '/');
+  if (ROOT_PATH_LEAK_ALLOWLIST.has(displayPath)) return;
+  const text = readFileSync(join(root, relPath), 'utf8');
+  const m = text.match(ROOT_PATH_LEAK_RE);
+  if (m) {
+    errors.push(`Skill doc ${displayPath} references non-bundled repo-root path "${m[0]}" (move or link under skills/ask-hanster/ instead).`);
+  }
+}
+
 export function checkSuite(root = REPO_ROOT) {
   // Structural diagnostics can quote filenames or excerpts from invalid files.
   const errors = scanPrivateData(root);
-  if (errors.length) return { ok: false, shipped: [], errors };
+  const warnings = [];
+  if (errors.length) return { ok: false, shipped: [], errors, warnings };
   const skillsDir = join(root, 'skills');
   const shipped = existsSync(skillsDir)
     ? readdirSync(skillsDir).filter((d) => !d.startsWith('.') && existsSync(join(skillsDir, d, 'SKILL.md'))).sort()
@@ -283,6 +323,9 @@ export function checkSuite(root = REPO_ROOT) {
   if (!shipped.length) errors.push('No skills found under skills/');
   if (shipped.includes('ask-raihan')) {
     errors.push('Legacy skills/ask-raihan/ must be removed now that ask-hanster replaces it.');
+  }
+  if (shipped.includes('slice')) {
+    errors.push('Legacy skills/slice/ must be removed now that /compass owns specs and vertical slices.');
   }
 
   // 1. Validate every shipped skill's frontmatter, tier, openai.yaml parity, and reserved-name collision
@@ -302,8 +345,26 @@ export function checkSuite(root = REPO_ROOT) {
     if (fmName !== slug) {
       errors.push(`${slug}/SKILL.md frontmatter name "${fmName}" does not match folder "${slug}".`);
     }
+    if (!SKILL_NAME_RE.test(slug) || slug.length > MAX_SKILL_NAME_LEN) {
+      errors.push(`${slug}/SKILL.md name must match ${SKILL_NAME_RE} and be <= ${MAX_SKILL_NAME_LEN} chars.`);
+    }
     if (!fm.fields.description) {
       errors.push(`${slug}/SKILL.md is missing a frontmatter description.`);
+    } else {
+      const descText = fm.fields.description.replace(/^["']|["']$/g, '');
+      if (descText.length > MAX_SKILL_DESC_LEN) {
+        errors.push(`${slug}/SKILL.md frontmatter description exceeds ${MAX_SKILL_DESC_LEN} chars (${descText.length}).`);
+      }
+    }
+    const skillBytes = Buffer.byteLength(rawMd, 'utf8');
+    const skillLines = rawMd.split(/\r?\n/).length;
+    if (skillBytes > MAX_SKILL_MD_BYTES) {
+      errors.push(`${slug}/SKILL.md is ${skillBytes} bytes (hard cap: ${MAX_SKILL_MD_BYTES} bytes / 12 KB).`);
+    } else if (skillBytes > WARN_SKILL_MD_BYTES) {
+      warnings.push(`${slug}/SKILL.md is ${(skillBytes / 1024).toFixed(1)} KB (> 7.0 KB progressive-disclosure target).`);
+    }
+    if (skillLines > MAX_SKILL_MD_LINES) {
+      errors.push(`${slug}/SKILL.md is ${skillLines} lines (hard cap: ${MAX_SKILL_MD_LINES} lines).`);
     }
     // Installers parse strict YAML and silently skip the skill when an unquoted value contains ": " or " #".
     for (const [key, value] of Object.entries(fm.fields)) {
@@ -336,12 +397,15 @@ export function checkSuite(root = REPO_ROOT) {
       }
     }
 
-    // Check internal links on every shipped skill
+    // Check internal links and root-path leaks on every shipped skill (including nested references/ subdirs)
     checkRelativeLinks(root, `skills/${slug}/SKILL.md`, errors);
+    checkNoRootPathLeaks(root, `skills/${slug}/SKILL.md`, errors);
     const refsDir = join(skillsDir, slug, 'references');
     if (existsSync(refsDir)) {
-      for (const f of readdirSync(refsDir)) {
-        if (f.endsWith('.md')) checkRelativeLinks(root, `skills/${slug}/references/${f}`, errors);
+      for (const full of walkMarkdownFiles(refsDir)) {
+        const refRel = relative(root, full).replace(/\\/g, '/');
+        checkRelativeLinks(root, refRel, errors);
+        checkNoRootPathLeaks(root, refRel, errors);
       }
     }
 
@@ -389,10 +453,14 @@ export function checkSuite(root = REPO_ROOT) {
     'NOTICE.md',
     'rules/AGENTS.md',
     'GLOSSARY.md',
+    'skills/ask-hanster/references/brief-contract.md',
+    'skills/ask-hanster/references/worker.md',
+    'skills/ask-hanster/references/harness-adapter.md',
     'skills/ask-hanster/references/stack-guides/typescript-react.md',
     'skills/ask-hanster/references/stack-guides/python.md',
     'skills/ask-hanster/references/stack-guides/postgres-supabase.md',
     'skills/ask-hanster/references/stack-guides/rust.md',
+    'skills/ask-hanster/scripts/model-router.mjs',
     'scripts/codebase-map.mjs',
     'scripts/headless-batch.mjs',
     'scripts/install.mjs',
@@ -412,18 +480,27 @@ export function checkSuite(root = REPO_ROOT) {
     'docs/adr/0001-self-contained-suite.md',
     'docs/adr/0002-three-tier-architecture.md',
     'docs/adr/0003-flow-map-and-design-reference.md',
+    'docs/adr/0004-suite-hub-and-action-first.md',
   ]) {
     if (!existsSync(join(root, rel))) errors.push(`Missing required Suite file: ${rel}`);
   }
 
   for (const forbidden of [
+    'scripts/model-router.mjs',
     'skills/ask-hanster/NOTICE.md',
     'skills/recast/LICENSE',
     'skills/recast/NOTICE.md',
     'skills/recast/LICENSES/Apache-2.0.txt',
   ]) {
     if (existsSync(join(root, forbidden))) {
-      errors.push(`Per-skill license/notice file must not exist (use root LICENSE and NOTICE.md): ${forbidden}`);
+      errors.push(`Removed/legacy file must not exist: ${forbidden}`);
+    }
+  }
+  const globalRulePath = join(root, 'rules', 'AGENTS.md');
+  if (existsSync(globalRulePath)) {
+    const ruleBytes = Buffer.byteLength(readFileSync(globalRulePath, 'utf8'), 'utf8');
+    if (ruleBytes > MAX_GLOBAL_RULE_BYTES) {
+      errors.push(`rules/AGENTS.md is ${ruleBytes} bytes (hard cap: ${MAX_GLOBAL_RULE_BYTES} bytes / 3.5 KB).`);
     }
   }
   checkRecastCleanliness(join(root, 'skills', 'recast'), errors);
@@ -532,7 +609,7 @@ export function checkSuite(root = REPO_ROOT) {
     errors.push('Missing skills/ask-hanster/references/suite-map.md');
   }
 
-  return { ok: errors.length === 0, shipped, errors };
+  return { ok: errors.length === 0, shipped, errors, warnings };
 }
 
 function realPath(filePath) {
@@ -554,6 +631,10 @@ if (isCli) {
     console.error('check-suite FAILED:');
     for (const e of res.errors) console.error(`  - ${e}`);
     process.exit(1);
+  }
+  if (res.warnings.length) {
+    console.warn(`check-suite WARNINGS (${res.warnings.length}):`);
+    for (const w of res.warnings) console.warn(`  - ${w}`);
   }
   console.log(`check-suite PASSED (${res.shipped.length} shipped skills: ${res.shipped.join(', ')})`);
 }

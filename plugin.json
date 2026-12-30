@@ -1,6 +1,6 @@
 {
   "name": "hanster-skills",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "Self-contained engineering skill suite turning vibe coding into disciplined software craft across Plan, Design, Build, Test, Deploy, and Maintain.",
   "logo": "docs/banner-light.webp",
   "author": {

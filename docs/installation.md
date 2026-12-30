@@ -4,7 +4,7 @@
 
 ## 1. Install as a User (Recommended)
 
-Requires **Node.js 20+** for lifecycle hooks and utility scripts.
+Requires **Node.js 20+** for lifecycle hooks and utility scripts. Install Hanster as a **complete 15-skill suite** rather than cherry-picking individual folders — sibling skills resolve shared contracts (`brief-contract.md`, `worker.md`, `harness-adapter.md`) and `model-router.mjs` inside `skills/ask-hanster/`.
 
 | Agent | Install command | Update behavior |
 |---|---|---|
@@ -74,6 +74,7 @@ node scripts/install.mjs --agents claude-code,codex --with-hooks
 node scripts/install.mjs --uninstall --with-global-rule --with-hooks
 ```
 
+- On upgrade, `install.mjs` automatically prunes stale symlinks inside agent skill directories that point into this repository's `skills/` folder for retired skills (such as `slice` when upgrading from v1.x to v2.0.0), while leaving all unrelated skills untouched.
 - If a global rule file already points at `rules/AGENTS.md` (directly or via an `@import` in `~/.claude/CLAUDE.md`), the installer keeps it instead of loading a second copy.
 - Existing non-symlink files are backed up outside agent scan roots under `~/.hanster-backups/` before replacement.
 - Restart OpenCode after the first `--with-hooks` run so it loads `~/.config/opencode/plugins/hanster-guards.js`.

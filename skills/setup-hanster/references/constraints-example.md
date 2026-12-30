@@ -22,4 +22,4 @@ git diff "$BASE"
 git ls-files --others --exclude-standard | while IFS= read -r f; do git diff --no-index -- /dev/null "$f"; done
 ```
 
-For the full pattern list, base resolution, and reporting rules (including explained changes, `file:line`, and `not checked` when no base can be resolved), see the **Weakened standards** bullet in [SKILL.md](../SKILL.md).
+For the full pattern list, base resolution, and reporting rules (including explained changes, `file:line`, and `not checked` when no base can be resolved), see [weakened-standards.md](./weakened-standards.md).

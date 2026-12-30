@@ -13,7 +13,7 @@
 
 ## Install
 
-Membutuhkan **Node.js 20+** (untuk hooks dan skrip). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
+Membutuhkan **Node.js 20+** (untuk hooks dan skrip). Pasang Hanster sebagai **satu suite utuh berisi 15 skill** (skill saling menautkan kontrak bersama dan `model-router.mjs` di dalam `skills/ask-hanster/`). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
 
 ### Claude Code *(update otomatis)*
 ```bash
@@ -65,14 +65,14 @@ flowchart TB
 
     subgraph S1["1. Plan (Rencana)"]
         xray["xray<br/>baca kode & riwayat"]
-        compass(["/compass<br/>wawancara keputusan"])
-        slice(["/slice<br/>spec & potongan tugas"])
+        compass(["/compass<br/>keputusan, spec & slices"])
     end
 
     subgraph S2["2. Design (Rancang)"]
         blueprint["blueprint<br/>bentuk kode & modul"]
         canvas(["/canvas<br/>papan layar & alur"])
-        recast["recast<br/>tampilan UI & mockup"]
+        recast["recast<br/>web UI & QA"]
+        emblem(["/emblem<br/>logo & banner"])
     end
 
     subgraph S3["3. Build (Bangun)"]
@@ -95,9 +95,9 @@ flowchart TB
     end
 
     ask -. "arahkan tahap mana saja" .-> xray
-    xray --> compass --> slice
+    xray --> compass
     xray -. "bug atau lambat" .-> repro
-    slice --> blueprint & canvas & recast
+    compass --> blueprint & canvas & recast
     blueprint & canvas & recast --> forge
     forge & repro --> prove & verdict
     prove & verdict --> launch
@@ -108,7 +108,7 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,slice,canvas,launch,checkup,evolve userTyped
+    class ask,setup,compass,canvas,emblem,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
@@ -121,11 +121,11 @@ flowchart TB
 | **Kapan Saja** | [`/ask-hanster`](../skills/ask-hanster/SKILL.md) | Orchestrator | Meja depan, pemecah tugas campur-campur, penjalan alur, penilai tautan skill luar |
 | **Kapan Saja** | [`/setup-hanster`](../skills/setup-hanster/SKILL.md) | Orchestrator | Deteksi stack, audit file agen lama, pilihan git-tracking, penulis **Project Blueprint** |
 | **1. Plan** | [`xray`](../skills/xray/SKILL.md) | Worker | Baca kode (read-only), lacak riwayat git/PR (`why`), riset sumber resmi, diagram bertahap |
-| **1. Plan** | [`/compass`](../skills/compass/SKILL.md) | Orchestrator | Pertajam ide kabur, wawancara keputusan ronde demi ronde, rawat `GLOSSARY.md` & ADR |
-| **1. Plan** | [`/slice`](../skills/slice/SKILL.md) | Orchestrator | Susun spec berbasis test seam & potongan tugas vertikal lengkap dengan urutan `Blocked by:` |
+| **1. Plan** | [`/compass`](../skills/compass/SKILL.md) | Orchestrator | Pertajam ide kabur, wawancara keputusan, rawat `GLOSSARY.md` & ADR, dan potong spec + tugas vertikal |
 | **2. Design** | [`blueprint`](../skills/blueprint/SKILL.md) | Worker | Bentuk data dulu, antarmuka modul dalam, bandingkan 2–3 rancangan, prototipe logika buangan |
 | **2. Design** | [`/canvas`](../skills/canvas/SKILL.md) | Orchestrator | Petakan semua layar, keadaan & alur dari kode stack apa pun, buktikan tiap tombol dengan diklik, rancang alur baru di satu papan offline sebelum ngoding |
-| **2. Design** | [`recast`](../skills/recast/SKILL.md) | Worker | Audit & desain UI/UX lintas 4 permukaan (6 style landing page, app, docs, aset merek), prototipe HTML offline, QA browser |
+| **2. Design** | [`recast`](../skills/recast/SKILL.md) | Worker | Audit & desain web UI/UX lintas 3 permukaan (6 style landing page, app, docs), prototipe HTML offline, QA browser |
+| **2. Design** | [`/emblem`](../skills/emblem/SKILL.md) | Orchestrator | Aset visual merek statis: logo, emblem, banner README terang/gelap (`1600x400`), kartu OG (`1280x640`), QA visual 4-gate |
 | **3. Build** | [`forge`](../skills/forge/SKILL.md) | Worker | Perubahan paling kecil yang tuntas, TDD red→green di seam, opsional worktree paralel |
 | **3. Build** | [`repro`](../skills/repro/SKILL.md) | Worker | Debug wajib reproduksi gagal dulu, uji ulang asumsi setelah 2 gagal, benchmark A/B terukur |
 | **4. Test** | [`prove`](../skills/prove/SKILL.md) | Worker | Bukti langsung di app asli, cek celah tes & mutasi, pembuat harness lokal `verify-<app>` |
@@ -140,20 +140,17 @@ flowchart TB
 #### Kapan Saja
 - **`/ask-hanster`** — *Dipakai saat* bingung mulai dari mana, punya tugas campur-campur, atau ingin menilai tautan skill dari GitHub luar.
   - **Contoh:** `/ask-hanster Benerin bug kupon checkout, tambah ekspor faktur CSV, lalu cek apa yang bermasalah di repo ini.`
-  - **Referensi:** [Peta Suite](../skills/ask-hanster/references/suite-map.md) · [Batas Fase](../skills/ask-hanster/references/phase-boundaries.md)
+  - **Referensi:** [Peta Suite](../skills/ask-hanster/references/suite-map.md) · [Kontrak Brief](../skills/ask-hanster/references/brief-contract.md) · [Disiplin Worker](../skills/ask-hanster/references/worker.md) · [Adaptor Harness](../skills/ask-hanster/references/harness-adapter.md) · [Batas Fase](../skills/ask-hanster/references/phase-boundaries.md) · [Mode & Return](../skills/ask-hanster/references/modes-and-return.md) · [Model Router](../skills/ask-hanster/references/model-router.md)
 - **`/setup-hanster`** — *Dipakai saat* setup repo baru atau merapikan file agen tumpang tindih; bertanya eksplisit file mana yang dibuat/dipertahankan/dihapus dan apakah mau di-commit atau disimpan lokal via `.git/info/exclude`.
   - **Contoh:** `/setup-hanster Setup repo toko buku ini, pertahankan CODING_STANDARDS.md, dan simpan file Hanster lokal saja.`
-  - **Referensi:** [Template Blueprint](../skills/setup-hanster/references/blueprint-templates.md)
+  - **Referensi:** [Template Blueprint](../skills/setup-hanster/references/blueprint-templates.md) · [Standar Melemah](../skills/setup-hanster/references/weakened-standards.md)
 
 #### 1. Plan (Rencana)
 - **`xray`** — *Dipakai sebelum* menyentuh kode yang belum dikenal atau menanyakan cara kerja & sejarah kode (murni baca-saja).
   - **Contoh:** `Pakai xray untuk jelaskan cara hitung pajak faktur dan kenapa tarif pajak disimpan per item.`
-- **`/compass`** — *Dipakai sebelum* membuat fitur baru atau perubahan yang masih kabur agar semua cabang keputusan selesai sebelum ngoding.
-  - **Contoh:** `/compass Kita mau tambah langganan per kursi tim di aplikasi faktur, belum yakin aturan upgrade di tengah bulan.`
-  - **Referensi:** [Format Domain & ADR](../skills/compass/references/domain-formats.md)
-- **`/slice`** — *Dipakai tepat setelah* `/compass` untuk mengubah keputusan jadi spec ringkas dan potongan tugas vertikal berurutan.
-  - **Contoh:** `/slice Ubah keputusan langganan tim tadi jadi spec dan potongan tugas di .scratch/seat-billing.`
-  - **Referensi:** [Template Slice](../skills/slice/references/slice-templates.md)
+- **`/compass`** — *Dipakai sebelum* membuat fitur baru atau perubahan kabur untuk membereskan keputusan, menyusun spec berbasis seam, dan memotong tugas vertikal sebelum ngoding.
+  - **Contoh:** `/compass Kita mau tambah langganan per kursi tim; selesaikan aturan upgrade tengah bulan lalu potong tugas di .scratch/seat-billing.`
+  - **Referensi:** [Format Domain & ADR](../skills/compass/references/domain-formats.md) · [Kuesioner](../skills/compass/references/questionnaire.md) · [Template Slice](../skills/compass/references/slice-templates.md)
 
 #### 2. Design (Rancang)
 - **`blueprint`** — *Dipakai saat* kode baru menyentuh banyak modul, berbagi state, atau mahal untuk dibongkar nanti.
@@ -162,17 +159,19 @@ flowchart TB
 - **`/canvas`** — *Dipakai saat* mau melihat bagaimana layar aplikasi saling tersambung dan apa yang dikerjakan tiap tombol, atau menyepakati alur baru sebelum dikoding. Petanya di `docs/flow.md`; papannya tetap di laptopmu.
   - **Contoh:** `/canvas Petakan alur checkout, lalu gambar apa yang terjadi kalau pembayaran gagal.`
   - **Referensi:** [Peta alur](../skills/canvas/references/flow-map.md) · [Rancang alur](../skills/canvas/references/plan-flow.md) · [Bangun alur](../skills/canvas/references/build-flow.md)
-- **`recast`** — *Dipakai untuk* audit UI/UX, pilot redesain, landing page, prototipe HTML interaktif offline, dan QA di browser nyata.
+- **`recast`** — *Dipakai untuk* audit web UI/UX, pilot redesain, landing page, prototipe HTML interaktif offline, dan QA di browser nyata.
   - **Contoh:** `Pakai recast untuk audit halaman Pesanan di mode gelap, tes tombol Escape/Enter pada menu jumlah baris, laporkan temuan saja.`
-  - **Referensi:** [Audit & arah](../skills/recast/references/audit-and-direction.md) · [Sintesis kreatif](../skills/recast/references/creative-synthesis.md) · [Design First](../skills/recast/references/design-before-code.md) · [Resep craft](../skills/recast/references/senior-craft-recipes.md) · [Landing pages](../skills/recast/references/persuade-pages.md) · [Layar aplikasi](../skills/recast/references/app-screens.md) · [Gerak & rasa](../skills/recast/references/motion-and-feel.md) · [Foto](../skills/recast/references/photos.md) · [Aset merek](../skills/recast/references/brand-assets.md) · [QA critic](../skills/recast/references/stateful-qa-critic.md)
+  - **Referensi:** [Audit & arah](../skills/recast/references/audit-and-direction.md) · [Sintesis kreatif](../skills/recast/references/creative-synthesis.md) · [Design First](../skills/recast/references/design-before-code.md) · [Resep craft](../skills/recast/references/senior-craft-recipes.md) · [Landing pages](../skills/recast/references/persuade-pages.md) · [Layar aplikasi](../skills/recast/references/app-screens.md) · [Gerak & rasa](../skills/recast/references/motion-and-feel.md) · [Foto](../skills/recast/references/photos.md) · [Revisi & rollout](../skills/recast/references/revision-and-rollout.md) · [QA critic](../skills/recast/references/stateful-qa-critic.md)
+- **`/emblem`** — *Dipakai untuk* aset visual merek statis: logo, emblem, banner README terang/gelap (`1600x400`), kartu OG (`1280x640`), dan maskot dengan QA visual 4-gate.
+  - **Contoh:** `/emblem Buat banner README 1600x400 varian terang & gelap plus emblem die-cut untuk repo CLI ini.`
 
 #### 3. Build (Bangun)
 - **`forge`** — *Dipakai saat* spesifikasi sudah jelas dan siap menulis kode produksi dengan potongan vertikal red→green.
   - **Contoh:** `Pakai forge untuk kerjakan potongan tugas 01 langganan tim di seam layanan tagihan.`
-  - **Referensi:** [Disiplin Pengujian](../skills/forge/references/testing-discipline.md)
+  - **Referensi:** [Disiplin Pengujian](../skills/forge/references/testing-discipline.md) · [Catatan Eksekusi](../skills/forge/references/execution-notes.md)
 - **`repro`** — *Dipakai untuk* bug, tes flaky, regresi, atau proses lambat (wajib bukti gagal sebelum menebak penyebab).
   - **Contoh:** `Pakai repro untuk cari kenapa ekspor faktur CSV menghilangkan baris kalau nama pelanggan punya koma.`
-  - **Referensi:** [Checklist Benchmark](../skills/repro/references/benchmark-checklist.md)
+  - **Referensi:** [Checklist Benchmark](../skills/repro/references/benchmark-checklist.md) · [Hillclimb](../skills/repro/references/hillclimb.md)
 
 #### 4. Test (Uji)
 - **`prove`** — *Dipakai setelah* ngoding untuk membuktikan fitur jalan di CLI, server, atau browser asli serta mengecek celah tes pada diff.
@@ -193,7 +192,7 @@ flowchart TB
   - **Referensi:** [Checklist Audit](../skills/checkup/references/audit-checklist.md)
 - **`/evolve`** — *Dipakai setelah* kesalahan berulang (minimal 2 kali) untuk mengubah pelajaran jadi pagar mekanis dan memangkas aturan usang, atau untuk menyusun/memperbarui skill gaya kerja pribadi `<handle>-mode`.
   - **Contoh:** `/evolve Tiga PR bulan ini lupa filter tenant di query baru; ubah jadi pagar otomatis dan pangkas baris basi di AGENTS.md.`
-  - **Referensi:** [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
+  - **Referensi:** [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Eval & Mode](../skills/evolve/references/eval-and-mode.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
 
 </details>
 
@@ -219,7 +218,7 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 - `skills/` — seluruh 15 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
 - `rules/` — aturan global ringkas (`rules/AGENTS.md`).
 - `hooks/` — lifecycle hooks untuk 4 agen dan plugin guard OpenCode.
-- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal, `codebase-map.mjs` untuk runtime, `model-router.mjs` untuk cek kuota/routing model, dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras).
+- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal, `codebase-map.mjs` untuk runtime, dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras; pemeriksa kuota/routing baca-saja `model-router.mjs` ada di `skills/ask-hanster/scripts/`).
 - `tests/` — cek konsistensi Suite, tes perilaku, cek Playwright Recast, dan probe guard CLI.
 - `docs/` — panduan pengguna ([`panduan.md`](./panduan.md), [`installation.md`](./installation.md)), banner, dan catatan keputusan arsitektur internal ([`docs/adr/`](./adr/)).
 
@@ -235,6 +234,7 @@ Dari clone repo ini (lihat [workflow CI](../.github/workflows/ci.yml) untuk setu
 node tests/check-suite.mjs
 node tests/test-hanster.mjs
 node tests/check-recast.mjs
+node tests/check-canvas.mjs
 ```
 
 ### Referensi arsitektur

@@ -1,5 +1,5 @@
 interface:
   display_name: "Compass"
-  short_description: "Reframe ideas, run frontier decision interviews, and update GLOSSARY.md and ADRs inline."
+  short_description: "Reframe ideas, run decision interviews, update GLOSSARY/ADRs, and cut seam-first vertical slices."
 policy:
   allow_implicit_invocation: false

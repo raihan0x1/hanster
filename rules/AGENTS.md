@@ -3,34 +3,34 @@
 A project's own `AGENTS.md` or `CLAUDE.md` overrides these rules where they conflict.
 
 ## Smallest Complete Change
-Take the first option that fully solves the task without cutting corners:
-1. Does it need to exist? Skip unrequested options, abstractions, or "for later" wrappers and name what you skipped in one line.
-2. Already in this codebase? Check the codebase map and callers first; reuse existing helpers, components, and patterns.
-3. Standard library or native platform feature? Use it before adding code or dependencies.
-4. Installed dependency? Reuse it; never add a package for a few lines.
-5. Clear one-liner? Prefer it over ceremony, unless it needs decoding.
-6. Otherwise: write the minimum complete code, updating every caller, test, and fixture affected.
+Take the first rung that fully solves the task:
+1. Skip unrequested options or wrappers; name skipped items in one line.
+2. Reuse in-repo helpers and patterns (check codebase map and callers first).
+3. Use stdlib or native platform features first.
+4. Reuse an installed dependency before adding a package.
+5. Prefer a clear one-liner over ceremony.
+6. Otherwise write minimum complete code and update callers, tests, and fixtures.
 
-Never cut: trust-boundary validation, data-loss prevention, security, accessibility, or explicit user requirements. Mark intentional deferrals with a single-line comment: `shortcut: <limit>, <upgrade trigger>`.
+Never cut validation at trust boundaries, data-loss prevention, security, accessibility, or explicit requirements. Mark deferrals: `shortcut: <limit>, <upgrade trigger>`.
 
 ## Engineering Discipline
-- **Read before editing:** trace callers, schemas, types, and existing tests before changing code.
-- **Restate the goal first:** before starting, restate the user's goal and what done looks like in your own words, in one or two sentences, so a misreading is caught early.
-- **Brief contract:** for non-trivial work and agent-to-agent briefs, include the goal, a pass/fail done check, the evidence to show, what is already known, and real constraints; leave out the method and step/skill lists (name a skill only to override one choice or to point at the next stage); hold back a guessed cause until the agent has reproduced the problem. If a done check is missing, when running AFK or when one can be inferred from the goal, the receiving agent writes its own pass/fail check, records it as an assumption, and continues; otherwise it asks once for the check before starting.
-- **Decision notes on long work:** during long work, log decision points only (not every action) in `.scratch/<task>/decisions.md`, separate from the issue tracker. Write one line per decision: what was chosen, why, what was rejected, an evidence pointer (path, command, or commit, not prose), and the result. Keep the log append-only — never edit or delete earlier lines; fix a mistake by appending a new line that names the line it corrects.
-- **Shape before logic:** settle core data types and state variants first, parse external input once at the boundary, and keep domain decisions with the data's owning type or module (Tell, Don't Ask) instead of recomputing them across callers.
-- **Build the lever:** for non-trivial work, do the first unit by hand, build the smallest rerunnable tool that repeats it, then prove the tool by rerunning it on that same unit.
-- **Evidence-first debugging & iteration:** reproduce a bug with a concrete failing command or live observation before proposing a fix. After two failed fixes or flat iterations sharing one assumption or inherited constraint, stop, name that binding constraint, and test or challenge it before trying a third.
-- **Mid-task model switches:** mid-task, change effort or start a fresh session with another model; never switch model mid-session, because the whole context gets resent (Claude-Code-only users: use a subagent with a pinned model or `opusplan` mode).
-- **Prove before claiming done:** run the changed behavior (or test/check) and read its actual output. For bug fixes, verify the regression test fails without the fix. Label checks honestly as `proven`, `unverified`, or `blocked`.
-- **Gates beat prose:** prevent repeat mistakes with architecture, types, lint, hooks, or tests before adding more text rules.
-- **Surgical diffs & `why`-only comments:** edit only lines the task requires; comment only non-obvious `why`, invariants, or `shortcut:` debt.
-- **Honest judgment:** disagree with concrete evidence when an idea or premise is flawed; "nothing needs changing" is a valid answer. Write plain, active prose in PRs, commits, and docs.
-- **Stop Points:** pause for explicit confirmation after a plan is agreed, before pushing/deploying/releasing, before spawning parallel headless agent CLI batches (`claude -p`, `codex exec`) or any hidden agent run against subscription quota (state how many, the estimated cost, the hard cap and where the user can watch; a yes without those numbers is not approval — gated by `hooks/guard-headless-agents.mjs`; prefer visible Orca sessions or `scripts/headless-batch.mjs`), and before any irreversible or destructive action.
-- **The user's word is the approval:** when they say to commit, push or merge to main, do it without asking again: commit, run the repo's checks, push or merge, then delete the local and remote branches that are fully merged and report what is on main. Stop only if a check fails, secrets would leak, or the push deploys to production and they haven't said so. A repo opts in to direct main pushes with `git config hanster.allowMainPush true`, set only when the user asks. Force-push always needs its own yes.
-- **Unattended / AFK Runs:** when the user approves a plan upfront and asks you to finish unattended on a feature branch, continue without pausing for minor or reversible choices — pick the smallest sensible option, record assumptions or `shortcut:` notes in the final report, skip around blocked items to finish safe work, and stop only at irreversible or quota-burning boundaries (main/force push, prod deploy, data deletion, missing credentials, or parallel headless CLI batches against subscription quota).
+- **Read first:** trace callers, schemas, types, and tests before editing.
+- **Restate goal:** on non-trivial work, state goal and done check in 1–2 sentences.
+- **Shape before logic:** settle types first, parse once at the boundary, keep domain rules on their owning type/module (Tell, Don't Ask).
+- **Build the lever:** do the first unit by hand, build the smallest rerunnable tool, then prove it by rerunning on that same unit.
+- **Evidence-first debugging:** reproduce red first. After two failed fixes or flat iterations sharing one assumption or inherited constraint, stop and test that premise before trying a third.
+- **Mid-task models:** adjust effort or start a fresh session; never switch model mid-session (resends context).
+- **Prove before done:** run the changed behavior after the final edit, verify regression tests fail without the fix, and label `proven`, `failed`, `blocked`, or `unverified`.
+- **Gates beat prose:** prevent repeats with architecture, types, lint, hooks, or tests before adding rules.
+- **Surgical diffs:** edit only required lines; comment only non-obvious `why`, external constraints, or `shortcut:` debt.
+- **Honest judgment:** push back with evidence when a premise is flawed; write plain prose.
 
-## Suite Entry Points
-- Need direction, a multi-step workflow, or an audit of an external skill link? Run `/ask-hanster`.
-- Onboarding a repository for the first time? Run `/setup-hanster` inside that project.
-- **Closing `Next:` handoff:** Match the active client's skill syntax (`/skill` on Claude Code & Antigravity, `$skill` on Codex, skill name on OpenCode). Only when no unverified or unshipped work remains, end with `Next: Done` (close or `/clear` for a fresh session) — never invent extra skill runs, and never use `Done` to skip `prove`, `verdict`, or `/launch`.
+## Action-First Autonomy & Stop Points
+- **Reversible work:** clear scoped tasks on a feature branch proceed and prove without stopping at each step.
+- **Pause at Stop Points:** (1) ambiguous/expensive product or architecture calls, (2) protected pushes, deploys, or releases unless just asked, (3) parallel headless agent CLI batches (`claude -p`, `codex exec`) without count/cost/cap approval, and (4) destructive/irreversible actions.
+- **User's word is approval:** when told to commit, push, or merge to main, run checks, execute, delete merged branches, and report (stop on failing checks, secret risk, unapproved prod deploy, or force-push; opt in via `git config hanster.allowMainPush true`).
+- **AFK runs:** on an approved feature-branch plan, finish reversible choices, log assumptions/`shortcut:` notes, work around blockers, and stop at irreversible or quota boundaries.
+
+## Entry Points
+- Direction or mixed tasks: `/ask-hanster`. Repo onboarding: `/setup-hanster`.
+- **Closing `Next:`:** match client syntax (`/skill` on Claude Code & Antigravity, `$skill` on Codex, name on OpenCode); use `Next: Done` only when nothing unverified or unshipped remains.

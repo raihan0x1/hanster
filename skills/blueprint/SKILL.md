@@ -24,7 +24,7 @@ Inspect `GLOSSARY.md`, `docs/adr/`, existing callers, and the module's current e
 ## 3. Design-It-Twice (When Lock-In Is High)
 
 Whenever a new module spans multiple callers, introduces shared state, or would be expensive to reverse, do not settle on the first sketch:
-1. Produce **2–3 genuinely different designs** under contrasting constraints (for example: smallest possible interface vs. caller-ergonomics-first vs. explicit ports-and-adapters). For major boundaries, spawn fresh subagents in parallel so each explores independently.
+1. Produce **2–3 genuinely different designs** under contrasting constraints (for example: smallest possible interface vs. caller-ergonomics-first vs. explicit ports-and-adapters). For major boundaries, spawn fresh subagents in parallel (each kickoff starting with `Read ../ask-hanster/references/worker.md before anything else.`) so each explores independently.
 2. Compare the sketches side-by-side on interface size, testability at the seam, failure modes, and deletion cost.
 3. Give an opinionated recommendation (grafting the strongest ideas coherently under one mental model, not averaging weak compromises).
 4. Write a concise interface outline (types, signatures, invariants — no full implementation yet). If implementation later keeps fighting the sketch with workarounds, scrap the sketch and redesign smaller.
@@ -37,4 +37,4 @@ If an open question about state transitions, rules, or edge cases cannot be sett
 
 ## Stop Point
 
-Present the settled data shape, interface outline, rejected alternatives, and any 3-gate ADR candidate, then wait for confirmation. Once confirmed, end with `Next: /slice` (multi-slice work) or `Next: forge` (direct build).
+Present the settled data shape, interface outline, rejected alternatives, and any 3-gate ADR candidate, then wait for confirmation. Once confirmed, end with `Next: /compass` (multi-slice spec/tickets) or `Next: forge` (direct build).

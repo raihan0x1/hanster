@@ -39,7 +39,7 @@ Inspect `git log --oneline -n 40` to locate active churn hotspots (avoid auditin
 
 ## 3. Triage Confirmed Findings into Agent-Ready Briefs
 
-Do not stop at a status label (`confirmed`) or spend turns on issue-tracker label ceremony (priority tags, issue-tracker severity labels, component labels). Follow the **Brief contract** in `rules/AGENTS.md` and the template + worked example in [triage-brief.md](./references/triage-brief.md):
+Do not stop at a status label (`confirmed`) or spend turns on issue-tracker label ceremony (priority tags, issue-tracker severity labels, component labels). Follow [brief-contract.md](../ask-hanster/references/brief-contract.md) and the template + worked example in [triage-brief.md](./references/triage-brief.md):
 
 1. **Dismiss non-confirmed items in one evidence-backed line:** close `already-fixed` (cite commit/PR and `file:line`), `duplicate` (cite the existing finding/issue), and `noise` (state what repro evidence is missing or why it is out of scope) — never write a brief for them.
 2. **Turn every confirmed audit finding or verified incoming report into an agent-ready brief** (for wide repo audits with many findings, emit briefs immediately for every confirmed incoming report and **Must fix** finding, and brief any remaining numbered finding once the user picks it):

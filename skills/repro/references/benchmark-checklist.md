@@ -21,7 +21,4 @@ Never report or act on a speedup, latency, throughput, or regression number unti
 7. **Work actually ran:** confirm lazy evaluation, dead-code elimination, HTTP/DB caching, or skipped steps did not short-circuit the timed work.
 
 ## 3. Hillclimb Loop (Sustained Metric Optimization)
-When iterating toward a concrete target metric:
-- Freeze the benchmark harness first (never change the measuring stick mid-run).
-- Change **one hypothesis per iteration**, measure before/after, commit only accepted wins, and cleanly revert non-wins.
-- Log each trial (`iteration`, `hypothesis`, `median_before`, `median_after`, `kept/reverted`) so dead ends are never repeated.
+When iterating across multiple hypotheses toward a concrete target metric, follow the full loop in [hillclimb.md](./hillclimb.md): freeze the vetted harness first, test one grounded hypothesis per iteration, commit accepted wins / revert non-wins cleanly, and log every trial in `.scratch/<task>/decisions.md`.

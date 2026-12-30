@@ -1,0 +1,5 @@
+interface:
+  display_name: "Emblem"
+  short_description: "Create logos, emblems, Light/Dark README banners (1600x400), and OG cards with 4-gate visual QA."
+policy:
+  allow_implicit_invocation: false

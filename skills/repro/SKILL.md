@@ -7,7 +7,7 @@ description: Evidence-first debugging and performance diagnosis. Enforces a fast
 
 Answer in the user's language. Diagnose from live evidence, not guesses — every fix begins with a failing reproduction and ends with proof that the regression test fails without the fix.
 
-Read `GLOSSARY.md` and `docs/adr/` for the affected subsystem if present. For performance regressions or optimization work, read [benchmark-checklist.md](./references/benchmark-checklist.md).
+Read `GLOSSARY.md` and `docs/adr/` for the affected subsystem if present. For performance diagnosis or benchmarking, read [benchmark-checklist.md](./references/benchmark-checklist.md); for sustained multi-iteration metric optimization, follow [hillclimb.md](./references/hillclimb.md).
 
 ## Phase 0 — Redact secrets
 

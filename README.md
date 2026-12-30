@@ -13,7 +13,7 @@
 
 ## Install
 
-Requires **Node.js 20+** (for hooks and scripts). Pick a **native plugin** for automatic updates, or **Skills CLI** to link skills directly:
+Requires **Node.js 20+** (for hooks and scripts). Install Hanster as a **complete 15-skill suite** (sibling skills share contracts and `model-router.mjs` inside `skills/ask-hanster/`). Pick a **native plugin** for automatic updates, or **Skills CLI** to link skills directly:
 
 ### Claude Code *(auto-updates)*
 ```bash
@@ -65,14 +65,14 @@ flowchart TB
 
     subgraph S1["1. Plan"]
         xray["xray<br/>read code & history"]
-        compass(["/compass<br/>decision interview"])
-        slice(["/slice<br/>spec & vertical slices"])
+        compass(["/compass<br/>decisions, spec & slices"])
     end
 
     subgraph S2["2. Design"]
         blueprint["blueprint<br/>code shape"]
         canvas(["/canvas<br/>screens & flow board"])
-        recast["recast<br/>UI & mockups"]
+        recast["recast<br/>web UI & QA"]
+        emblem(["/emblem<br/>logos & banners"])
     end
 
     subgraph S3["3. Build"]
@@ -95,9 +95,9 @@ flowchart TB
     end
 
     ask -. "guides any stage" .-> xray
-    xray --> compass --> slice
+    xray --> compass
     xray -. "bug or slowness" .-> repro
-    slice --> blueprint & canvas & recast
+    compass --> blueprint & canvas & recast
     blueprint & canvas & recast --> forge
     forge & repro --> prove & verdict
     prove & verdict --> launch
@@ -108,7 +108,7 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,slice,canvas,launch,checkup,evolve userTyped
+    class ask,setup,compass,canvas,emblem,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
@@ -121,11 +121,11 @@ flowchart TB
 | **Anytime** | [`/ask-hanster`](./skills/ask-hanster/SKILL.md) | Orchestrator | Front-desk mentor, mixed-task splitter, workflow runner, external skill evaluator |
 | **Anytime** | [`/setup-hanster`](./skills/setup-hanster/SKILL.md) | Orchestrator | Stack detector, existing agent-file review, git-tracking choice, **Project Blueprint** writer |
 | **1. Plan** | [`xray`](./skills/xray/SKILL.md) | Worker | Read-only code walkthrough, git/PR history (`why`), primary-source research, progressive diagrams |
-| **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Reframe fuzzy ideas, run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs |
-| **1. Plan** | [`/slice`](./skills/slice/SKILL.md) | Orchestrator | Seam-first specs and tracer-bullet vertical slices with explicit `Blocked by:` order |
+| **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Reframe fuzzy ideas, run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs, and cut seam-first specs & vertical slices |
 | **2. Design** | [`blueprint`](./skills/blueprint/SKILL.md) | Worker | Core data shapes first, deep module interfaces, competing sketches, throwaway logic prototypes |
 | **2. Design** | [`/canvas`](./skills/canvas/SKILL.md) | Orchestrator | Map every screen, state & flow from code in any stack, prove each button by clicking, plan new flows on one offline board before coding |
-| **2. Design** | [`recast`](./skills/recast/SKILL.md) | Worker | UI/UX audit & craft across 4 surfaces (6 landing styles, apps, docs, brand assets), offline HTML prototypes, browser QA |
+| **2. Design** | [`recast`](./skills/recast/SKILL.md) | Worker | Web UI/UX audit & craft across 3 surfaces (6 landing styles, apps, docs), offline HTML prototypes, browser QA |
+| **2. Design** | [`/emblem`](./skills/emblem/SKILL.md) | Orchestrator | Static brand & repo visual assets: logos, emblems, Light/Dark README banners (`1600x400`), OG cards (`1280x640`), 4-gate visual QA |
 | **3. Build** | [`forge`](./skills/forge/SKILL.md) | Worker | Smallest-complete-change ladder, agreed-seam red→green TDD, optional parallel worktrees |
 | **3. Build** | [`repro`](./skills/repro/SKILL.md) | Worker | Red-loop-first debugging, attack-the-premise after 2 failed fixes, alternating A/B benchmarks |
 | **4. Test** | [`prove`](./skills/prove/SKILL.md) | Worker | Real-artifact proof, diff test-gap & mutation sanity checks, project `verify-<app>` harness builder |
@@ -140,20 +140,17 @@ flowchart TB
 #### Anytime
 - **`/ask-hanster`** — *Use when* unsure where to start, juggling mixed tasks, or vetting an external skill URL.
   - **Example:** `/ask-hanster Fix the checkout coupon bug, add CSV invoice export, and audit this repo.`
-  - **References:** [Suite map](./skills/ask-hanster/references/suite-map.md) · [Phase boundaries](./skills/ask-hanster/references/phase-boundaries.md) · [Model router](./skills/ask-hanster/references/model-router.md)
+  - **References:** [Suite map](./skills/ask-hanster/references/suite-map.md) · [Brief contract](./skills/ask-hanster/references/brief-contract.md) · [Worker discipline](./skills/ask-hanster/references/worker.md) · [Harness adapter](./skills/ask-hanster/references/harness-adapter.md) · [Phase boundaries](./skills/ask-hanster/references/phase-boundaries.md) · [Modes & return](./skills/ask-hanster/references/modes-and-return.md) · [Model router](./skills/ask-hanster/references/model-router.md)
 - **`/setup-hanster`** — *Use when* onboarding a repo or tidying overlapping agent docs; asks explicitly what to keep/create/delete and whether to commit or keep local via `.git/info/exclude`.
   - **Example:** `/setup-hanster Set up this storefront repo, keep our CODING_STANDARDS.md, and keep Hanster files local.`
-  - **References:** [Blueprint templates](./skills/setup-hanster/references/blueprint-templates.md)
+  - **References:** [Blueprint templates](./skills/setup-hanster/references/blueprint-templates.md) · [Weakened standards](./skills/setup-hanster/references/weakened-standards.md)
 
 #### 1. Plan
 - **`xray`** — *Use before* editing unfamiliar code or asking how/why something works (strictly read-only).
   - **Example:** `Use xray to explain invoice tax calculation and why rates are stored per line item.`
-- **`/compass`** — *Use before* new features or ambiguous changes to settle every decision branch before coding.
-  - **Example:** `/compass Add team seat billing; not sure how mid-cycle upgrades should work.`
-  - **References:** [Domain formats](./skills/compass/references/domain-formats.md)
-- **`/slice`** — *Use right after* `/compass` to write a seam-first spec and dependency-ordered vertical tickets.
-  - **Example:** `/slice Turn our settled seat-billing decisions into a spec and slices in .scratch/seat-billing.`
-  - **References:** [Slice templates](./skills/slice/references/slice-templates.md)
+- **`/compass`** — *Use before* new features or ambiguous changes to settle decisions, write seam-first specs, and cut multi-session vertical slices before coding.
+  - **Example:** `/compass Add team seat billing; settle mid-cycle upgrades and cut vertical slices in .scratch/seat-billing.`
+  - **References:** [Domain formats](./skills/compass/references/domain-formats.md) · [Questionnaires](./skills/compass/references/questionnaire.md) · [Slice templates](./skills/compass/references/slice-templates.md)
 
 #### 2. Design
 - **`blueprint`** — *Use when* new code crosses module boundaries, shares state, or is expensive to reverse.
@@ -162,17 +159,19 @@ flowchart TB
 - **`/canvas`** — *Use when* you want to see how an app's screens connect and what each button does, or agree on a new flow before it is coded. The map stays in `docs/flow.md`; the board stays on your laptop.
   - **Example:** `/canvas Map the checkout flow, then draw what happens when a payment fails.`
   - **References:** [Flow map](./skills/canvas/references/flow-map.md) · [Plan a flow](./skills/canvas/references/plan-flow.md) · [Build a flow](./skills/canvas/references/build-flow.md)
-- **`recast`** — *Use for* UI/UX audits, redesign pilots, landing pages, interactive offline HTML mockups, and browser QA.
+- **`recast`** — *Use for* web UI/UX audits, redesign pilots, landing pages, interactive offline HTML mockups, and browser QA.
   - **Example:** `Use recast to audit the Orders page in dark mode, test Escape/Enter in the page-size menu, findings only.`
-  - **References:** [Audit & direction](./skills/recast/references/audit-and-direction.md) · [Creative synthesis](./skills/recast/references/creative-synthesis.md) · [Design First](./skills/recast/references/design-before-code.md) · [Craft recipes](./skills/recast/references/senior-craft-recipes.md) · [Landing pages](./skills/recast/references/persuade-pages.md) · [App screens](./skills/recast/references/app-screens.md) · [Motion & feel](./skills/recast/references/motion-and-feel.md) · [Photos](./skills/recast/references/photos.md) · [Brand assets](./skills/recast/references/brand-assets.md) · [QA critic](./skills/recast/references/stateful-qa-critic.md)
+  - **References:** [Audit & direction](./skills/recast/references/audit-and-direction.md) · [Creative synthesis](./skills/recast/references/creative-synthesis.md) · [Design First](./skills/recast/references/design-before-code.md) · [Craft recipes](./skills/recast/references/senior-craft-recipes.md) · [Landing pages](./skills/recast/references/persuade-pages.md) · [App screens](./skills/recast/references/app-screens.md) · [Motion & feel](./skills/recast/references/motion-and-feel.md) · [Photos](./skills/recast/references/photos.md) · [Revision & rollout](./skills/recast/references/revision-and-rollout.md) · [QA critic](./skills/recast/references/stateful-qa-critic.md)
+- **`/emblem`** — *Use for* static brand & repo visual assets: logos, emblems, Light/Dark README banners (`1600x400`), OG cards (`1280x640`), and mascots with 4-gate visual QA.
+  - **Example:** `/emblem Create matching Light and Dark 1600x400 README banners and a die-cut emblem for this CLI repo.`
 
 #### 3. Build
 - **`forge`** — *Use when* requirements are clear and you are ready to build using red→green vertical slices.
   - **Example:** `Use forge to implement slice 01 of seat billing at the billing service seam.`
-  - **References:** [Testing discipline](./skills/forge/references/testing-discipline.md)
+  - **References:** [Testing discipline](./skills/forge/references/testing-discipline.md) · [Execution notes](./skills/forge/references/execution-notes.md)
 - **`repro`** — *Use for* bugs, flaky tests, regressions, or performance bottlenecks (red repro before theorizing).
   - **Example:** `Use repro to debug why CSV export drops rows with commas in customer names.`
-  - **References:** [Benchmark checklist](./skills/repro/references/benchmark-checklist.md)
+  - **References:** [Benchmark checklist](./skills/repro/references/benchmark-checklist.md) · [Hillclimb](./skills/repro/references/hillclimb.md)
 
 #### 4. Test
 - **`prove`** — *Use after* coding to prove behavior on the running CLI, server, or browser and check diff test gaps.
@@ -193,7 +192,7 @@ flowchart TB
   - **References:** [Audit checklist](./skills/checkup/references/audit-checklist.md)
 - **`/evolve`** — *Use after* recurring mistakes (2+ occurrences) to turn lessons into mechanical gates and trim stale rules, or to draft/update a personal `<handle>-mode` working-style skill.
   - **Example:** `/evolve Three PRs missed tenant filters on new queries; turn this into a gate and trim AGENTS.md.`
-  - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Session sources](./skills/evolve/references/session-sources.md)
+  - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Eval & mode](./skills/evolve/references/eval-and-mode.md) · [Session sources](./skills/evolve/references/session-sources.md)
 
 </details>
 
@@ -219,7 +218,7 @@ Short standing principles and deterministic checks stay outside the skill menu:
 - `skills/` — all 15 shipped skills (each with `SKILL.md`, `agents/openai.yaml`, and optional `references/` / `scripts/`).
 - `rules/` — compact global standing rules (`rules/AGENTS.md`).
 - `hooks/` — 4-agent lifecycle hooks and OpenCode guard plugin.
-- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, `model-router.mjs` read-only quota and model-routing checker, and `headless-batch.mjs` cap-enforcing sequential Claude batch runner).
+- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, and `headless-batch.mjs` cap-enforcing sequential Claude batch runner; the read-only `model-router.mjs` checker ships inside `skills/ask-hanster/scripts/`).
 - `tests/` — automated suite invariants, behavioral tests, Playwright Recast checks, and live CLI guard probe.
 - `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)), banners, and internal architecture records ([`docs/adr/`](./docs/adr/)).
 
@@ -235,6 +234,7 @@ From a clone of this repository (see [CI workflow](./.github/workflows/ci.yml) f
 node tests/check-suite.mjs
 node tests/test-hanster.mjs
 node tests/check-recast.mjs
+node tests/check-canvas.mjs
 ```
 
 ### Architecture references

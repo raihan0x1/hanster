@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Read-only quota checker and model-routing recommender for Hanster Suite.
 // Zero dependencies; never writes files or config and never executes agent CLIs.
-import { accessSync, closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
-export const WORK_TYPES = ['routine', 'complex', 'review'];
+export const WORK_TYPES = ['explore', 'routine', 'complex', 'review'];
 export const THRESHOLDS = { fiveHourUsedPercent: 80, weeklyUsedPercent: 90 };
 
 const DEFAULT_MAX_FILES = 30;
@@ -212,15 +212,64 @@ export function recommend({ workType = 'routine', tools = {}, codexQuota = { sta
   const hasCodex = Boolean(tools.codex);
   const hasClaude = Boolean(tools.claude);
 
+  if (wt === 'explore') {
+    if (hasNeon) {
+      return {
+        subscription: 'antigravity',
+        model: 'Helium (or Neon)',
+        effort: 'low',
+        fallback: false,
+        codexQuotaState: quota.state,
+        reason: 'Fast low-effort read/exploration avoids over-thinking and keeps heavy quotas free.',
+      };
+    }
+    if (hasCodex && (!hasClaude || quota.state !== 'low')) {
+      const extra = quota.state === 'low'
+        ? ` Codex quota is low (${quota.lowReasons.join(', ')}); wait for reset if needed.`
+        : quota.state === 'unknown'
+          ? ' Codex quota is unknown.'
+          : ` Codex quota is healthy (${quota.summary}).`;
+      return {
+        subscription: 'codex',
+        model: 'Codex default',
+        effort: 'low',
+        fallback: true,
+        codexQuotaState: quota.state,
+        reason: `Antigravity not detected; falling back to Codex at low effort for exploration.${extra}`,
+      };
+    }
+    if (hasClaude) {
+      const extra = hasCodex && quota.state === 'low'
+        ? ` and Codex quota is low (${quota.lowReasons.join(', ')})`
+        : '';
+      return {
+        subscription: 'claude',
+        model: 'Claude Sonnet',
+        effort: 'low',
+        fallback: true,
+        codexQuotaState: quota.state,
+        reason: `Antigravity not detected${extra}; falling back to Claude Sonnet at low effort (check /usage first).`,
+      };
+    }
+    return {
+      subscription: 'none',
+      model: null,
+      effort: null,
+      fallback: true,
+      codexQuotaState: quota.state,
+      reason: 'No supported tool detected in PATH (codex, claude, agy) or ~/.gemini/antigravity.',
+    };
+  }
+
   if (wt === 'routine') {
     if (hasNeon) {
       return {
         subscription: 'antigravity',
-        model: 'Neon',
-        effort: 'high',
+        model: 'Neon (or Orchestrator)',
+        effort: 'medium',
         fallback: false,
         codexQuotaState: quota.state,
-        reason: 'Default workhorse for routine work; preserves Codex and Claude quotas.',
+        reason: 'Medium effort keeps routine builds sharp without over-complicating; preserves Codex and Claude quotas.',
       };
     }
     if (hasCodex && (!hasClaude || quota.state !== 'low')) {
@@ -245,7 +294,7 @@ export function recommend({ workType = 'routine', tools = {}, codexQuota = { sta
       return {
         subscription: 'claude',
         model: 'Claude Sonnet',
-        effort: 'default',
+        effort: 'medium',
         fallback: true,
         codexQuotaState: quota.state,
         reason: `Antigravity/Neon not detected${extra}; falling back to Claude Code (check /usage first).`,
@@ -430,11 +479,23 @@ export function runModelRouter({ workType = 'routine', homeDir = homedir(), path
   };
 }
 
-const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+function realPath(filePath) {
+  try {
+    return realpathSync.native(filePath);
+  } catch {
+    try {
+      return realpathSync(filePath);
+    } catch {
+      return resolve(filePath);
+    }
+  }
+}
+
+const isCli = Boolean(process.argv[1]) && realPath(process.argv[1]) === realPath(import.meta.filename);
 if (isCli) {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.help) {
-    console.log('Usage: node scripts/model-router.mjs [routine|complex|review] [--work-type <type>] [--json] [--home <dir>]');
+    console.log('Usage: node <ask-hanster-dir>/scripts/model-router.mjs [explore|routine|complex|review] [--work-type <type>] [--json] [--home <dir>]');
     process.exit(0);
   }
   const report = runModelRouter({ workType: opts.workType, homeDir: opts.homeDir });

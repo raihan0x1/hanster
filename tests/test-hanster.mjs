@@ -62,7 +62,7 @@ import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
 import { planBatch, planSummary, runBatch } from '../scripts/headless-batch.mjs';
 import { proveInstallIsolation } from './lib/install-regression.mjs';
 import { createInstallRunner } from './lib/install-test-runner.mjs';
-import { detectTools, formatReport, readCodexQuota, recommend } from '../scripts/model-router.mjs';
+import { runSuiteContractTests } from './lib/suite-contract-tests.mjs';
 import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -117,8 +117,8 @@ await test('check-suite invariants pass on repository', () => {
   const res = checkSuite(REPO_ROOT);
   assert.equal(res.ok, true, `Errors:\n${res.errors.join('\n')}`);
   assert.deepEqual(res.shipped, [
-    'ask-hanster', 'blueprint', 'canvas', 'checkup', 'compass', 'evolve', 'forge',
-    'launch', 'prove', 'recast', 'repro', 'setup-hanster', 'slice',
+    'ask-hanster', 'blueprint', 'canvas', 'checkup', 'compass', 'emblem', 'evolve', 'forge',
+    'launch', 'prove', 'recast', 'repro', 'setup-hanster',
     'verdict', 'xray',
   ]);
 });
@@ -1953,6 +1953,27 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     const rerun = runner.runInstall({ withGlobalRule: true, withHooks: true });
     assert.ok(rerun.actions.every((a) => a.op === 'ok'), 'Second install run should converge with no changes');
 
+    // Stale retired-skill symlinks into REPO_ROOT/skills/ (e.g. slice from v1.4.0) are pruned on upgrade,
+    // while unrelated external symlinks and Tool Skills stay untouched.
+    const staleSliceLink = join(fakeHome, '.claude/skills/slice');
+    const externalTarget = mkdtempSync(join(tmpdir(), 'hanster-ext-skill-'));
+    const externalLink = join(fakeHome, '.claude/skills/custom-tool');
+    try {
+      symlinkSync(join(REPO_ROOT, 'skills/slice'), staleSliceLink, process.platform === 'win32' ? 'junction' : 'dir');
+      symlinkSync(externalTarget, externalLink, process.platform === 'win32' ? 'junction' : 'dir');
+      const dryPrune = runner.runInstall({ dryRun: true });
+      assert.ok(dryPrune.actions.some((a) => a.op === 'prune' && a.dest === staleSliceLink), 'dry-run must report pruning stale slice symlink');
+      assert.equal(lstatSync(staleSliceLink).isSymbolicLink(), true, 'dry-run must not delete stale symlink');
+
+      const pruned = runner.runInstall({});
+      assert.ok(pruned.actions.some((a) => a.op === 'prune' && a.dest === staleSliceLink), 'install must prune stale slice symlink');
+      assert.equal(existsSync(staleSliceLink), false);
+      assert.throws(() => lstatSync(staleSliceLink), 'stale slice symlink must be unlinked');
+      assert.equal(lstatSync(externalLink).isSymbolicLink(), true, 'external symlink outside Hanster repo must stay untouched');
+    } finally {
+      rmSync(externalTarget, { recursive: true, force: true });
+    }
+
     // Uninstall removes only Hanster symlinks & hooks and leaves ardia, rtk, and orca-status untouched
     runner.runInstall({ uninstall: true, withGlobalRule: true, withHooks: true });
     assert.equal(existsSync(join(fakeHome, '.claude/skills/ask-hanster')), false);
@@ -2130,27 +2151,32 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.doesNotMatch(globalRule, /^---\r?\n/, 'rules/AGENTS.md must stay free of client-specific YAML frontmatter');
   assert.match(globalRule, /failed fixes or flat iterations sharing one assumption or inherited constraint/i);
   assert.match(globalRule, /parallel headless agent CLI/i);
-  const decisionNotesLine = globalRule.split(/\r?\n/).find((line) => line.includes('Decision notes on long work:'));
-  assert.ok(decisionNotesLine, 'rules/AGENTS.md must define the Decision notes on long work guardrail');
-  assert.ok(decisionNotesLine.includes('.scratch/<task>/decisions.md'), 'Decision notes must name .scratch/<task>/decisions.md');
-  assert.match(decisionNotesLine, /separate from the issue tracker/i, 'Decision notes must stay separate from the issue tracker');
-  assert.doesNotMatch(decisionNotesLine, /existing tracker/i, 'Decision notes must not be placed in the issue tracker');
-  assert.match(decisionNotesLine, /decision points only.*not every action/i, 'Decision notes must log decision points only, not every action');
-  assert.match(decisionNotesLine, /evidence pointer.*path, command, or commit.*not prose/i, 'Decision notes must require an evidence pointer (path, command, or commit, not prose)');
-  assert.match(decisionNotesLine, /and the result/i, 'Decision notes must include the result');
-  assert.match(decisionNotesLine, /append-only.*never edit or delete earlier lines/i, 'Decision notes must be append-only and never edit or delete earlier lines');
-  assert.match(decisionNotesLine, /new line that names the line it corrects/i, 'Decision notes must fix mistakes with a new line naming the corrected line');
+  const briefContractDoc = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/brief-contract.md'), 'utf8');
+  assert.match(briefContractDoc, /## 2\. Decision Notes on Long Work/, 'brief-contract.md must define Decision notes on long work');
+  assert.ok(briefContractDoc.includes('.scratch/<task>/decisions.md'), 'Decision notes must name .scratch/<task>/decisions.md');
+  assert.match(briefContractDoc, /separate from the issue tracker/i, 'Decision notes must stay separate from the issue tracker');
+  assert.doesNotMatch(briefContractDoc, /existing tracker/i, 'Decision notes must not be placed in the issue tracker');
+  assert.match(briefContractDoc, /decision points only.*not every action/i, 'Decision notes must log decision points only, not every action');
+  assert.match(briefContractDoc, /evidence pointer.*path, command, or commit.*not prose/i, 'Decision notes must require an evidence pointer (path, command, or commit, not prose)');
+  assert.match(briefContractDoc, /and the result/i, 'Decision notes must include the result');
+  assert.match(briefContractDoc, /append-only.*never edit or delete earlier lines/i, 'Decision notes must be append-only and never edit or delete earlier lines');
+  assert.match(briefContractDoc, /new line that names the line it corrects/i, 'Decision notes must fix mistakes with a new line naming the corrected line');
 
-  const returnReportLine = askSkill.split(/\r?\n/).find((line) => line.includes('Report when the user comes back:'));
-  assert.ok(returnReportLine, 'ask-hanster/SKILL.md must define the return-report format');
+  const modesReturnDoc = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/modes-and-return.md'), 'utf8');
+  assert.ok(askSkill.includes('./references/modes-and-return.md'), 'ask-hanster/SKILL.md must link ./references/modes-and-return.md');
+  assert.ok(askSkill.includes('./references/worker.md'), 'ask-hanster/SKILL.md must link ./references/worker.md');
+  assert.ok(askSkill.includes('./references/harness-adapter.md'), 'ask-hanster/SKILL.md must link ./references/harness-adapter.md');
+
+  const returnReportLine = modesReturnDoc.split(/\r?\n/).find((line) => line.includes('Report when the user comes back:'));
+  assert.ok(returnReportLine, 'modes-and-return.md must define the return-report format');
   assert.match(returnReportLine, /one sentence.*waiting on the user/i, 'Return report must open with one sentence about what is waiting on the user');
   assert.match(returnReportLine, /summarize what happened/i, 'Return report must briefly summarize what happened');
   assert.match(returnReportLine, /decisions.*belong to the user/i, 'Return report must list decisions that belong to the user');
   assert.match(returnReportLine, /recommendation.*evidence.*risk/i, 'Return report must include recommendation, evidence, and risk');
   assert.match(returnReportLine, /one reply/i, 'Return report must let the user decide everything in one reply');
 
-  const recallLine = askSkill.split(/\r?\n/).find((line) => line.includes('Recall before starting or resuming work:'));
-  assert.ok(recallLine, 'ask-hanster/SKILL.md must define the pre-work recall brief');
+  const recallLine = modesReturnDoc.split(/\r?\n/).find((line) => line.includes('Recall before starting or resuming work:'));
+  assert.ok(recallLine, 'modes-and-return.md must define the pre-work recall brief');
   assert.match(recallLine, /time range and topic/i, 'Recall brief must set the time range and topic');
   assert.match(recallLine, /PRs and branches.*`git` or `gh`/i, 'Recall brief must check PRs and branches with git or gh');
   assert.match(recallLine, /short summary/i, 'Recall brief must include a short summary');
@@ -2162,7 +2188,7 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(buildLeverLine, 'rules/AGENTS.md must define the Build the lever guardrail');
   assert.match(buildLeverLine, /first unit by hand/i, 'Build the lever must start with the first unit by hand');
   assert.match(buildLeverLine, /smallest rerunnable tool/i, 'Build the lever must build the smallest rerunnable tool');
-  assert.match(buildLeverLine, /rerunning it on that same unit/i, 'Build the lever must prove the tool on that same unit');
+  assert.match(buildLeverLine, /rerunning on that same unit/i, 'Build the lever must prove the tool on that same unit');
 
   const blueprintSkill = readFileSync(join(REPO_ROOT, 'skills/blueprint/SKILL.md'), 'utf8');
   const idempotentLine = blueprintSkill.split(/\r?\n/).find((line) => line.includes('Make operations idempotent:'));
@@ -2173,17 +2199,18 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(idempotentLine, /runs twice or crashes at each point/i, 'Idempotent rule must ask what happens if it runs twice or crashes at each point');
 
   const forgeSkill = readFileSync(join(REPO_ROOT, 'skills/forge/SKILL.md'), 'utf8');
-  const multiAttemptLine = forgeSkill.split(/\r?\n/).find((line) => line.startsWith('4. ') && line.includes('more than one approach'));
-  assert.ok(multiAttemptLine, 'forge/SKILL.md must define step 4 for competing approaches');
-  assert.match(multiAttemptLine, /before trying.*three to six criteria you can score/i, 'Forge step 4 must require three to six scorable criteria before trying');
-  assert.match(multiAttemptLine, /score each attempt against each criterion/i, 'Forge step 4 must require scoring each attempt against each criterion');
-  assert.match(multiAttemptLine, /only when the quota for an extra model is approved/i, 'Forge step 4 must require approved quota before running an extra judge model');
-  assert.match(multiAttemptLine, /different model.*took no part in the attempts/i, 'Forge step 4 must use a judge on a different model that took no part in the attempts');
-  assert.ok(multiAttemptLine.includes('../ask-hanster/references/model-router.md'), 'Forge step 4 must link ../ask-hanster/references/model-router.md for picking the judge model');
-  assert.match(multiAttemptLine, /criteria.*diffs\/results.*never the authors' self-scores/i, 'Forge step 4 must give the judge only criteria and candidate diffs/results, never authors\' self-scores');
-  assert.match(multiAttemptLine, /pick a different winner or (?:say to |recommend )?combin/i, 'Forge step 4 must allow the judge to pick a different winner or combine parts');
-  assert.match(multiAttemptLine, /otherwise.*score.*yourself.*same-model judge/i, 'Forge step 4 must fall back to self-scoring and note same-model judge when extra-model quota is not approved');
-  assert.match(multiAttemptLine, /\.scratch\/<task>\/decisions\.md.*creating it if missing.*append-only/i, 'Forge step 4 must record the verdict in .scratch/<task>/decisions.md (creating if missing, append-only)');
+  const forgeNotes = readFileSync(join(REPO_ROOT, 'skills/forge/references/execution-notes.md'), 'utf8');
+  assert.ok(forgeSkill.includes('./references/execution-notes.md'), 'forge/SKILL.md must link ./references/execution-notes.md');
+  assert.ok(forgeSkill.includes('../ask-hanster/references/worker.md'), 'forge/SKILL.md must link ../ask-hanster/references/worker.md for subagent worktrees');
+  assert.match(forgeNotes, /before trying.*three to six criteria you can score/i, 'Forge execution-notes must require three to six scorable criteria before trying');
+  assert.match(forgeNotes, /score each attempt against each criterion/i, 'Forge execution-notes must require scoring each attempt against each criterion');
+  assert.match(forgeNotes, /only when the quota for an extra model is approved/i, 'Forge execution-notes must require approved quota before running an extra judge model');
+  assert.match(forgeNotes, /different model.*took no part in the attempts/i, 'Forge execution-notes must use a judge on a different model that took no part in the attempts');
+  assert.ok(forgeNotes.includes('../../ask-hanster/references/model-router.md'), 'Forge execution-notes must link ../../ask-hanster/references/model-router.md for picking the judge model');
+  assert.match(forgeNotes, /criteria.*diffs\/results.*never the authors' self-scores/i, 'Forge execution-notes must give the judge only criteria and candidate diffs/results, never authors\' self-scores');
+  assert.match(forgeNotes, /pick a different winner or (?:say to |recommend )?combin/i, 'Forge execution-notes must allow the judge to pick a different winner or combine parts');
+  assert.match(forgeNotes, /otherwise.*score.*yourself.*same-model judge/i, 'Forge execution-notes must fall back to self-scoring and note same-model judge when extra-model quota is not approved');
+  assert.match(forgeNotes, /\.scratch\/<task>\/decisions\.md.*creating it if missing.*append-only/i, 'Forge execution-notes must record the verdict in .scratch/<task>/decisions.md (creating if missing, append-only)');
 
   const verdictSkill = readFileSync(join(REPO_ROOT, 'skills/verdict/SKILL.md'), 'utf8');
   const missingTestLine = verdictSkill.split(/\r?\n/).find((line) => line.startsWith('4. **Missing Test:**'));
@@ -2200,8 +2227,12 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(mitNoticeSection, /Copyright \(c\) 2026 Garry Tan/, 'NOTICE.md Section 2 must preserve Garry Tan copyright for garrytan/gstack');
 
   const evolveSkill = readFileSync(join(REPO_ROOT, 'skills/evolve/SKILL.md'), 'utf8');
-  const personalModeMatch = evolveSkill.match(/## Personal Working-Style Mode \(`<handle>-mode`\)[\s\S]*$/);
-  assert.ok(personalModeMatch, 'evolve/SKILL.md must define a Personal Working-Style Mode (`<handle>-mode`) section');
+  const evolveEvalMode = readFileSync(join(REPO_ROOT, 'skills/evolve/references/eval-and-mode.md'), 'utf8');
+  assert.ok(evolveSkill.includes('./references/eval-and-mode.md'), 'evolve/SKILL.md must link ./references/eval-and-mode.md');
+  assert.match(evolveSkill, /## Personal Working-Style Mode \(`<handle>-mode`\)/, 'evolve/SKILL.md must keep Personal Working-Style Mode pointer');
+
+  const personalModeMatch = evolveEvalMode.match(/## 3\. Personal Working-Style Mode \(`<handle>-mode`\)[\s\S]*$/);
+  assert.ok(personalModeMatch, 'eval-and-mode.md must define Personal Working-Style Mode (`<handle>-mode`)');
   const personalMode = personalModeMatch[0];
   assert.match(personalMode, /recurring mistakes.*gate flow/i, 'Personal working-style mode must separate itself from evolve gate flow');
   assert.match(personalMode, /one personal working-style skill named `<handle>-mode`/i, 'Mode must create or update one <handle>-mode skill');
@@ -2238,21 +2269,23 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(evolveClosing, /`Next: Done`/, 'Shared closing must keep Next: Done handoff');
   const evolveSec3Match = evolveSkill.match(/## 3\.[\s\S]*?(?=## 4\.)/);
   assert.ok(evolveSec3Match, 'evolve/SKILL.md must contain section 3 before section 4');
-  const evolveSec3 = evolveSec3Match[0];
-  assert.match(evolveSec3, /skill trigger test/i, 'Section 3 must define a skill trigger test');
-  assert.match(evolveSec3, /should-trigger requests and similar near-miss requests that must not load the skill/i, 'Section 3 must test should-trigger requests and near-miss requests that must not load the skill');
-  assert.match(evolveSec3, /check for route collisions where two or more skills claim the same request/i, 'Section 3 must check for route collisions where two or more skills claim the same request');
-  assert.match(evolveSec3, /all skills in `skills\/` at once, not one skill alone/i, 'Section 3 must run across all skills in the suite at once');
-  assert.match(evolveSec3, /real user requests from older sessions via \[session-sources\.md\]/i, 'Section 3 must draw real requests from older sessions via session-sources.md');
-  assert.match(evolveSec3, /count three misses: missed should-trigger requests, false triggers, and route collisions/i, 'Section 3 must count missed should-trigger requests, false triggers, and route collisions');
-  assert.match(evolveSec3, /recommend keeping the new description only if none of the three goes up and at least one goes down; otherwise recommend discarding it/i, 'Section 3 must keep a description only when no miss goes up and at least one goes down, otherwise recommend discarding it');
-  assert.match(evolveSec3, /for a brand-new skill, compare against the suite without that skill/i, 'Section 3 must compare a brand-new skill against the suite without that skill');
-  assert.match(evolveSec3, /show the trigger test result as part of the proposal in section 4, and apply or keep the description only after the user's explicit approval/i, 'Section 3 must present the trigger test result in the proposal and apply the description only after user approval');
-  assert.match(evolveSec3, /extra agent runs this test needs require quota approval first/i, 'Section 3 must require quota approval first for extra agent runs');
-  assert.doesNotMatch(evolveSec3, /do(?:es)? not require quota approval|no quota approval/i, 'Section 3 must not waive quota approval');
-  assert.doesNotMatch(evolveSec3, /may load/i, 'Section 3 must not let near-miss requests load the skill');
-  assert.doesNotMatch(evolveSec3, /\beither\b/i, 'Section 3 keep rule must not weaken to either condition');
-  assert.doesNotMatch(evolveSec3, /\b\d+ shipped skills\b/i, 'Section 3 must not hard-code the shipped skill count');
+  assert.match(evolveSec3Match[0], /skill trigger test/i, 'Section 3 must link the skill trigger test');
+  assert.match(evolveSec3Match[0], /rule ablation test/i, 'Section 3 must link the rule ablation test');
+
+  const triggerSec = evolveEvalMode.match(/## 1\. Skill Trigger Test[\s\S]*?(?=## 2\.)/)?.[0] || '';
+  assert.match(triggerSec, /should-trigger requests and similar near-miss requests that must not load the skill/i);
+  assert.match(triggerSec, /check for route collisions where two or more skills claim the same request/i);
+  assert.match(triggerSec, /all skills in `skills\/` at once, not one skill alone/i);
+  assert.match(triggerSec, /real user requests from older sessions via \[session-sources\.md\]/i);
+  assert.match(triggerSec, /count three misses: missed should-trigger requests, false triggers, and route collisions/i);
+  assert.match(triggerSec, /recommend keeping the new description only if none of the three goes up and at least one goes down; otherwise recommend discarding it/i);
+  assert.match(triggerSec, /for a brand-new skill, compare against the suite without that skill/i);
+  assert.match(triggerSec, /show the trigger test result as part of the proposal in `\/evolve` section 4, and apply or keep the description only after the user's explicit approval/i);
+  assert.match(triggerSec, /extra agent runs this test needs require quota approval first/i);
+  assert.doesNotMatch(triggerSec, /do(?:es)? not require quota approval|no quota approval/i);
+  assert.doesNotMatch(triggerSec, /may load/i);
+  assert.doesNotMatch(triggerSec, /\beither\b/i);
+  assert.doesNotMatch(triggerSec, /\b\d+ shipped skills\b/i);
   assert.match(evolveSkill, /^\*License, modifications & credits:.*anthropics\/skills.*Apache-2\.0.*bmad-eval.*NOTICE\.md.*\*$/m, 'evolve/SKILL.md must carry the license and modification footer for the adapted trigger test idea');
   const notice = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
   const anthropicNotice = notice.match(/### `anthropics\/skills` \(`skill-creator`\)[\s\S]*?(?=\n### |\nNo endorsement)/);
@@ -2263,20 +2296,20 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(bmadNotice, 'NOTICE.md must credit BMAD-METHOD bmad-eval');
   assert.match(bmadNotice[0], /Copyright \(c\) 2025 BMad Code, LLC/, 'BMAD NOTICE entry must keep its copyright line');
   assert.match(bmadNotice[0], /LICENSE is MIT/, 'BMAD NOTICE entry must state MIT');
-  const evolveAblationLine = evolveSec3.split(/\r?\n/).find((line) => line.startsWith('- **Rule ablation test:**'));
-  assert.ok(evolveAblationLine, 'evolve/SKILL.md section 3 must define a Rule ablation test bullet');
-  assert.match(evolveAblationLine, /run this only when the user asks for it, and only after the number of runs and their estimated cost are approved, per the Stop Point quota rule in `rules\/AGENTS\.md`/i, 'Rule ablation must run only on user request and only after run count and estimated cost are approved');
-  assert.match(evolveAblationLine, /replay the user's real tasks, mined from old sessions via \[session-sources\.md\]\(\.\/references\/session-sources\.md\), not invented ones/i, 'Rule ablation must use real tasks mined from old sessions, not invented ones');
-  assert.match(evolveAblationLine, /on the weakest model the user actually runs; ask the user which models they run if it is not known/i, 'Rule ablation must test on the weakest model the user actually runs and ask which models they run if unknown');
-  assert.match(evolveAblationLine, /score each rule separately by comparing the same task with the rule and without it/i, 'Rule ablation must score each rule separately with and without the rule');
-  assert.match(evolveAblationLine, /report results in separate categories, and keep `untested` \(no task exercised the rule\) apart from `no difference`/i, 'Rule ablation must report separate categories and keep untested apart from no difference');
-  assert.match(evolveAblationLine, /a rule that is violated both with and without it becomes a hook or a test, per the gate ladder in section 2; it is not deleted/i, 'Rule ablation must turn a rule violated in both arms into a hook or test, not delete it');
-  assert.match(evolveAblationLine, /removing a rule is only a proposal, presented in section 4 and applied only after the user's explicit approval/i, 'Rule ablation must present rule removal as a proposal applied only after explicit user approval');
-  assert.doesNotMatch(evolveAblationLine, /without (?:user |quota )?approval|may skip quota|skip(?:ping)? (?:the )?quota/i, 'Rule ablation must not allow running or removing without approval');
-  assert.doesNotMatch(evolveAblationLine, /delete the rule|remove the rule automatically|automatically (?:delete|remove)/i, 'Rule ablation must not delete rules on its own');
-  assert.doesNotMatch(evolveAblationLine, /invented tasks are|made-up tasks/i, 'Rule ablation must not fall back to invented tasks');
-  assert.match(evolveAblationLine, /build the no-rule variant in a temporary copy or worktree outside the repo, and never edit the real rule files \(`AGENTS\.md` and rules files\) during the test/i, 'Rule ablation must build the no-rule variant outside the repo and never edit the real rule files');
-  assert.doesNotMatch(evolveAblationLine, /edit `?AGENTS\.md`? directly|remove the rule from the real file|edit the real (?:rule )?files? (?:in place|directly)/i, 'Rule ablation must not edit the real rule files directly');
+
+  const ablationSec = evolveEvalMode.match(/## 2\. Rule Ablation Test[\s\S]*?(?=## 3\.)/)?.[0] || '';
+  assert.match(ablationSec, /only when the user asks for it.*only after the number of runs and their estimated cost are approved/i);
+  assert.match(ablationSec, /replay the user's real tasks, mined from old sessions via \[session-sources\.md\]\(\.\/session-sources\.md\), not invented ones/i);
+  assert.match(ablationSec, /on the weakest model the user actually runs; ask the user which models they run if it is not known/i);
+  assert.match(ablationSec, /score each rule separately by comparing the same task with the rule and without it/i);
+  assert.match(ablationSec, /report results in separate categories, and keep `untested` \(no task exercised the rule\) apart from `no difference`/i);
+  assert.match(ablationSec, /a rule that is violated both with and without it becomes a hook or a test, per the gate ladder in `\/evolve` section 2; it is not deleted/i);
+  assert.match(ablationSec, /removing a rule is only a proposal, presented in `\/evolve` section 4 and applied only after the user's explicit approval/i);
+  assert.doesNotMatch(ablationSec, /without (?:user |quota )?approval|may skip quota|skip(?:ping)? (?:the )?quota/i);
+  assert.doesNotMatch(ablationSec, /delete the rule|remove the rule automatically|automatically (?:delete|remove)/i);
+  assert.doesNotMatch(ablationSec, /invented tasks are|made-up tasks/i);
+  assert.match(ablationSec, /build the no-rule variant in a temporary copy or worktree outside the repo, and never edit the real rule files \(`AGENTS\.md` and rules files\) during the test/i);
+  assert.doesNotMatch(ablationSec, /edit `?AGENTS\.md`? directly|remove the rule from the real file|edit the real (?:rule )?files? (?:in place|directly)/i);
   assert.match(evolveSkill, /^\*License, modifications & credits:.*coleam00\/skills.*ablate-ai-layer.*\(MIT\).*NOTICE\.md.*\*$/m, 'evolve/SKILL.md footer must name coleam00/skills ablate-ai-layer (MIT)');
   const coleNotice = notice.match(/- \*\*`coleam00\/skills` \(`ablate-ai-layer`\)\*\*[\s\S]*?(?=\n- \*\*|\n\n)/);
   assert.ok(coleNotice, 'NOTICE.md must credit coleam00/skills ablate-ai-layer');
@@ -2287,245 +2320,8 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);
-});
-
-await test('brief contract: rules/AGENTS.md, ask-hanster sharpen, phase-boundaries handoff, and slice template stay aligned without duplication', () => {
-  const globalRule = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
-  const briefRuleLine = globalRule.split(/\r?\n/).find((line) => line.includes('Brief contract:'));
-  assert.ok(briefRuleLine, 'rules/AGENTS.md must define the Brief contract guardrail');
-  for (const required of [
-    /non-trivial\b.*agent-to-agent/i,
-    /the goal/i,
-    /pass\/fail done check/i,
-    /evidence to show/i,
-    /what is already known/i,
-    /real constraints/i,
-    /the method/i,
-    /step(?:s|\s+or\s+|\/)skill/i,
-    /name a skill only to override one choice or (?:to )?point at the next stage/i,
-    /(?:hold back|withhold)[^.;]*guessed cause[^.;]*until[^.;]*reproduc/i,
-    /\bAFK\b.*inferred from the goal/i,
-    /writes its own pass\/fail check/i,
-    /records it as an assumption/i,
-    /continues/i,
-    /otherwise[^.]*asks once[^.]*before starting/i,
-  ]) {
-    assert.match(briefRuleLine, required, `Brief contract missing required clause: ${required}`);
-  }
-  assert.doesNotMatch(
-    briefRuleLine,
-    /\bevery brief\b/i,
-    'Brief contract must scope to non-trivial and agent-to-agent briefs, not every brief'
-  );
-  assert.doesNotMatch(
-    briefRuleLine,
-    /then proceeds/i,
-    'Brief contract must not use ambiguous "then proceeds" wording'
-  );
-  assert.doesNotMatch(
-    briefRuleLine,
-    /leave out[^.;]*guessed cause/i,
-    'Brief contract must hold back guessed causes until reproduction instead of banning them outright'
-  );
-
-  const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
-  const sharpenLine = askSkill.split(/\r?\n/).find((line) => line.includes('Sharpen before big work:'));
-  assert.ok(sharpenLine, 'ask-hanster/SKILL.md must define a sharpen step before big work');
-  assert.match(sharpenLine, /before big work/i, 'Sharpen step must trigger before big work');
-  assert.match(sharpenLine, /deeper.*not bigger/i, 'Sharpen step must make the request deeper, not bigger');
-  assert.match(sharpenLine, /brief/i, 'Sharpen step must output the rewritten request as a brief');
-  assert.match(sharpenLine, /ready to send/i, 'Sharpen step must output a brief ready to send to an agent');
-  assert.match(sharpenLine, /rules\/AGENTS\.md/, 'Sharpen step must reference rules/AGENTS.md by name');
-
-  const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
-  const handoffLine = phaseBoundaries.split(/\r?\n/).find((line) => line.includes('**Handoff note**'));
-  assert.ok(handoffLine, 'phase-boundaries.md must define the Handoff note entry');
-  assert.match(handoffLine, /rules\/AGENTS\.md/, 'Handoff note must reference rules/AGENTS.md by name');
-  assert.match(handoffLine, /next skill/i, 'Handoff note must require naming the next skill');
-
-  for (const forbidden of [/leave out the method/i, /the method/i, /list of steps or skills/i, /step\/skill lists/i, /guessed cause/i]) {
-    assert.doesNotMatch(
-      askSkill,
-      forbidden,
-      `ask-hanster/SKILL.md must reference rules/AGENTS.md instead of repeating forbidden-list wording: ${forbidden}`
-    );
-    assert.doesNotMatch(
-      phaseBoundaries,
-      forbidden,
-      `phase-boundaries.md must reference rules/AGENTS.md instead of repeating forbidden-list wording: ${forbidden}`
-    );
-  }
-
-  const sliceTemplates = readFileSync(join(REPO_ROOT, 'skills/slice/references/slice-templates.md'), 'utf8');
-  const ticketMatch = sliceTemplates.match(/## 2\. Vertical Slice Ticket[\s\S]*$/);
-  assert.ok(ticketMatch, 'slice-templates.md must contain section 2 (Vertical Slice Ticket)');
-  const ticketSection = ticketMatch[0];
-  assert.match(ticketSection, /^-\s+\*\*Evidence to show:\*\*/m, 'Vertical slice ticket template must include an Evidence to show line');
-  assert.match(ticketSection, /^-\s+\*\*Constraints:\*\*/m, 'Vertical slice ticket template must include a Constraints line');
-});
-
-await test('check-suite enforces closing Next: handoffs and rejects unknown or mistyped slash commands', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'hanster-next-check-'));
-  try {
-    for (const entry of [
-      'skills', '.claude-plugin', '.codex-plugin', '.agents', '.github', 'rules',
-      'scripts', 'hooks', 'docs', 'plugin.json', 'hooks.json', 'GLOSSARY.md',
-      'CONSTRAINTS.md', 'LICENSE', 'NOTICE.md', 'README.md',
-    ]) {
-      cpSync(join(REPO_ROOT, entry), join(dir, entry), { recursive: true });
-    }
-
-    const forgePath = join(dir, 'skills/forge/SKILL.md');
-    const origForge = readFileSync(forgePath, 'utf8');
-    const baseForge = origForge.replace(/^.*Next:.*$/gm, '').trimEnd();
-
-    // 1. Missing Next: closing handoff must fail
-    writeFileSync(forgePath, `${baseForge}\n`);
-    const missing = checkSuite(dir);
-    assert.equal(missing.ok, false);
-    assert.ok(
-      missing.errors.some((e) => /forge\/SKILL\.md.*Next:/.test(e)),
-      `Expected missing Next: error for forge, got:\n${missing.errors.join('\n')}`
-    );
-
-    // 2. Next: buried earlier than the closing 6 non-empty lines must fail
-    writeFileSync(
-      forgePath,
-      `${baseForge}\n\nNext: \`prove\`\n\nLine 1\n\nLine 2\n\nLine 3\n\nLine 4\n\nLine 5\n\nLine 6\n`
-    );
-    const buried = checkSuite(dir);
-    assert.equal(buried.ok, false);
-    assert.ok(
-      buried.errors.some((e) => /forge\/SKILL\.md.*Next:/.test(e)),
-      `Expected buried Next: to fail, got:\n${buried.errors.join('\n')}`
-    );
-
-    // 3. Unknown slash commands — plain, quoted, underscore, and trailing-hyphen typos — must fail
-    for (const [sample, expectedCmd] of [
-      ['Next: `/ship`', '/ship'],
-      ['Next: `prove` or "/ship"', '/ship'],
-      ['Next: `prove` or /ask_hanster', '/ask_hanster'],
-      ['Next: `prove` or /launch-', '/launch-'],
-    ]) {
-      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
-      const res = checkSuite(dir);
-      assert.equal(res.ok, false, `Expected failure for: ${sample}`);
-      assert.ok(
-        res.errors.some((e) => e.includes(`unknown slash command "${expectedCmd}"`)),
-        `Expected unknown slash command "${expectedCmd}" for "${sample}", got:\n${res.errors.join('\n')}`
-      );
-    }
-
-    // 4. Prefixing a Worker Skill with "/" (plain or bold/quoted) must fail
-    for (const sample of ['Next: /verdict', 'Next: `prove` and **/verdict**', "Next: `prove` or '/verdict'"]) {
-      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
-      const workerSlash = checkSuite(dir);
-      assert.equal(workerSlash.ok, false, `Expected worker-slash failure for: ${sample}`);
-      assert.ok(
-        workerSlash.errors.some((e) => /prefixes Worker Skill "verdict" with "\/"/.test(e)),
-        `Expected worker slash prefix error for "${sample}", got:\n${workerSlash.errors.join('\n')}`
-      );
-    }
-
-    // 5. Bare Orchestrator Skill in backticks without "/" must fail
-    writeFileSync(forgePath, `${baseForge}\n\nEnd with \`Next: launch\`.\n`);
-    const bareOrch = checkSuite(dir);
-    assert.equal(bareOrch.ok, false);
-    assert.ok(
-      bareOrch.errors.some((e) => /Orchestrator Skill "launch" in backticks without "\/"/.test(e)),
-      `Expected bare Orchestrator error, got:\n${bareOrch.errors.join('\n')}`
-    );
-
-    // 6. Vacuous prose (even containing ordinary English words like "verdict" or "slice") must fail
-    for (const sample of ['Next: ask the user what to do.', 'Next: report the latest verdict and finish this slice.']) {
-      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
-      const vacuous = checkSuite(dir);
-      assert.equal(vacuous.ok, false, `Expected vacuous failure for: ${sample}`);
-      assert.ok(
-        vacuous.errors.some((e) => /must name at least one shipped skill/.test(e)),
-        `Expected missing shipped skill error for "${sample}", got:\n${vacuous.errors.join('\n')}`
-      );
-    }
-
-    // 7. Valid Next: with rooted paths (/api/health), /clear, Done, multi-line bullets, and onNext: prefix must pass
-    for (const sample of [
-      'See onNext: /bad, then Next: run `prove` against `/api/health` and `verdict`, or `/clear` when Done.',
-      '**Next:**\n- `prove` against `/tmp/plan.md`\n- `/launch` when ready',
-    ]) {
-      writeFileSync(forgePath, `${baseForge}\n\n${sample}\n`);
-      const valid = checkSuite(dir);
-      assert.equal(valid.ok, true, `Expected pass for "${sample}", got:\n${valid.errors.join('\n')}`);
-    }
-
-    // 8. Scattered per-skill license/notice, missing worker openai.yaml, and broken doc links must fail
-    writeFileSync(join(dir, 'skills/ask-hanster/NOTICE.md'), 'stray notice\n');
-    const strayRes = checkSuite(dir);
-    assert.equal(strayRes.ok, false);
-    assert.ok(strayRes.errors.some((e) => e.includes('skills/ask-hanster/NOTICE.md')));
-    rmSync(join(dir, 'skills/ask-hanster/NOTICE.md'));
-
-    rmSync(join(dir, 'skills/recast/agents/openai.yaml'));
-    const noYamlRes = checkSuite(dir);
-    assert.equal(noYamlRes.ok, false);
-    assert.ok(noYamlRes.errors.some((e) => e.includes('recast') && e.includes('openai.yaml')));
-    cpSync(join(REPO_ROOT, 'skills/recast/agents/openai.yaml'), join(dir, 'skills/recast/agents/openai.yaml'));
-
-    const panduanPath = join(dir, 'docs/panduan.md');
-    writeFileSync(panduanPath, `${readFileSync(panduanPath, 'utf8')}\n[Broken](./does-not-exist.md)\n`);
-    const brokenDocRes = checkSuite(dir);
-    assert.equal(brokenDocRes.ok, false);
-    assert.ok(
-      brokenDocRes.errors.some((e) => e === 'Broken relative link in docs/panduan.md: "./does-not-exist.md"'),
-      `Expected repo-relative doc link error, got:\n${brokenDocRes.errors.join('\n')}`
-    );
-    assert.ok(!brokenDocRes.errors.some((e) => e.includes(dir) || e.includes('undefined')));
-
-    // Broken relative links in skill SKILL.md and skill references must also report repo-relative paths
-    const forgeMdOrig = readFileSync(forgePath, 'utf8');
-    const suiteMapPath = join(dir, 'skills/ask-hanster/references/suite-map.md');
-    const suiteMapOrig = readFileSync(suiteMapPath, 'utf8');
-    writeFileSync(forgePath, `${forgeMdOrig}\n[Broken skill](./missing-skill-target.md)\n`);
-    writeFileSync(suiteMapPath, `${suiteMapOrig}\n[Broken ref](./missing-ref-target.md)\n`);
-    const brokenSkillLinksRes = checkSuite(dir);
-    assert.equal(brokenSkillLinksRes.ok, false);
-    assert.ok(
-      brokenSkillLinksRes.errors.some((e) => e === 'Broken relative link in skills/forge/SKILL.md: "./missing-skill-target.md"'),
-      `Expected repo-relative skill link error, got:\n${brokenSkillLinksRes.errors.join('\n')}`
-    );
-    assert.ok(
-      brokenSkillLinksRes.errors.some((e) => e === 'Broken relative link in skills/ask-hanster/references/suite-map.md: "./missing-ref-target.md"'),
-      `Expected repo-relative reference link error, got:\n${brokenSkillLinksRes.errors.join('\n')}`
-    );
-    assert.ok(!brokenSkillLinksRes.errors.some((e) => e.includes(dir) || e.includes('undefined')));
-    writeFileSync(forgePath, forgeMdOrig);
-    writeFileSync(suiteMapPath, suiteMapOrig);
-
-    // 9. Recast cleanliness guard rejects JSON/JSONL/HTML/image files and any shots directory
-    writeFileSync(panduanPath, readFileSync(join(REPO_ROOT, 'docs/panduan.md'), 'utf8'));
-    for (const [rel, isDir] of [
-      ['skills/recast/sample.html', false],
-      ['skills/recast/references/preview.png', false],
-      ['skills/recast/references/hero.webp', false],
-      ['skills/recast/references/photo.jpeg', false],
-      ['skills/recast/references/thumb.jpg', false],
-      ['skills/recast/index.json', false],
-      ['skills/recast/scores.jsonl', false],
-      ['skills/recast/shots', true],
-    ]) {
-      const target = join(dir, rel);
-      if (isDir) mkdirSync(target, { recursive: true });
-      else writeFileSync(target, 'artifact\n');
-      const dirtyRes = checkSuite(dir);
-      assert.equal(dirtyRes.ok, false, `Expected checkSuite to reject ${rel}`);
-      assert.ok(
-        dirtyRes.errors.some((e) => e.includes('skills/recast/')),
-        `Expected skills/recast/ cleanliness error for ${rel}, got:\n${dirtyRes.errors.join('\n')}`
-      );
-      rmSync(target, { recursive: true, force: true });
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assert.match(phaseBoundaries, /## Pause Safely/, 'phase-boundaries.md must include Pause Safely');
+  assert.match(phaseBoundaries, /`wip:` commit/i, 'Pause Safely must direct a wip: commit for unfinished edits');
 });
 
 await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detection, $TMPDIR/git-clean/bun, switch flags, matcher parity, budget, and all-skill hygiene', () => {
@@ -2851,419 +2647,6 @@ await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detecti
       `Expected guard-protected-push block for RTK command: ${cmd}`
     );
   }
-});
-
-await test('compass defines external questionnaires (fog-mode and one-shot) and drops weak-option wording across shipped files', () => {
-  const compassDir = join(REPO_ROOT, 'skills/compass');
-  const skillMd = readFileSync(join(compassDir, 'SKILL.md'), 'utf8');
-  const exampleRel = './references/questionnaire.md';
-  const examplePath = join(compassDir, 'references/questionnaire.md');
-
-  assert.match(skillMd, /questionnaire/i, 'compass SKILL.md must document external questionnaires');
-  assert.ok(skillMd.includes(`(${exampleRel})`), `compass SKILL.md must link ${exampleRel}`);
-  assert.ok(existsSync(examplePath), 'compass questionnaire example file must exist');
-
-  // Specific new questionnaire rule sentences (must not be satisfied by section 4 fog-mode text alone)
-  assert.match(
-    skillMd,
-    /Include:[^\n]*outside fog mode[^\n]*blocked decision[^\n]*What I need from you/i,
-    'compass SKILL.md must name blocked decision or What I need from you item outside fog mode'
-  );
-  assert.match(
-    skillMd,
-    /When answers return:[^\n]*fog mode[^\n]*Decision Map[^\n]*Settled decisions[^\n]*\bFog\b/i,
-    'compass SKILL.md must route returned fog-mode answers to Decision Map Settled decisions and Fog'
-  );
-  assert.match(
-    skillMd,
-    /When answers return:[^\n]*Outside fog mode[^\n]*Stop Point settled-decisions summary/i,
-    'compass SKILL.md must record returned one-shot answers in the Stop Point settled-decisions summary'
-  );
-  assert.match(
-    skillMd,
-    /When answers return:[^\n]*after the session has ended[^.\n]*next compass session[^.\n]*resumes/i,
-    'compass SKILL.md must record late returned answers in the next compass session Stop Point summary when it resumes'
-  );
-
-  // Both examples in questionnaire.md: fog-mode (with Decision Map) and one-shot (without Decision Map)
-  const exampleMd = readFileSync(examplePath, 'utf8');
-  const exampleSections = exampleMd.split(/^## /m).slice(1);
-  assert.ok(exampleSections.length >= 2, 'questionnaire.md must contain both fog-mode and one-shot examples');
-  const fogExample = exampleSections.find((s) => /fog-mode/i.test(s.split('\n')[0]));
-  const oneShotExample = exampleSections.find((s) => /one-shot/i.test(s.split('\n')[0]));
-  assert.ok(fogExample, 'questionnaire.md must include a fog-mode example section');
-  assert.ok(oneShotExample, 'questionnaire.md must include a one-shot example section');
-  assert.match(fogExample, /Decision Map/i, 'fog-mode questionnaire example must tie questions to Decision Map entries');
-  assert.doesNotMatch(oneShotExample, /Decision Map/i, 'one-shot questionnaire example must not use Decision Map labels');
-  assert.match(fogExample, /Recommendation:/i, 'fog-mode questionnaire example must carry a recommendation');
-  assert.match(oneShotExample, /Recommendation:/i, 'one-shot questionnaire example must carry a recommendation');
-
-  // Obsolete wording check across shipped files: skills/, rules/, and root *.md (excluding node_modules, .git, tests/)
-  const checkNoObsoleteWording = (filePath) => {
-    const content = readFileSync(filePath, 'utf8');
-    assert.doesNotMatch(
-      content,
-      /\bnot recommended\b|\bweak option\b/i,
-      `Obsolete weak-option wording found in ${filePath.slice(REPO_ROOT.length + 1)}`
-    );
-  };
-  const walkShipped = (dir) => {
-    for (const ent of readdirSync(dir, { withFileTypes: true })) {
-      if (ent.name === 'node_modules' || ent.name === '.git' || ent.name === 'tests') continue;
-      const full = join(dir, ent.name);
-      if (ent.isDirectory()) walkShipped(full);
-      else if (ent.isFile()) checkNoObsoleteWording(full);
-    }
-  };
-  for (const sub of ['skills', 'rules']) {
-    const dir = join(REPO_ROOT, sub);
-    if (existsSync(dir)) walkShipped(dir);
-  }
-  for (const ent of readdirSync(REPO_ROOT, { withFileTypes: true })) {
-    if (ent.isFile() && ent.name.endsWith('.md')) {
-      checkNoObsoleteWording(join(REPO_ROOT, ent.name));
-    }
-  }
-});
-
-await test('model-router reads Codex quota tails, handles resets/fallbacks, and stays strictly read-only', () => {
-  const nowMs = Date.parse('2026-12-29T12:00:00Z');
-  const future5h = Math.floor(Date.parse('2026-12-29T16:00:00Z') / 1000);
-  const futureWeek = Math.floor(Date.parse('2027-01-04T12:00:00Z') / 1000);
-  const pastReset = Math.floor(Date.parse('2026-12-29T11:00:00Z') / 1000);
-
-  const tokenLine = (ts, rl) => JSON.stringify({
-    timestamp: ts,
-    type: 'event_msg',
-    payload: { type: 'token_count', rate_limits: rl },
-  });
-
-  // 1. Fixture HOME with nested sessions, archived_sessions, premium/null-primary noise, malformed lines, and >256KB prefix
-  const home = mkdtempSync(join(tmpdir(), 'hanster-router-home-'));
-  try {
-    const sessDir = join(home, '.codex', 'sessions', '2026', '12', '29');
-    const archDir = join(home, '.codex', 'archived_sessions');
-    mkdirSync(sessDir, { recursive: true });
-    mkdirSync(archDir, { recursive: true });
-
-    // Older archived file
-    const archFile = join(archDir, 'older.jsonl');
-    writeFileSync(archFile, [
-      tokenLine('2026-12-29T10:00:00Z', {
-        limit_id: 'codex',
-        primary: { used_percent: 85, window_minutes: 300, resets_at: future5h },
-        secondary: { used_percent: 40, window_minutes: 10080, resets_at: futureWeek },
-      }),
-    ].join('\n') + '\n');
-
-    // Newer session file with >300KB prefix to confirm tail-only reading, plus malformed lines, premium, and null primary
-    const sessFile = join(sessDir, 'rollout-latest.jsonl');
-    const bigPrefix = '{"type":"filler","data":"' + 'x'.repeat(300 * 1024) + '"}\n';
-    writeFileSync(sessFile, bigPrefix + [
-      '{malformed json line',
-      tokenLine('2026-12-29T11:30:00Z', {
-        limit_id: 'codex',
-        primary: { used_percent: 32, window_minutes: 300, resets_at: future5h },
-        secondary: { used_percent: 18, window_minutes: 10080, resets_at: futureWeek },
-      }),
-      // Newer timestamp but limit_id "premium" -> must be ignored
-      tokenLine('2026-12-29T11:45:00Z', {
-        limit_id: 'premium',
-        primary: { used_percent: 99, window_minutes: 300, resets_at: future5h },
-        secondary: { used_percent: 99, window_minutes: 10080, resets_at: futureWeek },
-      }),
-      // Newer timestamp with null primary -> must be ignored
-      tokenLine('2026-12-29T11:50:00Z', {
-        limit_id: 'codex',
-        primary: null,
-        secondary: { used_percent: 99, window_minutes: 10080, resets_at: futureWeek },
-      }),
-    ].join('\n') + '\n');
-
-    const healthyQuota = readCodexQuota(home, { nowMs });
-    assert.equal(healthyQuota.status, 'ok');
-    assert.equal(healthyQuota.fiveHour.usedPercent, 32);
-    assert.equal(healthyQuota.weekly.usedPercent, 18);
-    assert.equal(healthyQuota.fiveHour.resetsAt, future5h);
-    assert.equal(healthyQuota.weekly.resetsAt, futureWeek);
-
-    // Archived file with strictly newer timestamp must win across files
-    writeFileSync(archFile, tokenLine('2026-12-29T11:55:00Z', {
-      limit_id: 'codex',
-      primary: { used_percent: 92, window_minutes: 300, resets_at: pastReset },
-      secondary: { used_percent: 25, window_minutes: 10080, resets_at: futureWeek },
-    }) + '\n');
-    const nowDate = new Date(nowMs);
-    utimesSync(archFile, nowDate, nowDate);
-
-    const expiredQuota = readCodexQuota(home, { nowMs });
-    assert.equal(expiredQuota.status, 'ok');
-    assert.equal(expiredQuota.fiveHour.usedPercent, 0, 'Expired 5-hour window must reset to 0%');
-    assert.equal(expiredQuota.fiveHour.expired, true);
-    assert.equal(expiredQuota.weekly.usedPercent, 25);
-
-    // 2. Unit tests for recommend() across all quota and tool availability states
-    const allTools = { codex: '/usr/local/bin/codex', claude: '/usr/local/bin/claude', agy: '/usr/local/bin/agy', antigravity: true };
-    const noCodex = { codex: null, claude: '/usr/local/bin/claude', agy: '/usr/local/bin/agy', antigravity: true };
-    const noNeonClaudeOnly = { codex: null, claude: '/usr/local/bin/claude', agy: null, antigravity: false };
-    const noNeonCodexOnly = { codex: '/usr/local/bin/codex', claude: null, agy: null, antigravity: false };
-    const noTools = { codex: null, claude: null, agy: null, antigravity: false };
-
-    const qHealthy = {
-      status: 'ok',
-      timestamp: '2026-12-29T11:30:00Z',
-      fiveHour: { usedPercent: 32, resetsAt: future5h, expired: false },
-      weekly: { usedPercent: 18, resetsAt: futureWeek, expired: false },
-    };
-    const qHigh5h = {
-      status: 'ok',
-      fiveHour: { usedPercent: 80, resetsAt: future5h, expired: false },
-      weekly: { usedPercent: 20, resetsAt: futureWeek, expired: false },
-    };
-    const qHighWeekly = {
-      status: 'ok',
-      fiveHour: { usedPercent: 10, resetsAt: future5h, expired: false },
-      weekly: { usedPercent: 90, resetsAt: futureWeek, expired: false },
-    };
-    const qUnknown = { status: 'unknown', fiveHour: null, weekly: null };
-
-    // routine -> Neon high
-    const recRoutine = recommend({ workType: 'routine', tools: allTools, codexQuota: qHealthy });
-    assert.equal(recRoutine.subscription, 'antigravity');
-    assert.match(recRoutine.model, /neon/i);
-    assert.equal(recRoutine.effort, 'high');
-
-    // complex & review with healthy Codex -> Codex strongest model xhigh
-    for (const wt of ['complex', 'review']) {
-      const rec = recommend({ workType: wt, tools: allTools, codexQuota: qHealthy });
-      assert.equal(rec.subscription, 'codex', `${wt} with healthy Codex must pick codex`);
-      assert.equal(rec.effort, 'xhigh');
-    }
-
-    // complex with expired reset (from fixture above) -> treated as 0% -> picks Codex xhigh
-    const recExpired = recommend({ workType: 'complex', tools: allTools, codexQuota: expiredQuota });
-    assert.equal(recExpired.subscription, 'codex');
-    assert.equal(recExpired.effort, 'xhigh');
-
-    // 5-hour >= 80% -> fallback to Neon high with reason
-    const rec5h = recommend({ workType: 'complex', tools: allTools, codexQuota: qHigh5h });
-    assert.equal(rec5h.subscription, 'antigravity');
-    assert.equal(rec5h.effort, 'high');
-    assert.equal(rec5h.fallback, true);
-    assert.match(rec5h.reason, /5-hour|80%/i);
-
-    // weekly >= 90% -> fallback to Neon high with reason
-    const recWeekly = recommend({ workType: 'review', tools: allTools, codexQuota: qHighWeekly });
-    assert.equal(recWeekly.subscription, 'antigravity');
-    assert.equal(recWeekly.effort, 'high');
-    assert.equal(recWeekly.fallback, true);
-    assert.match(recWeekly.reason, /weekly|90%/i);
-
-    // missing/unknown quota -> fallback to Neon high and say unknown
-    const recUnknown = recommend({ workType: 'complex', tools: allTools, codexQuota: qUnknown });
-    assert.equal(recUnknown.subscription, 'antigravity');
-    assert.equal(recUnknown.fallback, true);
-    assert.match(recUnknown.reason, /unknown/i);
-
-    // Codex not installed -> fallback to Neon high
-    const recNoCodex = recommend({ workType: 'complex', tools: noCodex, codexQuota: qUnknown });
-    assert.equal(recNoCodex.subscription, 'antigravity');
-    assert.equal(recNoCodex.fallback, true);
-    assert.match(recNoCodex.reason, /codex.*not installed|unavailable/i);
-
-    // Neon not installed -> Claude-only falls back to Claude and says check /usage
-    const recClaudeOnly = recommend({ workType: 'complex', tools: noNeonClaudeOnly, codexQuota: qUnknown });
-    assert.equal(recClaudeOnly.subscription, 'claude');
-    assert.match(recClaudeOnly.reason, /\/usage/i);
-
-    // Neon not installed -> Codex-only uses Codex with effort per table (and flags unknown when quota missing)
-    const recCodexRoutine = recommend({ workType: 'routine', tools: noNeonCodexOnly, codexQuota: qHealthy });
-    assert.equal(recCodexRoutine.subscription, 'codex');
-    assert.equal(recCodexRoutine.effort, 'medium');
-    const recCodexUnknown = recommend({ workType: 'complex', tools: noNeonCodexOnly, codexQuota: qUnknown });
-    assert.equal(recCodexUnknown.subscription, 'codex');
-    assert.match(recCodexUnknown.reason, /unknown/i);
-
-    // formatReport includes local-time snapshot timestamp when status is ok, and omits it when unknown
-    const okFormatted = formatReport({
-      workType: 'complex',
-      tools: allTools,
-      quotas: { codex: qHealthy, claude: 'check /usage', antigravity: 'available' },
-      recommendation: recommend({ workType: 'complex', tools: allTools, codexQuota: qHealthy }),
-    });
-    assert.match(okFormatted, /Codex quota:[^\n]*snapshot from \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:\d{2}/);
-    const unknownFormatted = formatReport({
-      workType: 'complex',
-      tools: allTools,
-      quotas: { codex: qUnknown, claude: 'check /usage', antigravity: 'available' },
-      recommendation: recUnknown,
-    });
-    assert.doesNotMatch(unknownFormatted, /snapshot from/);
-
-    // No tools at all -> graceful none
-    const recNone = recommend({ workType: 'routine', tools: noTools, codexQuota: qUnknown });
-    assert.equal(recNone.subscription, 'none');
-
-    // detectTools treats ~/.gemini/antigravity dir as Antigravity available even without agy in PATH
-    const agyHome = mkdtempSync(join(tmpdir(), 'hanster-router-agy-'));
-    try {
-      mkdirSync(join(agyHome, '.gemini', 'antigravity'), { recursive: true });
-      const detected = detectTools({ pathEnv: '', homeDir: agyHome });
-      assert.equal(detected.agy, null);
-      assert.equal(detected.antigravity, true);
-    } finally {
-      rmSync(agyHome, { recursive: true, force: true });
-    }
-
-    // 3. CLI strictly read-only check: snapshot dir tree & mtimes before and after
-    const snapshotDir = (rootDir) => {
-      const entries = [];
-      const walk = (d) => {
-        for (const ent of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-          const full = join(d, ent.name);
-          const st = statSync(full);
-          entries.push({ path: full.slice(rootDir.length), isDir: ent.isDirectory(), mtimeMs: st.mtimeMs, size: st.size });
-          if (ent.isDirectory()) walk(full);
-        }
-      };
-      walk(rootDir);
-      return entries;
-    };
-
-    const beforeSnap = snapshotDir(home);
-    const cliJson = execFileSync(process.execPath, [
-      join(REPO_ROOT, 'scripts/model-router.mjs'),
-      '--work-type', 'complex',
-      '--home', home,
-      '--json',
-    ], {
-      encoding: 'utf8',
-      env: { PATH: '', HOME: home },
-    });
-    const afterSnap = snapshotDir(home);
-    assert.deepEqual(afterSnap, beforeSnap, 'model-router.mjs must never write or modify files in HOME');
-    const parsed = JSON.parse(cliJson);
-    assert.equal(parsed.workType, 'complex');
-    assert.equal(parsed.quotas.codex.status, 'ok');
-    assert.equal(parsed.quotas.claude, 'check /usage');
-
-    // Empty HOME + empty PATH -> exits 0, reports unknown Codex quota & Claude /usage, writes nothing
-    const emptyHome = mkdtempSync(join(tmpdir(), 'hanster-router-empty-'));
-    try {
-      const emptyBefore = snapshotDir(emptyHome);
-      const cliOut = execFileSync(process.execPath, [
-        join(REPO_ROOT, 'scripts/model-router.mjs'),
-        'routine',
-        '--home', emptyHome,
-      ], {
-        encoding: 'utf8',
-        env: { PATH: '', HOME: emptyHome },
-      });
-      assert.deepEqual(snapshotDir(emptyHome), emptyBefore, 'model-router.mjs must write nothing to empty HOME');
-      assert.match(cliOut, /Claude quota:\s*check \/usage/i);
-      assert.match(cliOut, /unknown/i);
-    } finally {
-      rmSync(emptyHome, { recursive: true, force: true });
-    }
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-await test('model-router docs cover routing table, single-subscription rows, mid-task rule, ask-hanster link, and NOTICE credit', () => {
-  const refPath = join(REPO_ROOT, 'skills/ask-hanster/references/model-router.md');
-  assert.ok(existsSync(refPath), 'skills/ask-hanster/references/model-router.md must exist');
-  const refMd = readFileSync(refPath, 'utf8');
-
-  // Routing table covering work types and all three subscriptions
-  assert.match(refMd, /\|[^\n]*work type[^\n]*\|/i, 'model-router.md must include a work-type routing table');
-  for (const term of ['routine', 'complex', 'review', 'Codex', 'Claude Code', 'Antigravity', 'Neon']) {
-    assert.match(refMd, new RegExp(term, 'i'), `model-router.md must cover "${term}"`);
-  }
-
-  // Single-subscription rows
-  for (const row of ['Codex-only', 'Claude-only', 'Antigravity-only']) {
-    assert.match(refMd, new RegExp(`\\|[^\\n]*${row}`, 'i'), `model-router.md must include a "${row}" table row`);
-  }
-
-  // Script mention
-  assert.match(refMd, /node scripts\/model-router\.mjs/, 'model-router.md must document node scripts/model-router.mjs');
-
-  // Mid-task rule: never switch model mid-session (context resent) + Claude-only subagent/opusplan
-  assert.match(refMd, /never switch model mid-session/i, 'model-router.md must state the "never switch model mid-session" rule');
-  assert.match(refMd, /context[^\n]*resent|resent[^\n]*context/i, 'model-router.md must explain that switching models resends the context');
-  assert.match(refMd, /subagent[^\n]*pinned model|pinned model[^\n]*subagent/i, 'model-router.md must document pinned-model subagent for Claude-Code-only users');
-  assert.match(refMd, /\bopusplan\b/i, 'model-router.md must document opusplan mode for Claude-Code-only users');
-
-  // Link from skills/ask-hanster/SKILL.md
-  const askSkillMd = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
-  assert.ok(
-    askSkillMd.includes('(./references/model-router.md)'),
-    'skills/ask-hanster/SKILL.md must link ./references/model-router.md'
-  );
-
-  // Mid-task rule in rules/AGENTS.md
-  const agentsMd = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
-  assert.match(agentsMd, /never switch model mid-session/i, 'rules/AGENTS.md must include the mid-task model-switch rule');
-
-  // README.md lists model-router.mjs in scripts/
-  const readmeMd = readFileSync(join(REPO_ROOT, 'README.md'), 'utf8');
-  assert.match(readmeMd, /scripts\/[^\n]*model-router\.mjs/, 'README.md must list model-router.mjs under scripts/');
-
-  // NOTICE.md extends the existing pstack entry without duplicating it
-  const noticeMd = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
-  const pstackEntries = noticeMd.match(/^- \*\*`cursor\/plugins` \(`pstack`\)\*\*/gm) || [];
-  assert.equal(pstackEntries.length, 1, 'NOTICE.md must have exactly one pstack entry');
-  assert.match(noticeMd, /setup-pstack/, 'NOTICE.md must credit setup-pstack concept under the pstack entry');
-});
-
-await test('forge documents pre-work drift check and reversible deviation logging with matching MIT NOTICE entries', () => {
-  const forgeMd = readFileSync(join(REPO_ROOT, 'skills/forge/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
-  const noticeMd = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8').replace(/\r\n/g, '\n');
-
-  const groundSection = forgeMd.match(/## 1\. Ground before writing([\s\S]*?)## 2\./)?.[1] || '';
-  assert.ok(groundSection, 'forge SKILL.md must contain section 1 (Ground before writing)');
-  assert.match(
-    groundSection,
-    /drift check[\s\S]*files[\s\S]*functions[\s\S]*data shapes[\s\S]*callers[\s\S]*current code/i,
-    'forge section 1 must require a drift check comparing ticket assumptions (files, functions, data shapes, callers) with current code'
-  );
-  assert.match(
-    groundSection,
-    /drifted[\s\S]*plan[\s\S]*agreed behavior[\s\S]*log[\s\S]*\.scratch\/<task>\/decisions\.md[^\n]*creat[^\n]*append-only[\s\S]*\/slice/i,
-    'forge section 1 must direct a logged small plan update keeping agreed behavior (creating .scratch/<task>/decisions.md if needed and keeping it append-only), or returning to /slice when the decision changes'
-  );
-
-  const closeOutSection = forgeMd.match(/## 5\. Close Out([\s\S]*)$/)?.[1] || '';
-  assert.ok(closeOutSection, 'forge SKILL.md must contain section 5 (Close Out)');
-  assert.match(
-    closeOutSection,
-    /\.scratch\/<task>\/decisions\.md[^\n]*creat[^\n]*append-only[\s\S]*ticket said X, did Y, why, how to revisit/i,
-    'forge section 5 must log ticket deviations in .scratch/<task>/decisions.md (creating it if needed and keeping it append-only) using "ticket said X, did Y, why, how to revisit"'
-  );
-  assert.match(
-    closeOutSection,
-    /reversible[\s\S]*Stop Point/i,
-    'forge section 5 must pick the most reversible path for uncovered decisions while pausing one-way or scope-altering calls at the Stop Point'
-  );
-  assert.match(
-    closeOutSection,
-    /deviations[\s\S]*Next:/i,
-    'forge section 5 must list logged ticket deviations in the close-out report before Next:'
-  );
-
-  const mitSection = noticeMd.match(/## 2\. Third-Party Material Under MIT([\s\S]*?)### MIT Permission Notice/)?.[1] || '';
-  assert.ok(mitSection, 'NOTICE.md must contain Section 2 (Third-Party Material Under MIT)');
-  assert.match(
-    mitSection,
-    /^- \*\*`Neeeophytee\/finding-unknowns-skills`[^\n]*\*\* — https:\/\/github\.com\/Neeeophytee\/finding-unknowns-skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Neeeophytee`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?implementation-notes`?/m,
-    'NOTICE.md Section 2 must credit Neeeophytee/finding-unknowns-skills (MIT, implementation-notes)'
-  );
-  assert.match(
-    mitSection,
-    /^- \*\*`coleam00\/skills`[^\n]*\*\* — https:\/\/github\.com\/coleam00\/skills[^\n]*\n[ \t]+- \*\*Copyright:\*\* `Copyright \(c\) 2026 Cole Medin`(?:(?:\n[ \t]+- [^\n]*)*)\n[ \t]+- \*\*Synthesized concepts:\*\*[^\n]*`?piv-implement-issue`?/m,
-    'NOTICE.md Section 2 must credit coleam00/skills (MIT, piv-implement-issue)'
-  );
 });
 
 await test('guard-wsl-disk guards WSL sparse mode, .wslconfig writes, sparseVhd=true writes, and disk formatting while allowing read-only inspection', () => {
@@ -4909,10 +4292,16 @@ await test('probe-live-guards.mjs is strictly opt-in (--live + HANSTER_LIVE_PROB
   assert.match(installDoc, /guard-headless-agents\.mjs/);
   assert.match(installDoc, /HANSTER_LIVE_PROBE_APPROVED=1[^\n]*--live/);
 
+  const suiteMap = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/suite-map.md'), 'utf8');
+  assert.match(suiteMap, /guard-headless-agents\.mjs/);
+  assert.match(suiteMap, /headless-batch\.mjs/);
+
   const globalRule = readFileSync(join(REPO_ROOT, 'rules/AGENTS.md'), 'utf8');
-  assert.match(globalRule, /guard-headless-agents\.mjs/);
-  assert.match(globalRule, /scripts\/headless-batch\.mjs/);
+  assert.match(globalRule, /parallel headless agent CLI/i);
+  assert.doesNotMatch(globalRule, /hooks\/guard-headless-agents\.mjs|scripts\/headless-batch\.mjs/, 'global rules/AGENTS.md must not leak Hanster-repo-only script/hook paths');
 });
+
+await runSuiteContractTests({ test, REPO_ROOT });
 
 const failed = results.filter((r) => !r.ok);
 if (failed.length) {
