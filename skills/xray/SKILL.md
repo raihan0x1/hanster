@@ -26,10 +26,10 @@ Read `GLOSSARY.md` and `docs/adr/` first if the repository has them, and use the
 ### 3. Primary-source research (unfamiliar library, API, or spec)
 1. Prefer primary sources over memory: installed package source/types (`node_modules/`, lockfiles, vendor headers), official specifications, and first-party documentation.
 2. Cite only URLs, files, or versions actually opened during this session.
-3. Do small lookups directly; dispatch a fresh read-only subagent only for wide multi-source sweeps, and verify key citations before presenting them.
+3. Do small lookups directly; dispatch a fresh read-only subagent (kickoff starting with `Read ../ask-hanster/references/worker.md before anything else.`) only for wide multi-source sweeps, and verify key citations before presenting them.
 
 ### 4. Plain explanation & progressive diagrams ("teach me" / "wait, what?")
-1. Match the user's level: lead with what the system does in plain everyday words and one concrete analogy before introducing internal names.
+1. Match the user's level: lead with what the system does in plain everyday words and one concrete mechanism before internal names. Give the smallest complete answer first and let the user pull deeper — skip pacing theater (no quizzes, "pause here", or stock labels like *"the key insight"* or *"at its core"*).
 2. **Build diagrams progressively** when explaining systems with 3 or more moving parts: start with the simplest 2-box core flow (`A → B`), then add the next part (`A → B → C`), then add the feedback or failure edge — avoid dumping one crowded reference diagram up front.
 3. When the user signals confusion (*"wait, what?"*, *"kurang paham"*), drop jargon immediately, name the missing context explicitly, and re-pitch the exact point in short plain sentences grounded in `GLOSSARY.md`.
 

@@ -10,7 +10,7 @@ Find how the app builds, starts from a clean state, seeds fixtures, exposes heal
 
 1. **Launch:** start the app from an isolated/empty temp data directory or test DB, wait for an observable readiness check (not a blind `sleep`), and record the PID(s) you started.
 2. **Doctor:** a read-only preflight command checking dependencies, ports, migrations, and environment prerequisites before driving flows.
-3. **Drive:** repeatable commands/scripts exercising each core user flow through stable interfaces (CLI args, HTTP endpoints, accessible UI labels/roles).
+3. **Drive:** repeatable commands/scripts exercising each core user flow through stable interfaces (CLI args, HTTP endpoints, accessible UI labels/roles). Reuse whatever driver the project already ships — Playwright, Cypress, `pytest`, `curl`, or (for cross-platform web/mobile/Electron/desktop repos that adopt it) `e2e` (`e2e-inc/e2e`, using `npx e2e run --strict-cache` for deterministic zero-LLM CI replay or `npx e2e session` for interactive driving). Never add a third-party testing framework unless the user asks.
 4. **Evidence:** write logs, JSON responses, or screenshots to a dedicated evidence directory **outside** the temporary workspace that Cleanup deletes, so proof survives cleanup.
 5. **Cleanup:** stop only the PIDs/containers you started and remove only temporary directories you created.
 6. **Feature Map (`feature-map.md`):** user-POV list of core flows (for authenticated apps, include at least one unauthenticated entry / auth-config health check alongside logged-in flows), each with 4 compact fields:
