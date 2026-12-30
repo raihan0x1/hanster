@@ -597,12 +597,22 @@ export function extractRedirections(tokens) {
   return { cleanWords, inputFiles, outputFiles, hereStrings, processSubInputs, hasHeredoc, hasDanglingInput };
 }
 
-function makeUnwrapped(rawToken, rawCmd, cmd, rawArgs, wrappers) {
+function makeUnwrapped(rawToken, rawCmd, cmd, rawArgs, wrappers, envMeta = null) {
   const args = rawArgs.map((a) => unquotePathWord(a));
-  return { rawToken, rawCmd, cmd, args, rawArgs, argv: [cmd, ...args], wrappers };
+  return {
+    rawToken,
+    rawCmd,
+    cmd,
+    args,
+    rawArgs,
+    argv: [cmd, ...args],
+    wrappers,
+    envClean: Boolean(envMeta?.clean),
+    envUnset: envMeta?.unset ? [...envMeta.unset] : [],
+  };
 }
 
-function unwrapPackageRunner(rawArgs, wrappers) {
+function unwrapPackageRunner(rawArgs, wrappers, envMeta = null) {
   let i = 0;
   while (i < rawArgs.length) {
     const arg = unquoteShellWord(rawArgs[i]);
@@ -611,10 +621,10 @@ function unwrapPackageRunner(rawArgs, wrappers) {
       break;
     }
     if ((arg === '-c' || arg === '--call') && rawArgs[i + 1]) {
-      return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawArgs[i + 1]], wrappers);
+      return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawArgs[i + 1]], wrappers, envMeta);
     }
     if (arg.startsWith('--call=')) {
-      return makeUnwrapped('sh', 'sh', 'sh', ['-c', arg.slice('--call='.length)], wrappers);
+      return makeUnwrapped('sh', 'sh', 'sh', ['-c', arg.slice('--call='.length)], wrappers, envMeta);
     }
     if (ANALYZER_NPX_VALUE_FLAGS.has(arg)) {
       i += 2;
@@ -629,7 +639,7 @@ function unwrapPackageRunner(rawArgs, wrappers) {
   if (i >= rawArgs.length) return null;
   const rawToken = rawArgs[i];
   const rawPkg = unquotePathWord(rawToken);
-  return makeUnwrapped(rawToken, rawPkg, normalizeBinName(stripPackageVersion(rawPkg)), rawArgs.slice(i + 1), wrappers);
+  return makeUnwrapped(rawToken, rawPkg, normalizeBinName(stripPackageVersion(rawPkg)), rawArgs.slice(i + 1), wrappers, envMeta);
 }
 
 function quoteEnvSplitToken(text, hasEnvVarExp) {
@@ -768,9 +778,12 @@ function parseEnvSplitString(str) {
 // Strips shell keywords, leading assignments, and transparent/package wrappers (sudo, doas, env, command, exec, time,
 // timeout, nice, nohup, xargs, parallel, setsid, stdbuf, script, ionice, chrt, taskset, flock, busybox, su, runuser,
 // rtk, npx/bunx/pnpx/pnpm dlx/yarn dlx/npm exec) from clean words.
-export function unwrapSegment(cleanWords, assignmentsOut = null) {
+export function unwrapSegment(cleanWords, assignmentsOut = null, envMetaOut = null) {
   let rawTokens = cleanWords;
   const wrappers = [];
+  const envMeta = envMetaOut || { clean: false, unset: [] };
+  if (!Array.isArray(envMeta.unset)) envMeta.unset = [];
+  let allowQuotedAssign = false;
   let envSplitCount = 0;
   let i = 0;
   while (i < rawTokens.length) {
@@ -779,12 +792,20 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
       i++;
       continue;
     }
-    const assignMatch = rawTok.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    let assignTok = rawTok;
+    if (allowQuotedAssign && /^['"][A-Za-z_][A-Za-z0-9_]*=/.test(rawTok)) {
+      assignTok =
+        rawTok.length >= 2 && rawTok[0] === rawTok[rawTok.length - 1]
+          ? rawTok.slice(1, -1)
+          : unquoteShellWord(rawTok);
+    }
+    const assignMatch = assignTok.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
     if (assignMatch) {
       if (assignmentsOut) assignmentsOut.push([assignMatch[1], assignMatch[2]]);
       i++;
       continue;
     }
+    allowQuotedAssign = false;
     const rawUnquoted = unquotePathWord(rawTok);
     const tok = normalizeBinName(rawUnquoted);
 
@@ -797,7 +818,7 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
         const delegated = unwrapCommandTokens(rawTokens.slice(i));
         if (!delegated.length) return null;
         if (delegated[0] === 'sh' && delegated[1] === '-c') {
-          return makeUnwrapped('sh', 'sh', 'sh', delegated.slice(1), wrappers);
+          return makeUnwrapped('sh', 'sh', 'sh', delegated.slice(1), wrappers, envMeta);
         }
         let j = subIdx + 1;
         while (j < rawTokens.length) {
@@ -921,10 +942,10 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
         }
         if (!afterDashDash) {
           if ((a === '-c' || a === '--command') && rawTokens[j + 1]) {
-            return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers);
+            return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers, envMeta);
           }
           if (a.startsWith('--command=')) {
-            return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice('--command='.length)], wrappers);
+            return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice('--command='.length)], wrappers, envMeta);
           }
           if (/^-[wE]$/.test(a) || /^--(?:timeout|wait|conflict-exit-code)$/.test(a)) {
             j += 2;
@@ -945,10 +966,10 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
       if (sawTarget && j < rawTokens.length) {
         const nextFlag = unquoteShellWord(rawTokens[j]);
         if ((nextFlag === '-c' || nextFlag === '--command') && rawTokens[j + 1]) {
-          return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers);
+          return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers, envMeta);
         }
         if (nextFlag.startsWith('--command=')) {
-          return makeUnwrapped('sh', 'sh', 'sh', ['-c', nextFlag.slice('--command='.length)], wrappers);
+          return makeUnwrapped('sh', 'sh', 'sh', ['-c', nextFlag.slice('--command='.length)], wrappers, envMeta);
         }
         i = j;
         continue;
@@ -981,10 +1002,10 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
           return null;
         }
         if ((a === '-c' || a === '--command' || a === '--session-command') && rawTokens[j + 1]) {
-          return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers);
+          return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers, envMeta);
         }
         if (a.startsWith('--command=') || a.startsWith('--session-command=')) {
-          return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice(a.indexOf('=') + 1)], wrappers);
+          return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice(a.indexOf('=') + 1)], wrappers, envMeta);
         }
         if (
           /^-[ugGsw]$/.test(a) ||
@@ -1023,13 +1044,13 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
         }
         if (!afterDashDash) {
           if ((a === '-c' || a === '--command') && rawTokens[j + 1]) {
-            return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers);
+            return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawTokens[j + 1]], wrappers, envMeta);
           }
           if (a.startsWith('--command=')) {
-            return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice('--command='.length)], wrappers);
+            return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice('--command='.length)], wrappers, envMeta);
           }
           if (a.startsWith('-c') && a.length > 2) {
-            return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice(2)], wrappers);
+            return makeUnwrapped('sh', 'sh', 'sh', ['-c', a.slice(2)], wrappers, envMeta);
           }
           if (
             /^-[tBIOT]$/.test(a) ||
@@ -1062,6 +1083,11 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
       wrappers.push('env');
       let j = i + 1;
       let splitUsed = false;
+      const markEnvClean = () => {
+        envMeta.clean = true;
+        envMeta.unset.length = 0;
+        if (assignmentsOut) assignmentsOut.length = 0;
+      };
       while (j < rawTokens.length) {
         const rawArg = rawTokens[j];
         const a = unquoteShellWord(rawArg);
@@ -1069,7 +1095,8 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
           j++;
           break;
         }
-        if (a === '-') {
+        if (a === '-' || a === '-i' || a === '--ignore-environment' || /^-[v0]*i[v0]*$/.test(a)) {
+          markEnvClean();
           j++;
           continue;
         }
@@ -1083,6 +1110,7 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
           afterSplitIdx = j + 1;
         } else if (/^-[iv0]*S/.test(a)) {
           const sIdx = a.indexOf('S');
+          if (a.slice(1, sIdx).includes('i')) markEnvClean();
           if (sIdx === a.length - 1) {
             if (rawTokens[j + 1] !== undefined) {
               splitStr = unquoteShellWord(rawTokens[j + 1]);
@@ -1101,6 +1129,16 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
           splitUsed = true;
           continue;
         }
+        if ((a === '-u' || a === '--unset') && rawTokens[j + 1] !== undefined) {
+          envMeta.unset.push(unquoteShellWord(rawTokens[j + 1]));
+          j += 2;
+          continue;
+        }
+        if (a.startsWith('--unset=')) {
+          envMeta.unset.push(a.slice('--unset='.length));
+          j++;
+          continue;
+        }
         if (
           /^-[uCPa]$/.test(a) ||
           /^--(?:unset|chdir|argv0|default-signal|ignore-signal|block-signal)$/.test(a)
@@ -1115,6 +1153,7 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
         break;
       }
       i = j;
+      allowQuotedAssign = true;
       if (splitUsed && i >= rawTokens.length) return null;
       continue;
     }
@@ -1139,22 +1178,31 @@ export function unwrapSegment(cleanWords, assignmentsOut = null) {
 
     if (ANALYZER_NPX_BINS.has(tok)) {
       wrappers.push(tok);
-      return unwrapPackageRunner(rawTokens.slice(i + 1), wrappers);
+      return unwrapPackageRunner(rawTokens.slice(i + 1), wrappers, envMeta);
     }
-    if ((tok === 'pnpm' || tok === 'yarn') && rawTokens[i + 1] && unquoteShellWord(rawTokens[i + 1]) === 'dlx') {
-      wrappers.push(`${tok} dlx`);
-      return unwrapPackageRunner(rawTokens.slice(i + 2), wrappers);
+    if (tok === 'pnpm' || tok === 'yarn') {
+      let subIdx = i + 1;
+      while (subIdx < rawTokens.length && unquoteShellWord(rawTokens[subIdx]).startsWith('-')) subIdx++;
+      if (subIdx < rawTokens.length && unquoteShellWord(rawTokens[subIdx]) === 'dlx') {
+        wrappers.push(`${tok} dlx`);
+        return unwrapPackageRunner(rawTokens.slice(subIdx + 1), wrappers, envMeta);
+      }
     }
-    if (tok === 'npm' && rawTokens[i + 1] && unquoteShellWord(rawTokens[i + 1]) === 'exec') {
-      wrappers.push('npm exec');
-      return unwrapPackageRunner(rawTokens.slice(i + 2), wrappers);
+    if (tok === 'npm') {
+      let subIdx = i + 1;
+      while (subIdx < rawTokens.length && unquoteShellWord(rawTokens[subIdx]).startsWith('-')) subIdx++;
+      const sub = subIdx < rawTokens.length ? unquoteShellWord(rawTokens[subIdx]) : '';
+      if (sub === 'exec' || sub === 'x') {
+        wrappers.push(`npm ${sub}`);
+        return unwrapPackageRunner(rawTokens.slice(subIdx + 1), wrappers, envMeta);
+      }
     }
     break;
   }
   if (i >= rawTokens.length) return null;
   const rawToken = rawTokens[i];
   const rawCmd = unquotePathWord(rawToken);
-  return makeUnwrapped(rawToken, rawCmd, normalizeBinName(rawCmd), rawTokens.slice(i + 1), wrappers);
+  return makeUnwrapped(rawToken, rawCmd, normalizeBinName(rawCmd), rawTokens.slice(i + 1), wrappers, envMeta);
 }
 
 function findLineHeredoc(line) {
@@ -2299,6 +2347,7 @@ export function analyzeShellCommand(command, options = {}) {
     depth = 0,
     fromEvalOrC = false,
     shouldSkipScript = null,
+    includeAssignments = false,
     _shared = null,
   } = options;
 
@@ -2357,6 +2406,7 @@ export function analyzeShellCommand(command, options = {}) {
       sourceLabel,
       fromEvalOrC: false,
       shouldSkipScript,
+      includeAssignments,
       ...overrides,
       _shared: state,
     });
@@ -2429,8 +2479,98 @@ export function analyzeShellCommand(command, options = {}) {
     return record;
   };
 
+  const extractStaticEchoOrPrintf = (stageStr) => {
+    const upWords = tokenizeBalancedWords(stageStr);
+    const upRedir = extractRedirections(upWords);
+    const upUnwrapped = unwrapSegment(upRedir.cleanWords);
+    if (!upUnwrapped) return { kind: 'none', upRedir, upUnwrapped: null };
+    if (upUnwrapped.cmd !== 'echo' && upUnwrapped.cmd !== 'printf') {
+      return { kind: 'other', upRedir, upUnwrapped };
+    }
+    if (
+      upRedir.inputFiles.length ||
+      upRedir.hereStrings.length ||
+      upRedir.processSubInputs.length ||
+      upRedir.hasDanglingInput
+    ) {
+      return { kind: 'unverified', reason: 'piped text uses dynamic input redirection' };
+    }
+    const upRawArgs = upUnwrapped.rawArgs;
+    let payloadArgs = upRawArgs;
+    if (upUnwrapped.cmd === 'echo') {
+      let idx = 0;
+      let interpretEscapes = false;
+      while (idx < upRawArgs.length && /^-[neE]+$/.test(unquoteShellWord(upRawArgs[idx]))) {
+        if (unquoteShellWord(upRawArgs[idx]).includes('e')) interpretEscapes = true;
+        idx++;
+      }
+      if (interpretEscapes) {
+        return { kind: 'unverified', reason: 'echo -e escape sequences piped to interpreter cannot be statically verified' };
+      }
+      payloadArgs = upRawArgs.slice(idx);
+    } else {
+      if (!upRawArgs.length) return { kind: 'empty' };
+      const fmt = unquoteShellWord(upRawArgs[0]);
+      if (/\\(?:[0-7]|x|u|U)/.test(fmt)) {
+        return { kind: 'unverified', reason: 'printf escape sequences piped to interpreter cannot be statically verified' };
+      }
+      if (/%[^%sn]/.test(fmt)) {
+        return { kind: 'unverified', reason: 'printf formatting piped to interpreter cannot be statically verified' };
+      }
+    }
+    for (const a of payloadArgs) {
+      const exp = analyzeWordExpansion(a);
+      if (exp.hasCmdSubst || exp.hasVarExp) {
+        return { kind: 'unverified', reason: 'piped text contains shell expansion and cannot be statically determined' };
+      }
+    }
+    return { kind: 'ok', text: payloadArgs.map(unquoteShellWord).join(' ') };
+  };
+
   const inspectPipedToInterpreter = (seg, currentDir, isCodeRuntime) => {
     const label = `pipe -> ${seg.cmd}`;
+    if (seg.upstreamStages.length === 2) {
+      const midRedir = extractRedirections(tokenizeBalancedWords(seg.upstreamStages[1]));
+      const midUnwrapped = unwrapSegment(midRedir.cleanWords);
+      const isBase64Decode =
+        midUnwrapped?.cmd === 'base64' &&
+        !midRedir.inputFiles.length &&
+        !midRedir.hereStrings.length &&
+        !midRedir.processSubInputs.length &&
+        !midRedir.hasHeredoc &&
+        !midRedir.hasDanglingInput &&
+        midUnwrapped.args.some((a) => a === '--decode' || /^-[A-Za-z]*[dD][A-Za-z]*$/.test(a)) &&
+        midUnwrapped.args.every((a) => a === '-' || a.startsWith('-'));
+      if (isBase64Decode) {
+        const up = extractStaticEchoOrPrintf(seg.upstreamStages[0]);
+        if (up.kind === 'ok') {
+          const b64 = up.text.replace(/\s+/g, '');
+          if (b64 && b64.length % 4 !== 1 && /^[A-Za-z0-9+/]+=*$/.test(b64)) {
+            const decoded = Buffer.from(b64, 'base64').toString('utf8');
+            if (decoded && !/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFD]/.test(decoded) && /[\x20-\x7E]/.test(decoded)) {
+              seg.pipedText = decoded;
+              if (isCodeRuntime) {
+                seg.inlineCode = { runtime: seg.cmd, code: decoded, rawCode: decoded, hasCmdSubst: false };
+              } else {
+                seg.nestedCommands.push(decoded);
+                recurse(decoded, { cwd: currentDir, sourceLabel: `${label} (base64)`, fromEvalOrC: false, depth: depth + 1 });
+              }
+              return;
+            }
+          }
+        }
+      }
+      addUnverified({
+        kind: 'dynamic-pipe',
+        status: 'unverified',
+        label,
+        reason: 'piped text into interpreter cannot be statically determined',
+        sourceLabel: seg.sourceLabel,
+        depth,
+      });
+      return;
+    }
+
     if (seg.upstreamStages.length !== 1) {
       addUnverified({
         kind: 'dynamic-pipe',
@@ -2443,10 +2583,30 @@ export function analyzeShellCommand(command, options = {}) {
       return;
     }
 
-    const upWords = tokenizeBalancedWords(seg.upstreamStages[0]);
-    const upRedir = extractRedirections(upWords);
-    const upUnwrapped = unwrapSegment(upRedir.cleanWords);
-    if (!upUnwrapped) {
+    const up = extractStaticEchoOrPrintf(seg.upstreamStages[0]);
+    if (up.kind === 'empty') return;
+    if (up.kind === 'unverified') {
+      addUnverified({
+        kind: 'dynamic-pipe',
+        status: 'unverified',
+        label,
+        reason: up.reason,
+        sourceLabel: seg.sourceLabel,
+        depth,
+      });
+      return;
+    }
+    if (up.kind === 'ok') {
+      seg.pipedText = up.text;
+      if (isCodeRuntime) {
+        seg.inlineCode = { runtime: seg.cmd, code: up.text, rawCode: up.text, hasCmdSubst: false };
+      } else {
+        seg.nestedCommands.push(up.text);
+        recurse(up.text, { cwd: currentDir, sourceLabel: label, fromEvalOrC: false, depth: depth + 1 });
+      }
+      return;
+    }
+    if (up.kind === 'none') {
       addUnverified({
         kind: 'dynamic-pipe',
         status: 'unverified',
@@ -2458,99 +2618,9 @@ export function analyzeShellCommand(command, options = {}) {
       return;
     }
 
+    const { upRedir, upUnwrapped } = up;
     // `cat <<'EOF' | bash` is handled by the heredoc scanner.
     if (upUnwrapped.cmd === 'cat' && upRedir.hasHeredoc && upUnwrapped.rawArgs.length === 0) {
-      return;
-    }
-
-    if (upUnwrapped.cmd === 'echo' || upUnwrapped.cmd === 'printf') {
-      if (
-        upRedir.inputFiles.length ||
-        upRedir.hereStrings.length ||
-        upRedir.processSubInputs.length ||
-        upRedir.hasDanglingInput
-      ) {
-        addUnverified({
-          kind: 'dynamic-pipe',
-          status: 'unverified',
-          label,
-          reason: 'piped text uses dynamic input redirection',
-          sourceLabel: seg.sourceLabel,
-          depth,
-        });
-        return;
-      }
-      const upRawArgs = upUnwrapped.rawArgs;
-      let payloadArgs = upRawArgs;
-      if (upUnwrapped.cmd === 'echo') {
-        let idx = 0;
-        let interpretEscapes = false;
-        while (idx < upRawArgs.length && /^-[neE]+$/.test(unquoteShellWord(upRawArgs[idx]))) {
-          if (unquoteShellWord(upRawArgs[idx]).includes('e')) interpretEscapes = true;
-          idx++;
-        }
-        if (interpretEscapes) {
-          addUnverified({
-            kind: 'dynamic-pipe',
-            status: 'unverified',
-            label,
-            reason: 'echo -e escape sequences piped to interpreter cannot be statically verified',
-            sourceLabel: seg.sourceLabel,
-            depth,
-          });
-          return;
-        }
-        payloadArgs = upRawArgs.slice(idx);
-      } else {
-        if (!upRawArgs.length) return;
-        const fmt = unquoteShellWord(upRawArgs[0]);
-        if (/\\(?:[0-7]|x|u|U)/.test(fmt)) {
-          addUnverified({
-            kind: 'dynamic-pipe',
-            status: 'unverified',
-            label,
-            reason: 'printf escape sequences piped to interpreter cannot be statically verified',
-            sourceLabel: seg.sourceLabel,
-            depth,
-          });
-          return;
-        }
-        if (/%[^%sn]/.test(fmt)) {
-          addUnverified({
-            kind: 'dynamic-pipe',
-            status: 'unverified',
-            label,
-            reason: 'printf formatting piped to interpreter cannot be statically verified',
-            sourceLabel: seg.sourceLabel,
-            depth,
-          });
-          return;
-        }
-      }
-
-      for (const a of payloadArgs) {
-        const exp = analyzeWordExpansion(a);
-        if (exp.hasCmdSubst || exp.hasVarExp) {
-          addUnverified({
-            kind: 'dynamic-pipe',
-            status: 'unverified',
-            label,
-            reason: 'piped text contains shell expansion and cannot be statically determined',
-            sourceLabel: seg.sourceLabel,
-            depth,
-          });
-          return;
-        }
-      }
-
-      const staticText = payloadArgs.map(unquoteShellWord).join(' ');
-      seg.pipedText = staticText;
-      if (isCodeRuntime) {
-        seg.inlineCode = { runtime: seg.cmd, code: staticText, rawCode: staticText, hasCmdSubst: false };
-      } else {
-        seg.nestedCommands.push(staticText);
-        recurse(staticText, { cwd: currentDir, sourceLabel: label, fromEvalOrC: false, depth: depth + 1 });
-      }
       return;
     }
 
@@ -2654,14 +2724,66 @@ export function analyzeShellCommand(command, options = {}) {
 
     const redir = extractRedirections(words);
     const assignments = [];
-    const unwrapped = unwrapSegment(redir.cleanWords, assignments);
+    const envMeta = { clean: false, unset: [] };
+    const unwrapped = unwrapSegment(redir.cleanWords, assignments, envMeta);
 
     if (assignments.length) {
       for (const [k, v] of assignments) state.assignedVars.set(k, v);
     }
     recordWrittenFiles(unwrapped?.cmd || '', unwrapped?.rawArgs || [], redir.outputFiles, currentDir, state.writtenPaths);
 
-    if (!unwrapped) return currentDir;
+    if (!unwrapped) {
+      if (includeAssignments && (assignments.length || envMeta.clean || envMeta.unset.length)) {
+        state.segments.push({
+          cmd: '',
+          rawCmd: '',
+          rawToken: '',
+          args: [],
+          rawArgs: [],
+          argv: [],
+          wrappers: [],
+          cwd: currentDir,
+          nextCwd: currentDir,
+          statementIndex,
+          pipelineIndex,
+          pipelineLength,
+          isPipedIn: pipelineIndex > 0,
+          upstreamStages,
+          redirections: {
+            inputFiles: redir.inputFiles,
+            outputFiles: redir.outputFiles,
+            hereStrings: redir.hereStrings,
+            processSubInputs: redir.processSubInputs,
+            hasHeredoc: redir.hasHeredoc,
+            hasDanglingInput: redir.hasDanglingInput,
+          },
+          embeddedSubstitutions: stageText ? extractEmbeddedSubstitutions(stageText) : [],
+          assignments,
+          envClean: Boolean(envMeta.clean),
+          envUnset: [...envMeta.unset],
+          stageText,
+          isAssignmentOnly: true,
+          dynamicHead: {
+            isDynamic: false,
+            hasCmdSubst: false,
+            hasVarExp: false,
+            varName: null,
+            assignedRhs: null,
+            assignedRhsHasCmdSubst: false,
+          },
+          depth: stageDepth,
+          sourceLabel: stageSourceLabel,
+          fromEvalOrC: stageFromEvalOrC,
+          scripts: [],
+          inlineCode: null,
+          nestedCommands: [],
+          pipedText: null,
+          hereStringTexts: [],
+          heredocs: stageHeredocs,
+        });
+      }
+      return currentDir;
+    }
 
     const embeddedSubstitutions = stageText ? extractEmbeddedSubstitutions(stageText) : [];
     const dynamicHead = buildDynamicHeadInfo(unwrapped.rawToken, unwrapped.rawCmd, state.assignedVars);
@@ -2695,6 +2817,10 @@ export function analyzeShellCommand(command, options = {}) {
       },
       embeddedSubstitutions,
       assignments,
+      envClean: unwrapped.envClean,
+      envUnset: unwrapped.envUnset,
+      stageText,
+      isAssignmentOnly: false,
       dynamicHead,
       depth: stageDepth,
       sourceLabel: stageSourceLabel,

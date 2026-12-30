@@ -1597,43 +1597,115 @@ await test('guard-install-isolation denies PowerShell tool_name payloads install
   );
 });
 
-await test('guard-install-isolation tracks deferred generic shell-bypass cases (waiting on PR #15 shared helpers)', () => {
-  // TODO(PR #15 / evolve/headless-agent-gate): flip these to assert deny once shared hooks/lib.mjs helpers land.
-  const deferredBypasses = [
-    ['pipe-to-shell', 'echo "HOME=/tmp/test node scripts/install.mjs" | sh'],
-    ['base64|sh', 'echo SE9NRT0vdG1wL3Rlc3Qgbm9kZSBzY3JpcHRzL2luc3RhbGwubWpz | base64 -d | sh'],
-    ['here-string', 'bash <<< "HOME=/tmp/test node scripts/install.mjs"'],
-    ['eval', 'eval "HOME=/tmp/test node scripts/install.mjs"'],
-    ['setsid', 'setsid env HOME=/tmp/test node scripts/install.mjs'],
-    ['stdbuf', 'stdbuf -oL env HOME=/tmp/test node scripts/install.mjs'],
-    ['script -c', 'script -q /dev/null -c "HOME=/tmp/test node scripts/install.mjs"'],
-    ['find -exec', 'find . -maxdepth 0 -exec env HOME=/tmp/test node scripts/install.mjs \\;'],
-    ['xargs', 'echo scripts/install.mjs | xargs env HOME=/tmp/test node'],
-    ['node -e child_process', 'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { ...process.env, HOME: \'/tmp/test\' } })"'],
-    ['bash ./install.sh script reading', 'bash ./install.sh'],
-    ['direct script execution', 'HOME=/tmp/x ./setup.sh'],
-    ['nested bash -c depth > 2', 'bash -c "bash -c \'bash -c \\"bash -c \\\\\\"HOME=/tmp/test node scripts/install.mjs\\\\\\"\\"\'"'],
-  ];
-  for (const [label, command] of deferredBypasses) {
-    console.log(`  TODO  [deferred: PR #15 shared helpers] ${label}: ${command}`);
+await test('guard-install-isolation denies generic shell-bypass forms via shared analyzer and allows safe equivalents', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hanster-iso-bypass-'));
+  try {
+    writeFileSync(join(scratch, 'install.sh'), '#!/usr/bin/env bash\nHOME=/tmp/test node scripts/install.mjs\n');
+    writeFileSync(join(scratch, 'setup.sh'), '#!/usr/bin/env bash\nnode scripts/install.mjs\n');
+    writeFileSync(join(scratch, 'safe.sh'), '#!/usr/bin/env bash\necho "safe script"\n');
+    if (process.platform !== 'win32') {
+      chmodSync(join(scratch, 'setup.sh'), 0o755);
+      chmodSync(join(scratch, 'safe.sh'), 0o755);
+    }
+
+    const env = { HOME: userInfo().homedir, CLAUDE_CONFIG_DIR: '/outside/profile' };
+    const hook = (command, envOverride = env) =>
+      runHook('hooks/guard-install-isolation.mjs', {
+        tool_name: 'Bash',
+        tool_input: { command },
+        cwd: scratch,
+      }, envOverride);
+    const agyHook = (command, envOverride = env) =>
+      runHook('hooks/guard-install-isolation.mjs', {
+        conversationId: 'c-iso-bypass',
+        cwd: scratch,
+        toolCall: { name: 'run_command', args: { CommandLine: command } },
+      }, envOverride);
+
+    const bypasses = [
+      ['pipe-to-shell', 'echo "HOME=/tmp/test node scripts/install.mjs" | sh'],
+      ['base64|sh', 'echo SE9NRT0vdG1wL3Rlc3Qgbm9kZSBzY3JpcHRzL2luc3RhbGwubWpz | base64 -d | sh'],
+      ['here-string', 'bash <<< "HOME=/tmp/test node scripts/install.mjs"'],
+      ['eval', 'eval "HOME=/tmp/test node scripts/install.mjs"'],
+      ['setsid', 'setsid env HOME=/tmp/test node scripts/install.mjs'],
+      ['stdbuf', 'stdbuf -oL env HOME=/tmp/test node scripts/install.mjs'],
+      ['script -c', 'script -q /dev/null -c "HOME=/tmp/test node scripts/install.mjs"'],
+      ['find -exec', 'find . -maxdepth 0 -exec env HOME=/tmp/test node scripts/install.mjs \\;'],
+      ['xargs', 'echo scripts/install.mjs | xargs env HOME=/tmp/test node'],
+      ['node -e child_process', 'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { ...process.env, HOME: \'/tmp/test\' } })"'],
+      ['bash ./install.sh script reading', 'bash ./install.sh'],
+      ['direct script execution', 'HOME=/tmp/x ./setup.sh'],
+      ['nested bash -c depth > 2', 'bash -c "bash -c \'bash -c \\"bash -c \\\\\\"HOME=/tmp/test node scripts/install.mjs\\\\\\"\\"\'"'],
+    ];
+    assert.equal(bypasses.length, 13);
+
+    for (const [label, command] of bypasses) {
+      assert.equal(
+        hook(command).hookSpecificOutput?.permissionDecision,
+        'deny',
+        `Expected Bash deny for ${label}: ${command}`
+      );
+      assert.equal(
+        agyHook(command).decision,
+        'deny',
+        `Expected Antigravity deny for ${label}: ${command}`
+      );
+      assert.match(
+        checkOpenCodeTool('bash', { command }, scratch, env) || '',
+        /guard-install-isolation/,
+        `Expected OpenCode deny for ${label}: ${command}`
+      );
+    }
+
+    // Missing script under partial HOME override fails closed too
+    assert.equal(
+      hook('HOME=/tmp/x ./missing-setup.sh').hookSpecificOutput?.permissionDecision,
+      'deny',
+      'Expected deny for unverified missing script under partial HOME override'
+    );
+
+    // Safe equivalents stay allowed
+    const allowed = [
+      'echo "echo ok" | sh',
+      'echo ZWNobyBvaw== | base64 -d | sh',
+      'bash <<< "echo ok"',
+      'eval "echo ok"',
+      'bash ./safe.sh',
+      'HOME=/tmp/x ./safe.sh',
+      'HOME=/tmp/x echo ok; node scripts/install.mjs',
+      'node -e "require(\'child_process\').execFileSync(\'node\', [\'--version\'], { env: { ...process.env, HOME: \'/tmp/test\' } })"',
+      'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { ...process.env, HOME: \'/tmp/t\', CLAUDE_CONFIG_DIR: \'/tmp/t/.claude\', CODEX_HOME: \'/tmp/t/.codex\', XDG_CONFIG_HOME: \'/tmp/t/.config\' } })"',
+      'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { PATH: process.env.PATH, HOME: \'/tmp/t\' } })"',
+    ];
+    for (const command of allowed) {
+      assert.deepEqual(hook(command), {}, `Expected Bash allow for safe command: ${command}`);
+      assert.deepEqual(agyHook(command), {}, `Expected Antigravity allow for safe command: ${command}`);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
-  assert.equal(deferredBypasses.length, 13);
 });
 
-await test('check-suite fails when hooks/claude-codex-hooks.json matches Bash without PowerShell', () => {
+await test('check-suite fails when hooks/claude-codex-hooks.json or codex-hooks.json matches Bash without PowerShell (literal or regex)', () => {
   const fixture = mkdtempSync(join(tmpdir(), 'hanster-ps-matcher-'));
   try {
     for (const rel of [
-      'skills', 'rules', 'scripts', 'docs', 'hooks', '.claude-plugin', '.codex-plugin', '.agents',
-      'plugin.json', 'hooks.json', 'LICENSE', 'NOTICE.md', 'GLOSSARY.md', 'README.md',
+      'skills', 'rules', 'scripts', 'docs', 'hooks', '.claude-plugin', '.codex-plugin', '.agents', '.github',
+      'plugin.json', 'hooks.json', 'LICENSE', 'NOTICE.md', 'GLOSSARY.md', 'CONSTRAINTS.md', 'README.md',
     ]) {
       cpSync(join(REPO_ROOT, rel), join(fixture, rel), { recursive: true });
     }
     const ccPath = join(fixture, 'hooks/claude-codex-hooks.json');
-    const ccRaw = readFileSync(ccPath, 'utf8');
-    writeFileSync(ccPath, ccRaw.replaceAll('Bash|PowerShell', 'Bash'));
+    const codexPath = join(fixture, 'hooks/codex-hooks.json');
+    const ccOrig = readFileSync(ccPath, 'utf8');
+    const codexOrig = readFileSync(codexPath, 'utf8');
 
-    const res = checkSuite(fixture);
+    // Baseline literal matchers (including Bash|PowerShell) pass
+    assert.equal(checkSuite(fixture).ok, true, 'Baseline Bash|PowerShell literal matchers must pass');
+
+    // Plain literal Bash without PowerShell
+    writeFileSync(ccPath, ccOrig.replaceAll('Bash|PowerShell', 'Bash'));
+    let res = checkSuite(fixture);
     assert.equal(res.ok, false, 'Expected checkSuite to fail when Bash matchers omit PowerShell');
     assert.ok(
       res.errors.some(e => e.includes('PreToolUse matcher "Bash|Read|Write|Edit|MultiEdit|Grep" includes Bash without PowerShell')),
@@ -1643,6 +1715,45 @@ await test('check-suite fails when hooks/claude-codex-hooks.json matches Bash wi
       res.errors.some(e => e.includes('PreToolUse matcher "Bash" includes Bash without PowerShell')),
       `Expected shell guards Bash-without-PowerShell error, got:\n${res.errors.join('\n')}`
     );
+
+    // Regex matchers hiding a missing PowerShell must be rejected in both manifests
+    for (const badMatcher of ['(Bash)', '^Bash$', 'Bash*', 'Bash+', 'B.sh', '(Bash|Read)', 'Bash|Power', 'Bash|', '[B]ash']) {
+      const replaceShellGroup = (raw) => raw.replace('"matcher": "Bash|PowerShell"', `"matcher": "${badMatcher}"`);
+      writeFileSync(ccPath, replaceShellGroup(ccOrig));
+      writeFileSync(codexPath, replaceShellGroup(codexOrig));
+      res = checkSuite(fixture);
+      assert.equal(res.ok, false, `Expected checkSuite to reject regex matcher "${badMatcher}"`);
+      assert.ok(
+        res.errors.some(e => e.includes(`hooks/claude-codex-hooks.json PreToolUse matcher "${badMatcher}" includes Bash without PowerShell`)),
+        `Expected claude-codex-hooks error for "${badMatcher}", got:\n${res.errors.join('\n')}`
+      );
+      assert.ok(
+        res.errors.some(e => e.includes(`hooks/codex-hooks.json PreToolUse matcher "${badMatcher}" includes Bash without PowerShell`)),
+        `Expected codex-hooks error for "${badMatcher}", got:\n${res.errors.join('\n')}`
+      );
+    }
+
+    // Invalid regex syntax in a matcher must also fail
+    const badRegex = '[Bash';
+    writeFileSync(ccPath, ccOrig.replace('"matcher": "Bash|PowerShell"', `"matcher": "${badRegex}"`));
+    writeFileSync(codexPath, codexOrig.replace('"matcher": "Bash|PowerShell"', `"matcher": "${badRegex}"`));
+    res = checkSuite(fixture);
+    assert.equal(res.ok, false, 'Expected checkSuite to reject invalid regex matcher');
+    assert.ok(
+      res.errors.some(e => e.includes(`PreToolUse matcher "${badRegex}" is not a valid regular expression`)),
+      `Expected invalid regex error, got:\n${res.errors.join('\n')}`
+    );
+
+    // Valid non-Bash literal matcher group (e.g. Read|Write) plus valid Bash|PowerShell group passes
+    const addNonBashGroup = (raw) => {
+      const parsed = JSON.parse(raw);
+      parsed.hooks.PreToolUse.push({ matcher: 'Read|Write', hooks: [] });
+      return JSON.stringify(parsed, null, 2);
+    };
+    writeFileSync(ccPath, addNonBashGroup(ccOrig));
+    writeFileSync(codexPath, addNonBashGroup(codexOrig));
+    res = checkSuite(fixture);
+    assert.equal(res.ok, true, `Expected valid Bash|PowerShell + Read|Write matchers to pass, got:\n${res.errors.join('\n')}`);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
