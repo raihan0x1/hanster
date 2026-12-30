@@ -13,7 +13,7 @@
 
 ## Install
 
-Requires **Node.js 20+** (for hooks and scripts). Pick a **native plugin** for automatic updates, or **Skills CLI** to link skills directly:
+Requires **Node.js 20+** (for hooks and scripts). Install Hanster as a **complete 15-skill suite** (sibling skills share contracts and `model-router.mjs` inside `skills/ask-hanster/`). Pick a **native plugin** for automatic updates, or **Skills CLI** to link skills directly:
 
 ### Claude Code *(auto-updates)*
 ```bash
@@ -140,7 +140,7 @@ flowchart TB
 #### Anytime
 - **`/ask-hanster`** — *Use when* unsure where to start, juggling mixed tasks, or vetting an external skill URL.
   - **Example:** `/ask-hanster Fix the checkout coupon bug, add CSV invoice export, and audit this repo.`
-  - **References:** [Suite map](./skills/ask-hanster/references/suite-map.md) · [Phase boundaries](./skills/ask-hanster/references/phase-boundaries.md) · [Model router](./skills/ask-hanster/references/model-router.md)
+  - **References:** [Suite map](./skills/ask-hanster/references/suite-map.md) · [Brief contract](./skills/ask-hanster/references/brief-contract.md) · [Worker discipline](./skills/ask-hanster/references/worker.md) · [Harness adapter](./skills/ask-hanster/references/harness-adapter.md) · [Phase boundaries](./skills/ask-hanster/references/phase-boundaries.md) · [Modes & return](./skills/ask-hanster/references/modes-and-return.md) · [Model router](./skills/ask-hanster/references/model-router.md)
 - **`/setup-hanster`** — *Use when* onboarding a repo or tidying overlapping agent docs; asks explicitly what to keep/create/delete and whether to commit or keep local via `.git/info/exclude`.
   - **Example:** `/setup-hanster Set up this storefront repo, keep our CODING_STANDARDS.md, and keep Hanster files local.`
   - **References:** [Blueprint templates](./skills/setup-hanster/references/blueprint-templates.md)
@@ -168,10 +168,10 @@ flowchart TB
 #### 3. Build
 - **`forge`** — *Use when* requirements are clear and you are ready to build using red→green vertical slices.
   - **Example:** `Use forge to implement slice 01 of seat billing at the billing service seam.`
-  - **References:** [Testing discipline](./skills/forge/references/testing-discipline.md)
+  - **References:** [Testing discipline](./skills/forge/references/testing-discipline.md) · [Execution notes](./skills/forge/references/execution-notes.md)
 - **`repro`** — *Use for* bugs, flaky tests, regressions, or performance bottlenecks (red repro before theorizing).
   - **Example:** `Use repro to debug why CSV export drops rows with commas in customer names.`
-  - **References:** [Benchmark checklist](./skills/repro/references/benchmark-checklist.md)
+  - **References:** [Benchmark checklist](./skills/repro/references/benchmark-checklist.md) · [Hillclimb](./skills/repro/references/hillclimb.md)
 
 #### 4. Test
 - **`prove`** — *Use after* coding to prove behavior on the running CLI, server, or browser and check diff test gaps.
@@ -234,6 +234,7 @@ From a clone of this repository (see [CI workflow](./.github/workflows/ci.yml) f
 node tests/check-suite.mjs
 node tests/test-hanster.mjs
 node tests/check-recast.mjs
+node tests/check-canvas.mjs
 ```
 
 ### Architecture references

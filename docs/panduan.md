@@ -13,7 +13,7 @@
 
 ## Install
 
-Membutuhkan **Node.js 20+** (untuk hooks dan skrip). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
+Membutuhkan **Node.js 20+** (untuk hooks dan skrip). Pasang Hanster sebagai **satu suite utuh berisi 15 skill** (skill saling menautkan kontrak bersama dan `model-router.mjs` di dalam `skills/ask-hanster/`). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
 
 ### Claude Code *(update otomatis)*
 ```bash
@@ -140,7 +140,7 @@ flowchart TB
 #### Kapan Saja
 - **`/ask-hanster`** — *Dipakai saat* bingung mulai dari mana, punya tugas campur-campur, atau ingin menilai tautan skill dari GitHub luar.
   - **Contoh:** `/ask-hanster Benerin bug kupon checkout, tambah ekspor faktur CSV, lalu cek apa yang bermasalah di repo ini.`
-  - **Referensi:** [Peta Suite](../skills/ask-hanster/references/suite-map.md) · [Batas Fase](../skills/ask-hanster/references/phase-boundaries.md)
+  - **Referensi:** [Peta Suite](../skills/ask-hanster/references/suite-map.md) · [Kontrak Brief](../skills/ask-hanster/references/brief-contract.md) · [Disiplin Worker](../skills/ask-hanster/references/worker.md) · [Adaptor Harness](../skills/ask-hanster/references/harness-adapter.md) · [Batas Fase](../skills/ask-hanster/references/phase-boundaries.md) · [Mode & Return](../skills/ask-hanster/references/modes-and-return.md) · [Model Router](../skills/ask-hanster/references/model-router.md)
 - **`/setup-hanster`** — *Dipakai saat* setup repo baru atau merapikan file agen tumpang tindih; bertanya eksplisit file mana yang dibuat/dipertahankan/dihapus dan apakah mau di-commit atau disimpan lokal via `.git/info/exclude`.
   - **Contoh:** `/setup-hanster Setup repo toko buku ini, pertahankan CODING_STANDARDS.md, dan simpan file Hanster lokal saja.`
   - **Referensi:** [Template Blueprint](../skills/setup-hanster/references/blueprint-templates.md)
@@ -168,10 +168,10 @@ flowchart TB
 #### 3. Build (Bangun)
 - **`forge`** — *Dipakai saat* spesifikasi sudah jelas dan siap menulis kode produksi dengan potongan vertikal red→green.
   - **Contoh:** `Pakai forge untuk kerjakan potongan tugas 01 langganan tim di seam layanan tagihan.`
-  - **Referensi:** [Disiplin Pengujian](../skills/forge/references/testing-discipline.md)
+  - **Referensi:** [Disiplin Pengujian](../skills/forge/references/testing-discipline.md) · [Catatan Eksekusi](../skills/forge/references/execution-notes.md)
 - **`repro`** — *Dipakai untuk* bug, tes flaky, regresi, atau proses lambat (wajib bukti gagal sebelum menebak penyebab).
   - **Contoh:** `Pakai repro untuk cari kenapa ekspor faktur CSV menghilangkan baris kalau nama pelanggan punya koma.`
-  - **Referensi:** [Checklist Benchmark](../skills/repro/references/benchmark-checklist.md)
+  - **Referensi:** [Checklist Benchmark](../skills/repro/references/benchmark-checklist.md) · [Hillclimb](../skills/repro/references/hillclimb.md)
 
 #### 4. Test (Uji)
 - **`prove`** — *Dipakai setelah* ngoding untuk membuktikan fitur jalan di CLI, server, atau browser asli serta mengecek celah tes pada diff.
@@ -218,7 +218,7 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 - `skills/` — seluruh 15 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
 - `rules/` — aturan global ringkas (`rules/AGENTS.md`).
 - `hooks/` — lifecycle hooks untuk 4 agen dan plugin guard OpenCode.
-- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal, `codebase-map.mjs` untuk runtime, `model-router.mjs` untuk cek kuota/routing model, dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras).
+- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal, `codebase-map.mjs` untuk runtime, dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras; pemeriksa kuota/routing baca-saja `model-router.mjs` ada di `skills/ask-hanster/scripts/`).
 - `tests/` — cek konsistensi Suite, tes perilaku, cek Playwright Recast, dan probe guard CLI.
 - `docs/` — panduan pengguna ([`panduan.md`](./panduan.md), [`installation.md`](./installation.md)), banner, dan catatan keputusan arsitektur internal ([`docs/adr/`](./adr/)).
 
@@ -234,6 +234,7 @@ Dari clone repo ini (lihat [workflow CI](../.github/workflows/ci.yml) untuk setu
 node tests/check-suite.mjs
 node tests/test-hanster.mjs
 node tests/check-recast.mjs
+node tests/check-canvas.mjs
 ```
 
 ### Referensi arsitektur

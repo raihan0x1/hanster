@@ -1,6 +1,6 @@
 # Three-tier split and unique skill naming across four agents
 
-Every capability in the **Suite** belongs to one of three tiers: user-invoked **Orchestrator Skills** (`disable-model-invocation: true` + `allow_implicit_invocation: false`, zero standing context cost), model-invoked **Worker Skills** (deep single-job disciplines), or non-skill **Guardrails** (compact global `AGENTS.md`, per-project **Project Blueprint**, deterministic `codebase-map`, and security hooks). **Orchestrator Skills** may call **Worker Skills** and never call another **Orchestrator Skill**; all 15 skills map onto the six **Lifecycle Stages** (`Plan → Design → Build → Test → Deploy → Maintain`) plus `Anytime` using unique one-word names (`xray`, `compass`, `slice`, `blueprint`, `canvas`, `recast`, `forge`, `repro`, `prove`, `verdict`, `launch`, `checkup`, `evolve`) alongside `ask-hanster` and `setup-hanster`.
+Every capability in the **Suite** belongs to one of three tiers: user-invoked **Orchestrator Skills** (`disable-model-invocation: true` + `allow_implicit_invocation: false`, zero standing context cost), model-invoked **Worker Skills** (deep single-job disciplines), or non-skill **Guardrails** (compact global `AGENTS.md`, per-project **Project Blueprint**, deterministic `codebase-map`, and security hooks). **Orchestrator Skills** may call **Worker Skills** and never call another **Orchestrator Skill**; all 15 skills map onto the six **Lifecycle Stages** (`Plan → Design → Build → Test → Deploy → Maintain`) plus `Anytime` using unique one-word names (`xray`, `compass`, `blueprint`, `canvas`, `recast`, `emblem`, `forge`, `repro`, `prove`, `verdict`, `launch`, `checkup`, `evolve`) alongside `ask-hanster` and `setup-hanster`.
 
 ## Considered Options
 
@@ -10,5 +10,5 @@ Every capability in the **Suite** belongs to one of three tiers: user-invoked **
 
 ## Consequences
 
-- Every skill directory must keep `SKILL.md` frontmatter and `agents/openai.yaml` invocation policy in sync, enforced automatically by `tests/check-suite.mjs`.
+- Every skill directory must keep `SKILL.md` frontmatter (including spec name/description length limits), progressive-disclosure size caps (`rules/AGENTS.md <= 3.5 KB`, `SKILL.md <= 12 KB` and `<= 300 lines` hard cap, `<= 7 KB` target), and `agents/openai.yaml` invocation policy in sync, enforced automatically by `tests/check-suite.mjs`.
 - Global rules stay compact (`rules/AGENTS.md`) and are paired with thin per-agent plugin manifests (`.claude-plugin/`, `.codex-plugin/`, root `plugin.json`) plus `scripts/install.mjs` for instant local symlink updates across Claude Code, Codex, Antigravity, and OpenCode.

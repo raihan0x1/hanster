@@ -5,8 +5,12 @@ A self-contained collection of curated engineering skills built to turn vibe cod
 ## Language
 
 **Suite**:
-The repository's self-contained collection of standalone skills built from synthesized engineering practices, designed to run with zero dependency on third-party engineering skill packs.
+The repository's self-contained collection of 15 skills built from synthesized engineering practices, installed as a complete unit with zero dependency on third-party engineering skill packs.
 _Avoid_: Pack, bundle, collection
+
+**Suite Hub**:
+The shared contract and utility home inside `skills/ask-hanster/` (`brief-contract.md`, `worker.md`, `harness-adapter.md`, `stack-guides/`, and `scripts/model-router.mjs`) linked by sibling skills via relative paths so the installed Suite stays portable across repositories.
+_Avoid_: Root helpers, global shared folder
 
 **Ask Hanster**:
 The guided front-desk **Orchestrator Skill** of the **Suite** that mentors the user's engineering workflow, evaluates external skill links on request, handles lightweight tasks directly, and runs the right skills in sequence.
@@ -57,5 +61,5 @@ Where a screen stands in the **Flow Map**: *planned* (proposed), *ready* (the us
 _Avoid_: Progress, stage, done
 
 **Stop Point**:
-An explicit checkpoint where autonomous execution pauses for user confirmation: after a plan is agreed, before a release, before spawning parallel headless CLI batches against subscription quota, or before any irreversible action.
+An explicit checkpoint where autonomous execution pauses for user confirmation: after a plan or spec is agreed, before a release or protected push, before spawning parallel headless CLI batches against subscription quota, or before any irreversible action. Clear, reversible tactical work on a feature branch proceeds and proves without asking first.
 _Avoid_: Gate, pause, confirmation step

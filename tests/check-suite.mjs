@@ -465,6 +465,7 @@ export function checkSuite(root = REPO_ROOT) {
     'docs/adr/0001-self-contained-suite.md',
     'docs/adr/0002-three-tier-architecture.md',
     'docs/adr/0003-flow-map-and-design-reference.md',
+    'docs/adr/0004-suite-hub-and-action-first.md',
   ]) {
     if (!existsSync(join(root, rel))) errors.push(`Missing required Suite file: ${rel}`);
   }
