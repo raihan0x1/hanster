@@ -1,4 +1,4 @@
-# Phase Boundaries
+# Phase Boundaries & Pausing Safely
 
 Decide how to handle conversation context **only at a boundary between phases** (for example: planning → building, or building → reviewing). Mid-phase, stay in the session or delegate an isolated read-only lookup to a subagent; compacting mid-phase breaks the thread.
 
@@ -6,13 +6,20 @@ Work top to bottom. The first **yes** wins:
 
 1. **Continue** — Does the next phase need this phase's exact reasoning verbatim, and is there plenty of sharp context window left? Stay put. Continuing is the only move that keeps primary-source reasoning intact with zero loss.
 2. **`/clear`** — Is everything from this phase disposable for the next task (for example, moving from one finished ticket to an unrelated ticket)? Clear the window for a clean start. Warning: clearing context you still need loses the *why* irreversibly.
-3. **Handoff note** — Are you switching agents (e.g., Claude Code → Antigravity/Codex), changing repositories, passing work to a teammate, or forking a side task mid-phase? Write a short, dated, secret-redacted handoff brief with file pointers (never copy entire diffs or specs) that follows the brief contract in `rules/AGENTS.md` and names the next skill.
-4. **Fresh subagent** — Is the next step tightly scoped and runnable without back-and-forth (for example, an independent diff review or multi-file audit)? Run it in a fresh subagent window so its bulk stays out of the main thread.
+3. **Handoff note** — Are you switching agents (e.g., Claude Code → Antigravity/Codex), changing repositories, passing work to a teammate, or forking a side task mid-phase? Write a short, dated, secret-redacted handoff brief with file pointers (never copy entire diffs or specs) that follows [brief-contract.md](./brief-contract.md) and names the next skill.
+4. **Fresh subagent** — Is the next step tightly scoped and runnable without back-and-forth (for example, an independent diff review or multi-file audit)? Run it in a fresh subagent window starting with `Read <ask-hanster-dir>/references/worker.md before anything else.` so its bulk stays out of the main thread.
 5. **`/compact`** — Relevant context, same agent, same repo, and you still need back-and-forth steering, but the window is getting crowded? Compact with a steering focus naming what the next phase needs kept.
+
+## Pause Safely (Explicit Stop or Quota Exhaustion)
+
+When the user asks to pause or quota forces switching agents mid-task (never trigger on "keep going" or AFK runs):
+1. Finish or back out of the current atomic step; cancel nested subagents; take no irreversible action (no new PR or push unless one is already open).
+2. Make unfinished edits durable with one `wip:` commit on the current feature branch (note in the body if tests are currently failing).
+3. Write a concise resume note (or point at `.scratch/<task>/decisions.md`) capturing goal, verified progress, branch/tree state, key file pointers, and the single first action on resume.
 
 ## Context & Quota Hygiene
 
 - Keep bulk screenshot sweeps and large raw command logs out of the main thread: run them in a fresh subagent or `/compact` right after so images do not compound across turns.
 - Never spawn parallel headless agent CLI batches (such as `claude -p` or `codex exec`) against a user's subscription quota without explicit approval.
 
-*Adapted from `mattpocock/skills` (`PHASE-BOUNDARIES.md`, MIT).*
+*Adapted from `mattpocock/skills` (`PHASE-BOUNDARIES.md`, MIT) and `cursor/plugins` (`pstack` `pause-safely`, MIT).*

@@ -278,6 +278,21 @@ const MAX_SKILL_MD_BYTES = 12288;   // 12 KB hard cap
 const MAX_SKILL_MD_LINES = 300;     // 300 lines hard cap
 const WARN_SKILL_MD_BYTES = 7168;   // 7 KB progressive-disclosure warning
 
+const ROOT_PATH_LEAK_RE = /(?<![./\w-])(?:rules\/AGENTS\.md|scripts\/model-router\.mjs|scripts\/headless-batch\.mjs|hooks\/guard-[a-z0-9-]+\.mjs)\b/;
+const ROOT_PATH_LEAK_ALLOWLIST = new Set([
+  'skills/ask-hanster/references/suite-map.md',
+]);
+
+function checkNoRootPathLeaks(root, relPath, errors) {
+  const displayPath = relPath.replace(/\\/g, '/');
+  if (ROOT_PATH_LEAK_ALLOWLIST.has(displayPath)) return;
+  const text = readFileSync(join(root, relPath), 'utf8');
+  const m = text.match(ROOT_PATH_LEAK_RE);
+  if (m) {
+    errors.push(`Skill doc ${displayPath} references non-bundled repo-root path "${m[0]}" (move or link under skills/ask-hanster/ instead).`);
+  }
+}
+
 export function checkSuite(root = REPO_ROOT) {
   // Structural diagnostics can quote filenames or excerpts from invalid files.
   const errors = scanPrivateData(root);
@@ -366,12 +381,16 @@ export function checkSuite(root = REPO_ROOT) {
       }
     }
 
-    // Check internal links on every shipped skill
+    // Check internal links and root-path leaks on every shipped skill
     checkRelativeLinks(root, `skills/${slug}/SKILL.md`, errors);
+    checkNoRootPathLeaks(root, `skills/${slug}/SKILL.md`, errors);
     const refsDir = join(skillsDir, slug, 'references');
     if (existsSync(refsDir)) {
       for (const f of readdirSync(refsDir)) {
-        if (f.endsWith('.md')) checkRelativeLinks(root, `skills/${slug}/references/${f}`, errors);
+        if (f.endsWith('.md')) {
+          checkRelativeLinks(root, `skills/${slug}/references/${f}`, errors);
+          checkNoRootPathLeaks(root, `skills/${slug}/references/${f}`, errors);
+        }
       }
     }
 

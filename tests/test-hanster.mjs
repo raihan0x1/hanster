@@ -2162,16 +2162,21 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(briefContractDoc, /append-only.*never edit or delete earlier lines/i, 'Decision notes must be append-only and never edit or delete earlier lines');
   assert.match(briefContractDoc, /new line that names the line it corrects/i, 'Decision notes must fix mistakes with a new line naming the corrected line');
 
-  const returnReportLine = askSkill.split(/\r?\n/).find((line) => line.includes('Report when the user comes back:'));
-  assert.ok(returnReportLine, 'ask-hanster/SKILL.md must define the return-report format');
+  const modesReturnDoc = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/modes-and-return.md'), 'utf8');
+  assert.ok(askSkill.includes('./references/modes-and-return.md'), 'ask-hanster/SKILL.md must link ./references/modes-and-return.md');
+  assert.ok(askSkill.includes('./references/worker.md'), 'ask-hanster/SKILL.md must link ./references/worker.md');
+  assert.ok(askSkill.includes('./references/harness-adapter.md'), 'ask-hanster/SKILL.md must link ./references/harness-adapter.md');
+
+  const returnReportLine = modesReturnDoc.split(/\r?\n/).find((line) => line.includes('Report when the user comes back:'));
+  assert.ok(returnReportLine, 'modes-and-return.md must define the return-report format');
   assert.match(returnReportLine, /one sentence.*waiting on the user/i, 'Return report must open with one sentence about what is waiting on the user');
   assert.match(returnReportLine, /summarize what happened/i, 'Return report must briefly summarize what happened');
   assert.match(returnReportLine, /decisions.*belong to the user/i, 'Return report must list decisions that belong to the user');
   assert.match(returnReportLine, /recommendation.*evidence.*risk/i, 'Return report must include recommendation, evidence, and risk');
   assert.match(returnReportLine, /one reply/i, 'Return report must let the user decide everything in one reply');
 
-  const recallLine = askSkill.split(/\r?\n/).find((line) => line.includes('Recall before starting or resuming work:'));
-  assert.ok(recallLine, 'ask-hanster/SKILL.md must define the pre-work recall brief');
+  const recallLine = modesReturnDoc.split(/\r?\n/).find((line) => line.includes('Recall before starting or resuming work:'));
+  assert.ok(recallLine, 'modes-and-return.md must define the pre-work recall brief');
   assert.match(recallLine, /time range and topic/i, 'Recall brief must set the time range and topic');
   assert.match(recallLine, /PRs and branches.*`git` or `gh`/i, 'Recall brief must check PRs and branches with git or gh');
   assert.match(recallLine, /short summary/i, 'Recall brief must include a short summary');
@@ -2221,8 +2226,12 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(mitNoticeSection, /Copyright \(c\) 2026 Garry Tan/, 'NOTICE.md Section 2 must preserve Garry Tan copyright for garrytan/gstack');
 
   const evolveSkill = readFileSync(join(REPO_ROOT, 'skills/evolve/SKILL.md'), 'utf8');
-  const personalModeMatch = evolveSkill.match(/## Personal Working-Style Mode \(`<handle>-mode`\)[\s\S]*$/);
-  assert.ok(personalModeMatch, 'evolve/SKILL.md must define a Personal Working-Style Mode (`<handle>-mode`) section');
+  const evolveEvalMode = readFileSync(join(REPO_ROOT, 'skills/evolve/references/eval-and-mode.md'), 'utf8');
+  assert.ok(evolveSkill.includes('./references/eval-and-mode.md'), 'evolve/SKILL.md must link ./references/eval-and-mode.md');
+  assert.match(evolveSkill, /## Personal Working-Style Mode \(`<handle>-mode`\)/, 'evolve/SKILL.md must keep Personal Working-Style Mode pointer');
+
+  const personalModeMatch = evolveEvalMode.match(/## 3\. Personal Working-Style Mode \(`<handle>-mode`\)[\s\S]*$/);
+  assert.ok(personalModeMatch, 'eval-and-mode.md must define Personal Working-Style Mode (`<handle>-mode`)');
   const personalMode = personalModeMatch[0];
   assert.match(personalMode, /recurring mistakes.*gate flow/i, 'Personal working-style mode must separate itself from evolve gate flow');
   assert.match(personalMode, /one personal working-style skill named `<handle>-mode`/i, 'Mode must create or update one <handle>-mode skill');
@@ -2259,21 +2268,23 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(evolveClosing, /`Next: Done`/, 'Shared closing must keep Next: Done handoff');
   const evolveSec3Match = evolveSkill.match(/## 3\.[\s\S]*?(?=## 4\.)/);
   assert.ok(evolveSec3Match, 'evolve/SKILL.md must contain section 3 before section 4');
-  const evolveSec3 = evolveSec3Match[0];
-  assert.match(evolveSec3, /skill trigger test/i, 'Section 3 must define a skill trigger test');
-  assert.match(evolveSec3, /should-trigger requests and similar near-miss requests that must not load the skill/i, 'Section 3 must test should-trigger requests and near-miss requests that must not load the skill');
-  assert.match(evolveSec3, /check for route collisions where two or more skills claim the same request/i, 'Section 3 must check for route collisions where two or more skills claim the same request');
-  assert.match(evolveSec3, /all skills in `skills\/` at once, not one skill alone/i, 'Section 3 must run across all skills in the suite at once');
-  assert.match(evolveSec3, /real user requests from older sessions via \[session-sources\.md\]/i, 'Section 3 must draw real requests from older sessions via session-sources.md');
-  assert.match(evolveSec3, /count three misses: missed should-trigger requests, false triggers, and route collisions/i, 'Section 3 must count missed should-trigger requests, false triggers, and route collisions');
-  assert.match(evolveSec3, /recommend keeping the new description only if none of the three goes up and at least one goes down; otherwise recommend discarding it/i, 'Section 3 must keep a description only when no miss goes up and at least one goes down, otherwise recommend discarding it');
-  assert.match(evolveSec3, /for a brand-new skill, compare against the suite without that skill/i, 'Section 3 must compare a brand-new skill against the suite without that skill');
-  assert.match(evolveSec3, /show the trigger test result as part of the proposal in section 4, and apply or keep the description only after the user's explicit approval/i, 'Section 3 must present the trigger test result in the proposal and apply the description only after user approval');
-  assert.match(evolveSec3, /extra agent runs this test needs require quota approval first/i, 'Section 3 must require quota approval first for extra agent runs');
-  assert.doesNotMatch(evolveSec3, /do(?:es)? not require quota approval|no quota approval/i, 'Section 3 must not waive quota approval');
-  assert.doesNotMatch(evolveSec3, /may load/i, 'Section 3 must not let near-miss requests load the skill');
-  assert.doesNotMatch(evolveSec3, /\beither\b/i, 'Section 3 keep rule must not weaken to either condition');
-  assert.doesNotMatch(evolveSec3, /\b\d+ shipped skills\b/i, 'Section 3 must not hard-code the shipped skill count');
+  assert.match(evolveSec3Match[0], /skill trigger test/i, 'Section 3 must link the skill trigger test');
+  assert.match(evolveSec3Match[0], /rule ablation test/i, 'Section 3 must link the rule ablation test');
+
+  const triggerSec = evolveEvalMode.match(/## 1\. Skill Trigger Test[\s\S]*?(?=## 2\.)/)?.[0] || '';
+  assert.match(triggerSec, /should-trigger requests and similar near-miss requests that must not load the skill/i);
+  assert.match(triggerSec, /check for route collisions where two or more skills claim the same request/i);
+  assert.match(triggerSec, /all skills in `skills\/` at once, not one skill alone/i);
+  assert.match(triggerSec, /real user requests from older sessions via \[session-sources\.md\]/i);
+  assert.match(triggerSec, /count three misses: missed should-trigger requests, false triggers, and route collisions/i);
+  assert.match(triggerSec, /recommend keeping the new description only if none of the three goes up and at least one goes down; otherwise recommend discarding it/i);
+  assert.match(triggerSec, /for a brand-new skill, compare against the suite without that skill/i);
+  assert.match(triggerSec, /show the trigger test result as part of the proposal in `\/evolve` section 4, and apply or keep the description only after the user's explicit approval/i);
+  assert.match(triggerSec, /extra agent runs this test needs require quota approval first/i);
+  assert.doesNotMatch(triggerSec, /do(?:es)? not require quota approval|no quota approval/i);
+  assert.doesNotMatch(triggerSec, /may load/i);
+  assert.doesNotMatch(triggerSec, /\beither\b/i);
+  assert.doesNotMatch(triggerSec, /\b\d+ shipped skills\b/i);
   assert.match(evolveSkill, /^\*License, modifications & credits:.*anthropics\/skills.*Apache-2\.0.*bmad-eval.*NOTICE\.md.*\*$/m, 'evolve/SKILL.md must carry the license and modification footer for the adapted trigger test idea');
   const notice = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
   const anthropicNotice = notice.match(/### `anthropics\/skills` \(`skill-creator`\)[\s\S]*?(?=\n### |\nNo endorsement)/);
@@ -2284,20 +2295,20 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.ok(bmadNotice, 'NOTICE.md must credit BMAD-METHOD bmad-eval');
   assert.match(bmadNotice[0], /Copyright \(c\) 2025 BMad Code, LLC/, 'BMAD NOTICE entry must keep its copyright line');
   assert.match(bmadNotice[0], /LICENSE is MIT/, 'BMAD NOTICE entry must state MIT');
-  const evolveAblationLine = evolveSec3.split(/\r?\n/).find((line) => line.startsWith('- **Rule ablation test:**'));
-  assert.ok(evolveAblationLine, 'evolve/SKILL.md section 3 must define a Rule ablation test bullet');
-  assert.match(evolveAblationLine, /run this only when the user asks for it, and only after the number of runs and their estimated cost are approved, per the Stop Point quota rule in `rules\/AGENTS\.md`/i, 'Rule ablation must run only on user request and only after run count and estimated cost are approved');
-  assert.match(evolveAblationLine, /replay the user's real tasks, mined from old sessions via \[session-sources\.md\]\(\.\/references\/session-sources\.md\), not invented ones/i, 'Rule ablation must use real tasks mined from old sessions, not invented ones');
-  assert.match(evolveAblationLine, /on the weakest model the user actually runs; ask the user which models they run if it is not known/i, 'Rule ablation must test on the weakest model the user actually runs and ask which models they run if unknown');
-  assert.match(evolveAblationLine, /score each rule separately by comparing the same task with the rule and without it/i, 'Rule ablation must score each rule separately with and without the rule');
-  assert.match(evolveAblationLine, /report results in separate categories, and keep `untested` \(no task exercised the rule\) apart from `no difference`/i, 'Rule ablation must report separate categories and keep untested apart from no difference');
-  assert.match(evolveAblationLine, /a rule that is violated both with and without it becomes a hook or a test, per the gate ladder in section 2; it is not deleted/i, 'Rule ablation must turn a rule violated in both arms into a hook or test, not delete it');
-  assert.match(evolveAblationLine, /removing a rule is only a proposal, presented in section 4 and applied only after the user's explicit approval/i, 'Rule ablation must present rule removal as a proposal applied only after explicit user approval');
-  assert.doesNotMatch(evolveAblationLine, /without (?:user |quota )?approval|may skip quota|skip(?:ping)? (?:the )?quota/i, 'Rule ablation must not allow running or removing without approval');
-  assert.doesNotMatch(evolveAblationLine, /delete the rule|remove the rule automatically|automatically (?:delete|remove)/i, 'Rule ablation must not delete rules on its own');
-  assert.doesNotMatch(evolveAblationLine, /invented tasks are|made-up tasks/i, 'Rule ablation must not fall back to invented tasks');
-  assert.match(evolveAblationLine, /build the no-rule variant in a temporary copy or worktree outside the repo, and never edit the real rule files \(`AGENTS\.md` and rules files\) during the test/i, 'Rule ablation must build the no-rule variant outside the repo and never edit the real rule files');
-  assert.doesNotMatch(evolveAblationLine, /edit `?AGENTS\.md`? directly|remove the rule from the real file|edit the real (?:rule )?files? (?:in place|directly)/i, 'Rule ablation must not edit the real rule files directly');
+
+  const ablationSec = evolveEvalMode.match(/## 2\. Rule Ablation Test[\s\S]*?(?=## 3\.)/)?.[0] || '';
+  assert.match(ablationSec, /only when the user asks for it.*only after the number of runs and their estimated cost are approved/i);
+  assert.match(ablationSec, /replay the user's real tasks, mined from old sessions via \[session-sources\.md\]\(\.\/session-sources\.md\), not invented ones/i);
+  assert.match(ablationSec, /on the weakest model the user actually runs; ask the user which models they run if it is not known/i);
+  assert.match(ablationSec, /score each rule separately by comparing the same task with the rule and without it/i);
+  assert.match(ablationSec, /report results in separate categories, and keep `untested` \(no task exercised the rule\) apart from `no difference`/i);
+  assert.match(ablationSec, /a rule that is violated both with and without it becomes a hook or a test, per the gate ladder in `\/evolve` section 2; it is not deleted/i);
+  assert.match(ablationSec, /removing a rule is only a proposal, presented in `\/evolve` section 4 and applied only after the user's explicit approval/i);
+  assert.doesNotMatch(ablationSec, /without (?:user |quota )?approval|may skip quota|skip(?:ping)? (?:the )?quota/i);
+  assert.doesNotMatch(ablationSec, /delete the rule|remove the rule automatically|automatically (?:delete|remove)/i);
+  assert.doesNotMatch(ablationSec, /invented tasks are|made-up tasks/i);
+  assert.match(ablationSec, /build the no-rule variant in a temporary copy or worktree outside the repo, and never edit the real rule files \(`AGENTS\.md` and rules files\) during the test/i);
+  assert.doesNotMatch(ablationSec, /edit `?AGENTS\.md`? directly|remove the rule from the real file|edit the real (?:rule )?files? (?:in place|directly)/i);
   assert.match(evolveSkill, /^\*License, modifications & credits:.*coleam00\/skills.*ablate-ai-layer.*\(MIT\).*NOTICE\.md.*\*$/m, 'evolve/SKILL.md footer must name coleam00/skills ablate-ai-layer (MIT)');
   const coleNotice = notice.match(/- \*\*`coleam00\/skills` \(`ablate-ai-layer`\)\*\*[\s\S]*?(?=\n- \*\*|\n\n)/);
   assert.ok(coleNotice, 'NOTICE.md must credit coleam00/skills ablate-ai-layer');
@@ -2308,6 +2319,8 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
   assert.match(phaseBoundaries, /screenshot sweeps/i);
   assert.match(phaseBoundaries, /parallel headless agent CLI/i);
+  assert.match(phaseBoundaries, /## Pause Safely/, 'phase-boundaries.md must include Pause Safely');
+  assert.match(phaseBoundaries, /`wip:` commit/i, 'Pause Safely must direct a wip: commit for unfinished edits');
 });
 
 await test('checkup regressions: subshell flags, Claude Grep, CODEX_HOME detection, $TMPDIR/git-clean/bun, switch flags, matcher parity, budget, and all-skill hygiene', () => {

@@ -34,30 +34,37 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
     assert.doesNotMatch(briefDoc, /leave out[^.;]*guessed cause/i, 'Brief contract must hold back guessed causes until reproduction');
 
     const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
-    const sharpenLine = askSkill.split(/\r?\n/).find((line) => line.includes('Sharpen before big work:'));
-    assert.ok(sharpenLine, 'ask-hanster/SKILL.md must define a sharpen step before big work');
-    assert.match(sharpenLine, /before big work/i, 'Sharpen step must trigger before big work');
-    assert.match(sharpenLine, /deeper.*not bigger/i, 'Sharpen step must make the request deeper, not bigger');
-    assert.match(sharpenLine, /brief/i, 'Sharpen step must output the rewritten request as a brief');
-    assert.match(sharpenLine, /ready to send/i, 'Sharpen step must output a brief ready to send to an agent');
-    assert.match(sharpenLine, /rules\/AGENTS\.md/, 'Sharpen step must reference rules/AGENTS.md by name');
+    const modesReturn = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/modes-and-return.md'), 'utf8');
+    assert.ok(askSkill.includes('./references/brief-contract.md'), 'ask-hanster/SKILL.md must link ./references/brief-contract.md');
+    const sharpenSec = modesReturn.match(/## 1\. Sharpen Before Big Work[\s\S]*?(?=## 2\.)/)?.[0] || '';
+    assert.ok(sharpenSec, 'modes-and-return.md must define Sharpen Before Big Work');
+    assert.match(sharpenSec, /before big work/i, 'Sharpen step must trigger before big work');
+    assert.match(sharpenSec, /deeper.*not bigger/i, 'Sharpen step must make the request deeper, not bigger');
+    assert.match(sharpenSec, /brief/i, 'Sharpen step must output the rewritten request as a brief');
+    assert.match(sharpenSec, /ready to send/i, 'Sharpen step must output a brief ready to send to an agent');
+    assert.match(sharpenSec, /\.\/brief-contract\.md/, 'Sharpen step must link ./brief-contract.md');
 
     const phaseBoundaries = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/phase-boundaries.md'), 'utf8');
     const handoffLine = phaseBoundaries.split(/\r?\n/).find((line) => line.includes('**Handoff note**'));
     assert.ok(handoffLine, 'phase-boundaries.md must define the Handoff note entry');
-    assert.match(handoffLine, /rules\/AGENTS\.md/, 'Handoff note must reference rules/AGENTS.md by name');
+    assert.match(handoffLine, /\.\/brief-contract\.md/, 'Handoff note must link ./brief-contract.md');
     assert.match(handoffLine, /next skill/i, 'Handoff note must require naming the next skill');
 
     for (const forbidden of [/leave out the method/i, /the method/i, /list of steps or skills/i, /step\/skill lists/i, /guessed cause/i]) {
       assert.doesNotMatch(
         askSkill,
         forbidden,
-        `ask-hanster/SKILL.md must reference rules/AGENTS.md instead of repeating forbidden-list wording: ${forbidden}`
+        `ask-hanster/SKILL.md must reference brief-contract.md instead of repeating forbidden-list wording: ${forbidden}`
+      );
+      assert.doesNotMatch(
+        modesReturn,
+        forbidden,
+        `modes-and-return.md must reference brief-contract.md instead of repeating forbidden-list wording: ${forbidden}`
       );
       assert.doesNotMatch(
         phaseBoundaries,
         forbidden,
-        `phase-boundaries.md must reference rules/AGENTS.md instead of repeating forbidden-list wording: ${forbidden}`
+        `phase-boundaries.md must reference brief-contract.md instead of repeating forbidden-list wording: ${forbidden}`
       );
     }
 
@@ -696,6 +703,15 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
       const tooManyLines = checkSuite(dir);
       assert.equal(tooManyLines.ok, false);
       assert.ok(tooManyLines.errors.some((e) => /xray\/SKILL\.md.*300 lines/.test(e)), `Expected 300-line hard cap error, got: ${tooManyLines.errors.join('\n')}`);
+      writeFileSync(xrayPath, origXray);
+
+      // Anti-root-path-leak gate: referencing rules/AGENTS.md or scripts/model-router.mjs inside skills/ fails hard
+      for (const leaked of ['See rules/AGENTS.md for details.', 'Run node scripts/model-router.mjs routine.']) {
+        writeFileSync(xrayPath, `${origXray}\n${leaked}\n`);
+        const leakRes = checkSuite(dir);
+        assert.equal(leakRes.ok, false, `Expected root-path leak failure for: ${leaked}`);
+        assert.ok(leakRes.errors.some((e) => /non-bundled repo-root path/i.test(e)), `Expected leak error, got: ${leakRes.errors.join('\n')}`);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

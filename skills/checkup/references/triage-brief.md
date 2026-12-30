@@ -1,6 +1,6 @@
 # Triage Brief Format & Worked Example
 
-Follow the **Brief contract** in `rules/AGENTS.md`. Triage is not done at a status label — skip issue-tracker label ceremony (`P1`, `severity`, `area/*` tags), dismiss non-confirmed items in one evidence-backed line, and turn every confirmed finding or verified report into an agent-ready brief grounded in live code, logs, or measured numbers.
+Follow [brief-contract.md](../../ask-hanster/references/brief-contract.md). Triage is not done at a status label — skip issue-tracker label ceremony (`P1`, `severity`, `area/*` tags), dismiss non-confirmed items in one evidence-backed line, and turn every confirmed finding or verified report into an agent-ready brief grounded in live code, logs, or measured numbers.
 
 ## 1. Non-Confirmed Items (One-Line Dismissal — No Brief)
 
@@ -14,7 +14,7 @@ Never spend a brief on an unconfirmed item. Close each in one line backed by liv
 
 ## 2. Agent-Ready Brief Template (`confirmed` Findings & Reports)
 
-Use all five parts below, following the **Brief contract** in `rules/AGENTS.md` (facts and observable outcomes only — no implementation recipe, no unverified speculation).
+Use all five parts below, following [brief-contract.md](../../ask-hanster/references/brief-contract.md) (facts and observable outcomes only — no implementation recipe, no unverified speculation).
 
 ```md
 ### Brief: <Short outcome-focused title>
