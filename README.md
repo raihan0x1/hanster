@@ -134,7 +134,7 @@ flowchart TB
 | **4. Test** | [`verdict`](./skills/verdict/SKILL.md) | Worker | Independent read-only 6-dimension + spec review, blast-radius proof, diff security review |
 | **5. Deploy** | [`/launch`](./skills/launch/SKILL.md) | Orchestrator | Visual-evidence PRs, review-loop babysitting, human-step bash wizards, rollout & rollback gates |
 | **6. Maintain** | [`/checkup`](./skills/checkup/SKILL.md) | Orchestrator | Read-only whole-repo health audit, `shortcut:` debt ledger, deepening survey, issue intake |
-| **6. Maintain** | [`/evolve`](./skills/evolve/SKILL.md) | Orchestrator | Review past sessions and memories, turn recurring mistakes into checks, trim stale rules, or draft/update a personal `<handle>-mode` working-style skill |
+| **6. Maintain** | [`/evolve`](./skills/evolve/SKILL.md) | Orchestrator | Convert recurring mistakes into structural gates (types/lint/hooks/tests), prune dead prose, or draft/update a personal `<handle>-mode` working-style skill |
 
 <details>
 <summary><strong>Examples &amp; reference links for all 16 skills</strong></summary>
@@ -196,8 +196,7 @@ flowchart TB
   - **References:** [Audit checklist](./skills/checkup/references/audit-checklist.md)
 - **`/evolve`** — *Use after* recurring mistakes (2+ occurrences) to turn lessons into mechanical gates and trim stale rules, or to draft/update a personal `<handle>-mode` working-style skill.
   - **Example:** `/evolve Three PRs missed tenant filters on new queries; turn this into a gate and trim AGENTS.md.`
-  - `/evolve ruminate` finds repeated feedback across sessions. `/evolve meditate` checks existing memories against the repo and skills. Both can use a connected memory service's local reports and ask before making changes.
-  - **References:** [Project retrospective](./skills/evolve/references/retrospective.md) · [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Eval & mode](./skills/evolve/references/eval-and-mode.md) · [Session sources](./skills/evolve/references/session-sources.md)
+  - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Eval & mode](./skills/evolve/references/eval-and-mode.md) · [Session sources](./skills/evolve/references/session-sources.md)
 
 </details>
 

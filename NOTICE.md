@@ -18,9 +18,6 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
 - **`mattpocock/skills`** — https://github.com/mattpocock/skills
   - **Copyright:** `Copyright (c) Matt Pocock`
   - **Synthesized concepts:** User-invoked vs. model-invoked skill boundary and one-way call invariant, five-option phase-boundary context tree (`Continue > Clear > Handoff > Subagent > Compact`) and handoff brief, once-per-project setup blueprint (`AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `docs/adr/`), `openai.yaml` frontmatter parity check, `skills/compass/` external questionnaires (inspired by `to-questionnaire`, not copied), and reasoning-effort / clear-communication framing.
-- **`poteto/brainmaxxing`** — https://github.com/poteto/brainmaxxing
-  - **Copyright:** `Copyright (c) 2026 Lauren Tan`
-  - **Synthesized concepts:** Compare repeated user corrections with known lessons (`ruminate`) and review memories against current skills and checks (`meditate`). Rewritten for the opt-in project retrospective in `skills/evolve/`. No upstream scripts or text copied. License checked 2026-12-31 (MIT).
 - **`janestreet/agent_skills` (`socratic-tutor`)** — https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md
   - **Copyright:** `Copyright (c) 2026 Jane Street Group, LLC`
   - **Synthesized concepts:** Diagnostic placement, one-question-per-turn Socratic questioning, devil's advocate checks, spaced review, and copy-pasteable session state; rewritten in Hanster's own words and paired with adaptive worked-example fading in `skills/dojo/SKILL.md` (no upstream text copied). License checked 2026-12-31 (MIT).

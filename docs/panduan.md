@@ -134,7 +134,7 @@ flowchart TB
 | **4. Test** | [`verdict`](../skills/verdict/SKILL.md) | Worker | Review kode independen (read-only) 6 dimensi + kepatuhan spec, bukti blast radius & keamanan |
 | **5. Deploy** | [`/launch`](../skills/launch/SKILL.md) | Orchestrator | Deskripsi PR padat bukti visual, rawat CI/review, wizard bash langkah manual, rencana rollback |
 | **6. Maintain** | [`/checkup`](../skills/checkup/SKILL.md) | Orchestrator | Audit kesehatan seluruh repo (read-only), daftar utang `shortcut:`, survei modul, triage bug |
-| **6. Maintain** | [`/evolve`](../skills/evolve/SKILL.md) | Orchestrator | Tinjau sesi lama dan memori, cegah kesalahan berulang dengan pemeriksaan otomatis, pangkas aturan usang, atau susun dan perbarui skill gaya kerja pribadi `<handle>-mode` |
+| **6. Maintain** | [`/evolve`](../skills/evolve/SKILL.md) | Orchestrator | Ubah kesalahan berulang jadi pagar struktural (tipe/lint/hook/tes), pangkas aturan basi, atau susun/perbarui skill gaya kerja pribadi `<handle>-mode` |
 
 <details>
 <summary><strong>Contoh prompt &amp; tautan referensi lengkap semua 16 skill</strong></summary>
@@ -196,8 +196,7 @@ flowchart TB
   - **Referensi:** [Checklist Audit](../skills/checkup/references/audit-checklist.md)
 - **`/evolve`** — *Dipakai setelah* kesalahan berulang (minimal 2 kali) untuk mengubah pelajaran jadi pagar mekanis dan memangkas aturan usang, atau untuk menyusun/memperbarui skill gaya kerja pribadi `<handle>-mode`.
   - **Contoh:** `/evolve Tiga PR bulan ini lupa filter tenant di query baru; ubah jadi pagar otomatis dan pangkas baris basi di AGENTS.md.`
-  - `/evolve ruminate` mencari masukan yang berulang di beberapa sesi. `/evolve meditate` mencocokkan memori dengan kode dan instruksi skill. Keduanya bisa memakai laporan lokal dari layanan memori yang terhubung dan meminta persetujuan sebelum mengubah apa pun.
-  - **Referensi:** [Tinjauan proyek](../skills/evolve/references/retrospective.md) · [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Eval & Mode](../skills/evolve/references/eval-and-mode.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
+  - **Referensi:** [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Eval & Mode](../skills/evolve/references/eval-and-mode.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
 
 </details>
 

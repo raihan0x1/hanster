@@ -37,7 +37,6 @@ Before replying to a project request, inspect read-only:
    - New feature or refactor → **`xray`** → **`/compass`** *(decisions, domain docs, & multi-session vertical slices)* → **`blueprint`** / **`recast`** *(if design is open)* → **`forge`** → **`prove`** + **`verdict`** → **`/launch`**.
    - "What is wrong with this repo?" → **`/checkup`** → user picks a finding → **Plan**.
    - Repeated mistakes, stale agent rules, or saving/updating a personal `<handle>-mode` working style → **`/evolve`**.
-   - Find missed lessons in past sessions → **`/evolve ruminate`**. Check existing memories against the repo and skills → **`/evolve meditate`**.
    - When touching TypeScript/React, Python, Postgres/Supabase, or Rust, also load the matching on-demand **Stack Guide** under `./references/stack-guides/`.
 2. **Tactical vs. Strategic (Action-First):**
    - **Clear tactical reversible work on a feature branch** (scoped bug fix, focused refactor, test): restate the goal and done check in 1–2 sentences, name the route in one line, and **proceed directly** without stopping for route approval.
