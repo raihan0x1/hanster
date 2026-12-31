@@ -190,6 +190,11 @@ export async function runRecastCoreTests() {
   assert.match(qa, /indistinguishable-active-control/);
   assert.match(qa, /mono-ui-chrome/);
   assert.match(qa, /html-pill-cloud/);
+  assert.match(qa, /translucent-overlap/);
+  assert.match(qa, /offscreen-clipped-element/);
+  assert.match(qa, /cropped-media-aspect/);
+  assert.match(qa, /bottom-clipped-reveal/);
+  assert.match(qa, /responsive-reflow-break/);
   assert.match(guide('references/persuade-pages.md'), /5W1H narrative arc/i);
   assert.match(guide('references/persuade-pages.md'), /Scroll-first discovery/i);
   assert.match(guide('references/persuade-pages.md'), /lock color polarity/i);

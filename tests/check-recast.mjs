@@ -148,6 +148,67 @@ assert(!reviewed(cleanLanding, 'landing-navbar-search'), 'clean landing header f
 assert(!reviewed(cleanLanding, 'duplicate-hero-copy'), 'unique hero slogan false-positived duplicate');
 assert(!reviewed(cleanLanding, 'overlapping-hero-visuals'), 'full-bleed backdrop behind hero mark false-positived overlap');
 
+// Regression tests: mid-scroll translucent stacked card bleed-through, offscreen clipped UI, cropped media aspect,
+// bottom clipped footer reveal, and desktop->mobile live resize reflow breakage.
+const wideSvgImg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#1e293b"/><text x="40" y="210" fill="#fff" font-size="48">Dashboard UI</text></svg>')}`;
+const [dirtyMidScroll, cleanMidScroll] = await Promise.all([
+  pageCheck('dirty-midscroll.html', `<style>
+    *{margin:0;box-sizing:border-box}
+    body{background:#fff;color:#111;font:16px sans-serif}
+    .wrap{position:relative;overflow:hidden;padding:24px}
+    .sliced{position:relative;left:-60px;width:200px;background:#111;color:#fff;padding:8px}
+    .stack{position:relative;height:900px;margin-top:40px}
+    .card{position:sticky;top:60px;width:320px;height:260px;padding:20px;background:#facc15;color:#111;border:1px solid #111}
+    .card.dim{opacity:0.88}
+    .card.front{margin-top:120px;background:#fb923c;opacity:0.88}
+    .shot{width:220px;height:220px;object-fit:cover;display:block;margin:24px}
+    footer{padding:40px 24px;background:#111;color:#fff}
+    .wm{overflow:hidden;height:60px;font-size:48px}
+    .wm span{display:inline-block;transform:translateY(-48px)}
+  </style>
+  <main>
+    <section class="wrap"><div class="sliced">FLOW ETL PIPELINE</div><img class="shot" src="${wideSvgImg}" alt="Product Flow Dashboard"></section>
+    <section class="stack">
+      <article class="card dim"><h2>First Folder Card</h2><p>Visible stacked content behind the front card.</p></article>
+      <article class="card front"><h2>Second Folder Card</h2><p>Semi-transparent card bleeding text underneath.</p></article>
+    </section>
+  </main>
+  <footer><div class="wm"><span>BRAND</span></div></footer>
+  <script>addEventListener('resize', () => { if (innerWidth < 500) document.body.style.width = '760px'; });</script>`, '--landing'),
+  pageCheck('clean-midscroll.html', `<style>
+    *{margin:0;box-sizing:border-box}
+    body{background:#fff;color:#111;font:16px sans-serif}
+    .wrap{padding:24px}
+    .scroller{overflow-x:auto;display:flex;gap:12px}
+    .scroller div{min-width:280px;padding:12px;background:#f4f4f5}
+    .stack{position:relative;height:900px;margin-top:40px}
+    .card{position:sticky;top:60px;width:320px;height:260px;padding:20px;background:#facc15;color:#111;border:1px solid #111;filter:brightness(0.92)}
+    .card.front{margin-top:120px;background:#fb923c;filter:none}
+    .shot{width:320px;height:160px;object-fit:contain;display:block;margin:24px}
+    footer{padding:40px 24px;background:#111;color:#fff}
+    .wm{overflow:hidden;height:60px;font-size:48px}
+    .wm span{display:inline-block;transform:translateY(0)}
+  </style>
+  <main>
+    <section class="wrap"><div class="scroller"><div>Card One Content</div><div>Card Two Content</div><div>Card Three Content</div></div><img class="shot" src="${wideSvgImg}" alt="Product Flow Dashboard"></section>
+    <section class="stack">
+      <article class="card"><h2>First Folder Card</h2><p>Opaque stacked content dimmed with brightness.</p></article>
+      <article class="card front"><h2>Second Folder Card</h2><p>Opaque front card with zero bleed-through.</p></article>
+    </section>
+  </main>
+  <footer><div class="wm"><span>BRAND</span></div></footer>`, '--landing'),
+]);
+assert(dirtyMidScroll.ids.has('translucent-overlap'), 'semi-transparent overlapping sticky cards passed');
+assert(dirtyMidScroll.ids.has('offscreen-clipped-element'), 'element sliced off viewport edge inside overflow:hidden passed');
+assert(dirtyMidScroll.ids.has('cropped-media-aspect'), '2:1 UI screenshot cropped to 1:1 with object-fit:cover passed');
+assert(dirtyMidScroll.ids.has('bottom-clipped-reveal'), 'footer wordmark stuck mid-transform inside overflow:hidden passed');
+assert(dirtyMidScroll.ids.has('responsive-reflow-break'), '1440px -> 390px live resize horizontal overflow passed');
+assert(!cleanMidScroll.ids.has('translucent-overlap'), 'opaque filter:brightness stacked cards false-positived translucent-overlap');
+assert(!cleanMidScroll.ids.has('offscreen-clipped-element'), 'intentional overflow-x:auto scroller false-positived offscreen-clipped-element');
+assert(!cleanMidScroll.ids.has('cropped-media-aspect') && !reviewed(cleanMidScroll, 'cropped-media-aspect'), 'object-fit:contain screenshot false-positived cropped-media-aspect');
+assert(!cleanMidScroll.ids.has('bottom-clipped-reveal'), 'settled footer wordmark false-positived bottom-clipped-reveal');
+assert(!cleanMidScroll.ids.has('responsive-reflow-break'), 'clean responsive reflow false-positived responsive-reflow-break');
+
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
   assert(broken.ids.has(id), `page-check missed ${id}`);
 }
