@@ -18,6 +18,8 @@ Before stating that a feature works, a bug is fixed, or checks pass:
    - **Observable state change:** show what actually changed (modified row, request sent, stored before/after value), not only exit 0 or `"ok"`.
    - **Downstream visibility:** confirm the written/emitted result reaches its real consumer (same store, file, queue, or endpoint).
    - **Positive control on empty results:** before trusting "none found", prove the check detects a known positive case so a broken check cannot look clean.
+   - **Exhaustive claims ("all", "100%", "zero remaining"):** require an exhaustive check across **every** agreed term/alias and **every** affected store or surface (code, DB/CMS records, in-app release notes, embedded media/screenshots). Checking one keyword or sampling 1 of N pages/rows proves only that sample — label the remaining N−1 or unchecked surfaces `unverified` (partial) rather than claiming 100% `proven`.
+   - **Rendered-media & ready-state proof:** screenshots count as `proven` only after async/rich blocks (diagrams, charts, embedded images) finish rendering and the full affected surface is inspected (`fullPage` or scrolled to embedded visuals). A viewport crop hiding below-the-fold images leaves those visuals **`unverified`** (never `proven`); a blank loading skeleton or stale branding visible inside embedded screenshots is **`failed`**.
 4. Label every check honestly: **`proven`** (ran fresh after latest edit with observed pass), **`failed`**, **`blocked`** (missing creds/env/tool — never count as passed), or **`unverified`**. Never hide env-gated or conditionally skipped suites inside `proven` even when the parent exits 0.
 
 ## 2. Real-Artifact Verification Ladder

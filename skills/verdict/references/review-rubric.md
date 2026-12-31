@@ -28,3 +28,11 @@ Flag only when concrete readability, testability, or change-cost harm is visible
 
 - **Re-reviewing a branch/PR:** assign stable finding IDs (`R1`, `R2`...). On follow-up rounds, re-verify every prior open finding in the actual code (a resolved PR thread alone is not proof) and do not re-litigate items already marked accepted/intended unless new concrete evidence appears.
 - **Multi-model teardown:** give each independent reviewer the same diff scope and 1-paragraph goal without the parent's bias. Findings raised independently by 2+ models receive top priority; still verify every finding against live code/execution before keeping it, and print a short `Dropped (N)` summary stating why dismissed items were filtered out.
+
+## 4. Residual & Asset-Parity Audit (Renames, Rebrands & Migrations)
+
+When a diff renames, rebrands, or migrates a product, domain, or identifier, inspect **outside the diff** before calling `Ship.`:
+
+1. **Legacy terms & aliases:** search repo-wide for the old name **and** sibling legacy aliases (old product/module labels, subtitles, prefixes) across UI copy, user-facing in-app release notes/What's New data, diagrams/code blocks, and sync/seed scripts. Flag unreplaced hits not explicitly recorded as out-of-scope or immutable historical archives.
+2. **Copy/caption vs. static-media parity:** if the diff updates image captions, alt text, branding chrome, or doc pages referencing static screenshots/images (`public/`, `docs/`, `assets/`), verify those image files were actually refreshed in the diff (or inspect them visually). Updated captions or brand copy pointing at unchanged old-brand screenshots is a concrete finding.
+3. **Replacement-map & AST completeness:** inspect string-replacement or migration maps for self-preserving outputs (e.g., mapping `Legacy X` → `New Legacy` while leaving standalone `Legacy` untouched), case-sensitivity gaps, or skipped AST/rich-text node types (code blocks, callout titles, diagram labels, metadata columns).

@@ -16,7 +16,7 @@ Read [release-templates.md](./references/release-templates.md) for the PR body s
 2. **Large or multi-purpose diffs only:** write a brief impact summary grouped by goal plus indirect behavior changes on untouched callers/config/schemas/hooks ([release-templates.md](./references/release-templates.md#impact-summary-large-or-multi-purpose-diffs-only)). Skip for small single-purpose diffs.
 3. Check active milestone or handoff pointers (`.recast/brief.md`, `docs/agents/tracker.md`, `docs/HANDOFF.md`) if present, and surface remaining screens or slices before shipping.
 4. Check commit hygiene and `.github/pull_request_template.md` (if rewriting commits, ask first and verify identical tree hash before/after).
-5. Run the **Stale-Docs Audit** ([release-templates.md](./references/release-templates.md#4-stale-docs-audit-pre-launch)) against the branch diff and report findings (`file:line`, stale/unverified claim, suggested fix) rather than silently rewriting docs.
+5. Run the **Stale-Docs Audit** ([release-templates.md](./references/release-templates.md#4-stale-docs-audit-pre-launch)) across repo docs, DB/CMS doc sync scripts, static doc screenshots, and user-facing release notes; report findings (`file:line` or asset/surface, stale/unverified claim, suggested fix) rather than silently rewriting docs.
 
 ## 2. Write a High-Signal PR Body
 

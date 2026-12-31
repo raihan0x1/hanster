@@ -96,13 +96,13 @@ Compare the **exposed cohort against the unexposed cohort over the same window**
 ### Post-Deploy Page Check
 
 For web apps, run a read-only per-page before/after visual and console comparison using the browser tooling already available in the session:
-- **Pages:** cover the homepage plus key routes affected by the diff (or primary same-origin navigation pages, up to ~5). Never follow sign-out, delete, or mutating links.
-- **Capture:** take a pre-deploy baseline and a post-deploy pass for each page — full-page screenshot, console errors and uncaught page errors, load status, and visible content check. Never submit forms or mutate live data without explicit user consent.
+- **Pages:** cover the homepage plus key routes affected by the diff (or primary same-origin navigation pages, up to ~5). When a release sweeps a larger collection (such as an N-page docs tree), pair visual checks on key pages with an automated sweep across all N pages or label unchecked pages `unverified`. Never follow sign-out, delete, or mutating links.
+- **Capture:** wait for async/rich blocks (diagrams, charts, embedded images) to finish rendering, then take a pre-deploy baseline and a post-deploy pass for each page — **full-page** screenshot (`fullPage: true`), console errors and uncaught page errors, load status, and visible content check. Never submit forms or mutate live data without explicit user consent.
 - **Compare:** diff each page against its pre-deploy baseline for new console errors, load failures, or visual/content regressions. Judge regressions relative to baseline rather than pre-existing noise, and re-check once to rule out a transient blip.
 - **Per-page status:** report one honest label per page:
-  - `proven` — loaded cleanly after deploy, screenshot inspected, and no new console errors or regressions against baseline.
-  - `failed` — confirmed regression after deploy (e.g., HTTP 4xx/5xx where the page returned 200 before, broken layout or content, or new console errors). Include evidence: HTTP status, before/after screenshot paths, and console error text.
-  - `unverified` — post-deploy check ran without a pre-deploy baseline or with partial coverage (state what was skipped).
+  - `proven` — loaded cleanly after deploy, full-page screenshot inspected with zero blank loading skeletons or visible stale branding/copy, and no new console errors or regressions against baseline.
+  - `failed` — confirmed regression after deploy (e.g., HTTP 4xx/5xx where the page returned 200 before, broken layout or content, blank/unrendered rich blocks, visible stale branding/images contradicting the release, or new console errors). Include evidence: HTTP status, before/after screenshot paths, and console error text.
+  - `unverified` — post-deploy check ran without a pre-deploy baseline, captured only a partial viewport crop, or sampled only a subset of an affected page collection (when a release changes N pages such as a docs tree, checking 1 page leaves the other N−1 `unverified` unless an automated sweep checked all N; state what was skipped).
   - `blocked` — check could not run due to browser tooling unavailable, sign-in wall, or agent-side network failure (state the blocker; never substitute `curl` or unit tests to claim `proven`; a page returning an error status after deploy is `failed`, not `blocked`).
 - **Rollout decision:** feed per-page results into the Stage Decision Matrix's **Page check** row above — promote only when all key pages are `proven`; hold on `unverified` or `blocked` on a key page until resolved; abort and roll back on any `failed` page.
 - **Evidence location:** save before/after screenshots and a compact JSON or Markdown summary under `.scratch/launch-page-check/<timestamp>/` (untracked — never commit `.scratch/`), and cite those paths in the rollout report.
@@ -117,8 +117,8 @@ When generating a bash wizard for human-only setup/cutover steps:
 ## 4. Stale-Docs Audit (Pre-Launch)
 
 Walk the branch diff commit by commit (plus any uncommitted edits) so small behavioral changes are not missed behind high-level commit titles:
-- **Surfaces to check:** `README` files, `CHANGELOG` (unreleased section only), `docs/`, `AGENTS.md` / `CLAUDE.md`, skill files, CLI/help text, config descriptions, and usage examples.
+- **Surfaces to check:** `README` files, `CHANGELOG` (unreleased section only), `docs/`, **DB/CMS-backed doc sync or seed scripts**, **static doc screenshots and diagrams** depicting changed UI/branding, **user-facing in-app release notes / What's New data**, `AGENTS.md` / `CLAUDE.md`, skill files, CLI/help text, config descriptions, and usage examples.
 - **Indirect drift:** check counts and lists, defaults and limits, absolutes (`only`, `always`, `not yet`, `required`), and runnable commands that break without sharing keywords with the diff.
 - **Code verification:** check every affected claim against the current code; flag sentences that cannot be verified as `unverified` rather than guessing.
-- **Do not touch:** already-released changelog entries, dated ADRs or posts, version bumps, and generated files (point to the generator's source file instead).
-- **Output format:** report each issue as a finding (`file:line` — what is stale or unverified — suggested fix) so doc edits are reviewed rather than rewritten silently.
+- **Do not touch:** already-released archival `CHANGELOG` entries (distinguish immutable changelog history from live user-facing in-app UI/release-note copy when branding changes), dated ADRs or posts, version bumps, and generated files (point to the generator's source file instead).
+- **Output format:** report each issue as a finding (`file:line` or asset/surface — what is stale or unverified — suggested fix) so doc edits are reviewed rather than rewritten silently.
