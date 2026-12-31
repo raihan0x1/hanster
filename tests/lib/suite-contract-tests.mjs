@@ -755,4 +755,71 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
     }
   });
 
+  await test('forge, prove, verdict, and launch enforce sweep-scope, residual-media parity, and ready-state proof gates', () => {
+    const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
+
+    const forgeMd = read('skills/forge/SKILL.md');
+    const forgeGround = forgeMd.match(/## 1\. Ground before writing([\s\S]*?)## 2\./)?.[1] || '';
+    const forgeSweepLine = forgeGround.split('\n').find((line) => /Sweep scope contract/i.test(line)) || '';
+    assert.ok(forgeSweepLine, 'forge section 1 must define a Sweep scope contract item');
+    assert.match(
+      forgeSweepLine,
+      /legacy term[^\n]*alias[^\n]*DB\/CMS-backed docs[^\n]*static screenshots\/images[^\n]*in-app release notes[^\n]*\.scratch\/<task>\/decisions\.md[^\n]*never silently narrow[^\n]*full completion/i,
+      'forge Sweep scope contract item must cover aliases, non-code surfaces, decisions.md scoping, and anti-narrowing'
+    );
+
+    const proveMd = read('skills/prove/SKILL.md');
+    const proveGate = proveMd.match(/## 1\. Hard Claim Gate([\s\S]*?)## 2\./)?.[1] || '';
+    const exhaustiveLine = proveGate.split('\n').find((line) => /Exhaustive claims/i.test(line)) || '';
+    assert.ok(exhaustiveLine, 'prove section 1 must define an Exhaustive claims rule');
+    assert.match(
+      exhaustiveLine,
+      /term\/alias[^\n]*embedded media\/screenshots[^\n]*sampling 1 of N[^\n]*N[-−]1[^\n]*unverified[^\n]*100% `proven`/i,
+      'prove Exhaustive claims item must require full term/media sweeps and label unsampled N-1 surfaces unverified'
+    );
+    const renderedMediaLine = proveGate.split('\n').find((line) => /Rendered-media & ready-state proof/i.test(line)) || '';
+    assert.ok(renderedMediaLine, 'prove section 1 must define a Rendered-media & ready-state proof rule');
+    assert.match(
+      renderedMediaLine,
+      /finish rendering[^\n]*fullPage[^\n]*viewport crop[^\n]*unverified[^\n]*skeleton[^\n]*stale branding[^\n]*failed/i,
+      'prove Rendered-media rule must label viewport crops unverified and loading skeletons / stale branding failed'
+    );
+
+    const verdictMd = read('skills/verdict/SKILL.md');
+    const residualAnchor = '4-residual--asset-parity-audit-renames-rebrands--migrations';
+    assert.ok(
+      verdictMd.includes(`./references/review-rubric.md#${residualAnchor}`),
+      `verdict SKILL.md must link review-rubric.md#${residualAnchor}`
+    );
+    const rubricMd = read('skills/verdict/references/review-rubric.md');
+    const headingMatch = rubricMd.match(/^## (4\. Residual & Asset-Parity Audit \(Renames, Rebrands & Migrations\))$/m);
+    assert.ok(headingMatch, 'review-rubric.md must keep the exact section 4 heading matching the verdict anchor');
+    const slugify = (heading) => heading.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
+    assert.equal(slugify(headingMatch[1]), residualAnchor, 'review-rubric.md section 4 heading slug must match verdict link anchor');
+    const residualSec = rubricMd.match(/## 4\. Residual & Asset-Parity Audit \(Renames, Rebrands & Migrations\)[\s\S]*$/)?.[0] || '';
+    assert.match(residualSec, /inspect \*\*outside the diff\*\*/i);
+    assert.match(residualSec, /^1\. \*\*Legacy terms & aliases:\*\*[^\n]*sibling legacy aliases/m);
+    assert.match(residualSec, /^2\. \*\*Copy\/caption vs\. static-media parity:\*\*[^\n]*unchanged old-brand screenshots/m);
+    assert.match(residualSec, /^3\. \*\*Replacement-map & AST completeness:\*\*[^\n]*self-preserving[^\n]*skipped AST/m);
+
+    const launchMd = read('skills/launch/SKILL.md');
+    assert.match(
+      launchMd,
+      /Stale-Docs Audit[^\n]*DB\/CMS doc sync scripts[^\n]*static doc screenshots[^\n]*user-facing release notes/i,
+      'launch SKILL.md must extend Stale-Docs Audit to DB/CMS docs, static screenshots, and user-facing release notes'
+    );
+    const templatesMd = read('skills/launch/references/release-templates.md');
+    const pageCheckSec = templatesMd.match(/### Post-Deploy Page Check([\s\S]*?)## 3\./)?.[1] || '';
+    assert.match(pageCheckSec, /^- \*\*Pages:\*\*[^\n]*automated sweep across all N pages[^\n]*unverified/m);
+    assert.match(pageCheckSec, /^- \*\*Capture:\*\*[^\n]*finish rendering[^\n]*fullPage: true/m);
+    assert.match(pageCheckSec, /`proven`[^\n]*zero blank loading skeletons[^\n]*stale branding/i);
+    assert.match(pageCheckSec, /`failed`[^\n]*blank\/unrendered rich blocks[^\n]*stale branding/i);
+    assert.match(pageCheckSec, /`unverified`[^\n]*partial viewport crop[^\n]*N[-−]1 `unverified`/i);
+
+    const staleDocsSec = templatesMd.match(/## 4\. Stale-Docs Audit[\s\S]*$/)?.[0] || '';
+    assert.match(staleDocsSec, /DB\/CMS-backed doc sync or seed scripts[^\n]*static doc screenshots[^\n]*user-facing in-app release notes/i);
+    assert.match(staleDocsSec, /immutable changelog history[^\n]*live user-facing in-app/i);
+    assert.match(staleDocsSec, /^- \*\*Output format:\*\*[^\n]*`file:line` or asset\/surface/m);
+  });
+
 }

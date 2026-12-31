@@ -13,7 +13,7 @@ Read [review-rubric.md](./references/review-rubric.md) for the blast-radius proo
 
 1. Resolve the exact diff: what the user named (branch, PR, commit range `git diff --merge-base <ref>`, or files), else uncommitted changes, else the last commit. Confirm the diff is non-empty before proceeding.
 2. **Anti-anchoring & independent context:** prefer a **fresh, independent reviewer context** (separate subagent or worker whose kickoff starts with `Read ../ask-hanster/references/worker.md before anything else.`) for high-impact changes, releases, or benchmarks so author confirmation bias does not hide obvious defects. Read the spec/ticket (if any) and the raw diff **before** reading the author's PR summary or explanation, and write down 2–4 concrete ways this change could break.
-3. **Read connected code outside the diff:** trace callers of every changed signature, return type, or behavior; read callees, related tests, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, and `GLOSSARY.md`.
+3. **Read connected code outside the diff:** trace callers of every changed signature, return type, or behavior; read callees, related tests, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, and `GLOSSARY.md`. For renames, rebrands, or migrations, also run the **Residual & Asset-Parity Audit** outside the diff per [review-rubric.md](./references/review-rubric.md#4-residual--asset-parity-audit-renames-rebrands--migrations).
 4. **State assumed load:** infer from the repo (README, deploy/queue config) whether this runs for one local user or many concurrent users/processes, and state that assumption in the report.
 
 ## 2. Evaluate Two Separate Axes (Keep Verdicts Unmerged)
