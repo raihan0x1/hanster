@@ -22,7 +22,7 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
   - **Copyright:** `Copyright (c) 2026 Lauren Tan`
   - **Synthesized concepts:** Compare repeated user corrections with known lessons (`ruminate`) and review memories against current skills and checks (`meditate`). Rewritten for the opt-in project retrospective in `skills/evolve/`. No upstream scripts or text copied. License checked 2026-12-31 (MIT).
 - **`janestreet/agent_skills` (`socratic-tutor`)** — https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md
-  - **Copyright:** `Copyright (c) 2026 Jane Street Group, LLC <opensource-contacts@janestreet.com>`
+  - **Copyright:** `Copyright (c) 2026 Jane Street Group, LLC`
   - **Synthesized concepts:** Diagnostic placement, one-question-per-turn Socratic questioning, devil's advocate checks, spaced review, and copy-pasteable session state; rewritten in Hanster's own words and paired with adaptive worked-example fading in `skills/dojo/SKILL.md` (no upstream text copied). License checked 2026-12-31 (MIT).
 - **`cursor/plugins` (`pstack`)** — https://github.com/cursor/plugins/tree/main/pstack
   - **Copyright:** `Copyright (c) 2026 Lauren Tan (@poteto) / Cursor`
