@@ -115,13 +115,16 @@ assert.equal(fileUrlCheck.code, 0, 'page-check must accept file:// URLs');
 assert.equal(fileUrlCheck.verdict, 'PASS');
 assert.equal(dirBlocked.code, 2, 'page-check must reject directory paths with exit 2');
 
-// Regression tests: landing hygiene (navbar search leak, duplicate hero copy, overlapping hero marks)
-const [dirtyLanding, cleanLanding] = await Promise.all([
+// Regression tests: landing hygiene + mid-scroll translucency, offscreen clip, cropped media advisory,
+// bottom reveal (matrix3d/CSS translate vs rotated/centered/disabled), and desktop->mobile live resize reflow.
+const wideSvgImg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#1e293b"/><text x="40" y="210" fill="#fff" font-size="48">Dashboard UI</text></svg>')}`;
+const heroSvgImg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#0f172a"/></svg>')}`;
+const [dirtyLanding, cleanLanding, dirtyMidScroll, cleanMidScroll] = await Promise.all([
   pageCheck('dirty-landing.html', `<style>*{margin:0;box-sizing:border-box}body{background:#fff;color:#111;font:16px sans-serif}
     header{position:fixed;top:0;left:0;right:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:#fff}
     main{padding-top:90px} .hero{position:relative;height:600px;padding:24px}
     .mark{position:absolute;left:400px;top:120px;width:160px;height:160px}</style>
-    <header><a href="/">Brand</a><button aria-label="Search docs">Search ⌘K</button></header>
+    <div id="root"><nav style="position:fixed;top:0;left:0;right:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:#fff"><a href="/">Brand</a><button aria-label="Search docs">Search ⌘K</button></nav></div>
     <main><section class="hero"><h1>Product</h1>
       <p>Every data workflow aligned in one place.</p>
       <p>Every data workflow aligned in one place.</p>
@@ -131,27 +134,15 @@ const [dirtyLanding, cleanLanding] = await Promise.all([
   pageCheck('clean-landing.html', `<style>*{margin:0;box-sizing:border-box}body{background:#fff;color:#111;font:16px sans-serif}
     header{position:fixed;top:0;left:0;right:0;height:64px;display:flex;align-items:center;gap:16px;padding:0 24px;background:#fff}
     main{padding-top:90px} .hero{position:relative;height:600px;padding:24px}
-    .bg{position:absolute;inset:0;width:100%;height:100%}
+    .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     .mark{position:relative;width:120px;height:120px}</style>
     <header><a href="/">Brand</a><a href="/docs">Docs</a></header>
     <main><section class="hero">
-      <svg class="bg" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="#f3efe7"/></svg>
-      <h1>Product</h1>
-      <p>Every data workflow aligned in one place.</p>
+      <img class="bg" src="${heroSvgImg}" alt="Roastery coffee counter">
+      <h1 style="position:relative;color:#fff">Product</h1>
+      <p style="position:relative;color:#fff">Every data workflow aligned in one place.</p>
       <svg class="mark" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="#b45309"/></svg>
     </section></main>`, '--landing'),
-]);
-assert(reviewed(dirtyLanding, 'landing-navbar-search'), 'landing header search chrome passed');
-assert(reviewed(dirtyLanding, 'duplicate-hero-copy'), 'duplicate hero slogan passed');
-assert(reviewed(dirtyLanding, 'overlapping-hero-visuals'), 'overlapping hero SVGs at load passed');
-assert(!reviewed(cleanLanding, 'landing-navbar-search'), 'clean landing header false-positived search');
-assert(!reviewed(cleanLanding, 'duplicate-hero-copy'), 'unique hero slogan false-positived duplicate');
-assert(!reviewed(cleanLanding, 'overlapping-hero-visuals'), 'full-bleed backdrop behind hero mark false-positived overlap');
-
-// Regression tests: mid-scroll translucent stacked card bleed-through, offscreen clipped UI, cropped media aspect,
-// bottom clipped footer reveal, and desktop->mobile live resize reflow breakage.
-const wideSvgImg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#1e293b"/><text x="40" y="210" fill="#fff" font-size="48">Dashboard UI</text></svg>')}`;
-const [dirtyMidScroll, cleanMidScroll] = await Promise.all([
   pageCheck('dirty-midscroll.html', `<style>
     *{margin:0;box-sizing:border-box}
     body{background:#fff;color:#111;font:16px sans-serif}
@@ -159,54 +150,63 @@ const [dirtyMidScroll, cleanMidScroll] = await Promise.all([
     .sliced{position:relative;left:-60px;width:200px;background:#111;color:#fff;padding:8px}
     .stack{position:relative;height:900px;margin-top:40px}
     .card{position:sticky;top:60px;width:320px;height:260px;padding:20px;background:#facc15;color:#111;border:1px solid #111}
-    .card.dim{opacity:0.88}
-    .card.front{margin-top:120px;background:#fb923c;opacity:0.88}
+    .card.front{margin-top:120px;background:#fb923c;opacity:0.88;z-index:2}
     .shot{width:220px;height:220px;object-fit:cover;display:block;margin:24px}
     footer{padding:40px 24px;background:#111;color:#fff}
     .wm{overflow:hidden;height:60px;font-size:48px}
-    .wm span{display:inline-block;transform:translateY(-48px)}
+    .wm span{display:inline-block;translate:0 -48px}
   </style>
   <main>
-    <section class="wrap"><div class="sliced">FLOW ETL PIPELINE</div><img class="shot" src="${wideSvgImg}" alt="Product Flow Dashboard"></section>
+    <section class="wrap"><div class="sliced">FLOW ETL PIPELINE</div><img class="shot" src="${wideSvgImg}" alt="Product Flow Dashboard"><div class="pin-spacer" id="pin"></div></section>
     <section class="stack">
-      <article class="card dim"><h2>First Folder Card</h2><p>Visible stacked content behind the front card.</p></article>
-      <article class="card front"><h2>Second Folder Card</h2><p>Semi-transparent card bleeding text underneath.</p></article>
+      <article class="card"><h2>First Folder Card</h2><p>Visible stacked content behind the front card.</p></article>
+      <article class="card front"><h2>Second Folder Card</h2><p>Semi-transparent front card bleeding text underneath.</p></article>
     </section>
   </main>
   <footer><div class="wm"><span>BRAND</span></div></footer>
-  <script>addEventListener('resize', () => { if (innerWidth < 500) document.body.style.width = '760px'; });</script>`, '--landing'),
+  <script>addEventListener('resize', () => { if (innerWidth < 500) { document.body.style.width = '760px'; document.getElementById('pin').style.width = '1440px'; } });</script>`, '--landing'),
   pageCheck('clean-midscroll.html', `<style>
     *{margin:0;box-sizing:border-box}
     body{background:#fff;color:#111;font:16px sans-serif}
-    .wrap{padding:24px}
+    .wrap{overflow-x:hidden;padding:24px}
+    .bleed{margin-inline:-40px;padding-inline:64px;background:oklch(0.95 0 0 / 0)}
     .scroller{overflow-x:auto;display:flex;gap:12px}
     .scroller div{min-width:280px;padding:12px;background:#f4f4f5}
     .stack{position:relative;height:900px;margin-top:40px}
-    .card{position:sticky;top:60px;width:320px;height:260px;padding:20px;background:#facc15;color:#111;border:1px solid #111;filter:brightness(0.92)}
-    .card.front{margin-top:120px;background:#fb923c;filter:none}
+    .card{position:sticky;top:60px;width:320px;height:260px;padding:20px;background:#facc15;color:#111;border:1px solid #111;opacity:0.86;z-index:1}
+    .card.front{margin-top:120px;background:#fb923c;opacity:1;z-index:2}
     .shot{width:320px;height:160px;object-fit:contain;display:block;margin:24px}
-    footer{padding:40px 24px;background:#111;color:#fff}
+    footer{position:relative;overflow:hidden;padding:56px 24px 40px;background:#111;color:#fff}
     .wm{overflow:hidden;height:60px;font-size:48px}
     .wm span{display:inline-block;transform:translateY(0)}
+    .badge{display:inline-block;transform:rotate(-35deg);margin:12px}
+    .centered{position:absolute;left:50%;top:12px;width:200px;text-align:center;transform:translateX(-50%)}
   </style>
   <main>
-    <section class="wrap"><div class="scroller"><div>Card One Content</div><div>Card Two Content</div><div>Card Three Content</div></div><img class="shot" src="${wideSvgImg}" alt="Product Flow Dashboard"></section>
+    <section class="wrap"><div class="bleed"><p>Full-bleed padded copy stays inside viewport</p></div><div class="scroller"><div>Card One Content</div><div>Card Two Content</div><div>Card Three Content</div></div><img class="shot" src="${wideSvgImg}" alt="Product Flow Dashboard"></section>
     <section class="stack">
-      <article class="card"><h2>First Folder Card</h2><p>Opaque stacked content dimmed with brightness.</p></article>
-      <article class="card front"><h2>Second Folder Card</h2><p>Opaque front card with zero bleed-through.</p></article>
+      <article class="card"><h2>Back Dimmed Card</h2><p>Dimmed card sitting behind an opaque front card.</p></article>
+      <article class="card front"><h2>Opaque Front Card</h2><p>Opaque front card covers back card cleanly.</p></article>
     </section>
   </main>
-  <footer><div class="wm"><span>BRAND</span></div></footer>`, '--landing'),
+  <footer><p class="centered">Centered footer bar</p><span class="badge">EST 2024</span><div class="wm"><span>BRAND</span></div><button disabled style="opacity:0.4;height:44px">Subscribe</button></footer>`, '--landing'),
 ]);
-assert(dirtyMidScroll.ids.has('translucent-overlap'), 'semi-transparent overlapping sticky cards passed');
+assert(reviewed(dirtyLanding, 'landing-navbar-search'), 'SPA <div id="root"><nav> landing header search chrome passed');
+assert(reviewed(dirtyLanding, 'duplicate-hero-copy'), 'duplicate hero slogan passed');
+assert(reviewed(dirtyLanding, 'overlapping-hero-visuals'), 'overlapping hero SVGs at load passed');
+assert(!reviewed(cleanLanding, 'landing-navbar-search'), 'clean landing header false-positived search');
+assert(!reviewed(cleanLanding, 'duplicate-hero-copy'), 'unique hero slogan false-positived duplicate');
+assert(!reviewed(cleanLanding, 'overlapping-hero-visuals'), 'full-bleed hero image behind mark false-positived overlap');
+assert(!cleanLanding.ids.has('cropped-media-aspect') && !reviewed(cleanLanding, 'cropped-media-aspect'), 'full-bleed responsive hero photo must not fail cropped-media-aspect');
+assert(dirtyMidScroll.ids.has('translucent-overlap'), 'semi-transparent overlapping front sticky card passed');
 assert(dirtyMidScroll.ids.has('offscreen-clipped-element'), 'element sliced off viewport edge inside overflow:hidden passed');
-assert(dirtyMidScroll.ids.has('cropped-media-aspect'), '2:1 UI screenshot cropped to 1:1 with object-fit:cover passed');
-assert(dirtyMidScroll.ids.has('bottom-clipped-reveal'), 'footer wordmark stuck mid-transform inside overflow:hidden passed');
-assert(dirtyMidScroll.ids.has('responsive-reflow-break'), '1440px -> 390px live resize horizontal overflow passed');
-assert(!cleanMidScroll.ids.has('translucent-overlap'), 'opaque filter:brightness stacked cards false-positived translucent-overlap');
-assert(!cleanMidScroll.ids.has('offscreen-clipped-element'), 'intentional overflow-x:auto scroller false-positived offscreen-clipped-element');
+assert(reviewed(dirtyMidScroll, 'cropped-media-aspect'), '2:1 UI screenshot cropped to 1:1 with object-fit:cover missed review');
+assert(dirtyMidScroll.ids.has('bottom-clipped-reveal'), 'footer wordmark clipped via CSS translate inside overflow:hidden passed');
+assert(dirtyMidScroll.ids.has('responsive-reflow-break'), '1440px -> 390px live resize horizontal overflow & wide pin-spacer passed');
+assert(!cleanMidScroll.ids.has('translucent-overlap'), 'dimmed back card behind opaque front card false-positived translucent-overlap');
+assert(!cleanMidScroll.ids.has('offscreen-clipped-element'), 'negative-margin padded band or overflow-x:auto scroller false-positived offscreen-clipped-element');
 assert(!cleanMidScroll.ids.has('cropped-media-aspect') && !reviewed(cleanMidScroll, 'cropped-media-aspect'), 'object-fit:contain screenshot false-positived cropped-media-aspect');
-assert(!cleanMidScroll.ids.has('bottom-clipped-reveal'), 'settled footer wordmark false-positived bottom-clipped-reveal');
+assert(!cleanMidScroll.ids.has('bottom-clipped-reveal'), 'rotated/centered/disabled footer controls false-positived bottom-clipped-reveal');
 assert(!cleanMidScroll.ids.has('responsive-reflow-break'), 'clean responsive reflow false-positived responsive-reflow-break');
 
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
@@ -719,15 +719,16 @@ try {
 
     console.log('active control contrast separation (washed toggle vs crisp toggle/underline/sliding indicator) passed');
 
-    // 7. Monospace tracked-uppercase UI chrome ("mecha" AI slop) & HTML pill clouds (6+ static jargon badges)
+    // 7. Monospace tracked-uppercase UI chrome (including Next.js __JetBrains_Mono_ hash & ARIA grid allowlist)
+    // and HTML pill clouds (including <ul><li><span> vs vertical mobile lists)
     const mechaChrome = await activeCase(
       `<p class="kicker">Unified Data Platform</p>
        <span class="eyebrow">System Architecture</span>
        <div class="spine">Connections Overview</div>
        <small class="foot">Enterprise On-Prem Edition</small>`,
-      `.kicker,.eyebrow,.spine,.foot{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#17191c}`
+      `.kicker,.eyebrow,.spine,.foot{font-family:"__JetBrains_Mono_a1b2c3",ui-monospace,monospace;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#17191c}`
     );
-    assert(mechaChrome.issues.some((i) => i.id === 'mono-ui-chrome'), 'uppercase tracked monospace UI chrome passed');
+    assert(mechaChrome.issues.some((i) => i.id === 'mono-ui-chrome'), 'Next.js mangled uppercase tracked monospace UI chrome passed');
 
     const cleanSansAndCode = await activeCase(
       `<p class="kicker">Unified Data Platform</p>
@@ -735,31 +736,35 @@ try {
        <div class="spine">Connections Overview</div>
        <pre><code>SELECT * FROM ORDERS WHERE STATUS = 'OPEN'</code></pre>
        <kbd style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">CMD+K</kbd>
-       <table><tbody><tr><td style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">ACTIVE NODE</td></tr></tbody></table>`,
+       <table><tbody><tr><td style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">ACTIVE NODE</td></tr></tbody></table>
+       <div role="grid"><div role="row"><span role="columnheader" style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">SERVICE NAME</span><span role="columnheader" style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">LATENCY P95</span><span role="columnheader" style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">ERROR BUDGET</span></div></div>`,
       `.kicker,.eyebrow,.spine{font-family:sans-serif;font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:#17191c}`
     );
-    assert(!cleanSansAndCode.issues.some((i) => i.id === 'mono-ui-chrome'), 'proportional sans + code/table monospace false-positived mono-ui-chrome');
+    assert(!cleanSansAndCode.issues.some((i) => i.id === 'mono-ui-chrome'), 'proportional sans + code/table/ARIA grid monospace false-positived mono-ui-chrome');
 
     const pillCloud = await activeCase(
-      `<article class="card"><h2>Capabilities</h2><div class="pills">
-        <span>Zero-DB Stateless</span><span>OIDC Credentials</span><span>CSP Frame Policy</span>
-        <span>AES-256 Vault</span><span>Air-Gapped Drivers</span><span>FIFO GPU Queue</span><span>MCP 12 Tools</span>
-      </div></article>`,
-      `.pills{display:flex;flex-wrap:wrap;gap:6px}
-       .pills span{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:999px;border:1px solid #d4d4d8;background:#f4f4f5;font-size:12px}`
+      `<article class="card"><h2>Capabilities</h2><ul class="pills">
+        <li><span>Zero-DB Stateless</span></li><li><span>OIDC Credentials</span></li><li><span>CSP Frame Policy</span></li>
+        <li><span>AES-256 Vault</span></li><li><span>Air-Gapped Drivers</span></li><li><span>FIFO GPU Queue</span></li><li><span>MCP 12 Tools</span></li>
+      </ul></article>`,
+      `.pills{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0}
+       .pills li span{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:999px;border:1px solid #d4d4d8;background:#f4f4f5;font-size:12px}`
     );
-    assert(pillCloud.issues.some((i) => i.id === 'html-pill-cloud'), '7-pill jargon cloud passed');
+    assert(pillCloud.issues.some((i) => i.id === 'html-pill-cloud'), '7-pill semantic ul>li>span jargon cloud passed');
 
-    const trimmedHighlightsAndFilterBar = await activeCase(
-      `<article class="card"><h2>Capabilities</h2><div class="pills">
+    const trimmedHighlightsAndVerticalList = await activeCase(
+      `<article class="card" style="width:360px"><h2>Capabilities</h2><div class="pills">
         <span>PostgreSQL &amp; Warehouse</span><span>Encrypted Vault</span><span>GPU Slots</span><span>MCP Ready</span>
-      </div><div class="filters">
-        <button>All</button><button>SQL</button><button>BI</button><button>Maps</button><button>AI</button><button>GPU</button><button>SSO</button>
-      </div></article>`,
-      `.pills,.filters{display:flex;flex-wrap:wrap;gap:6px}
-       .pills span,.filters button{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:999px;border:1px solid #d4d4d8;background:#f4f4f5;font-size:12px}`
+      </div><ul class="rows">
+        <li>Connect SQL database cleanly</li><li>Run Prepare recipe transforms</li><li>Lock semantic KPI metrics</li>
+        <li>Publish interactive BI charts</li><li>Schedule automated workflows</li><li>Monitor GPU slot usage</li>
+      </ul></article>`,
+      `.pills{display:flex;flex-wrap:wrap;gap:6px}
+       .pills span{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:999px;border:1px solid #d4d4d8;background:#f4f4f5;font-size:12px}
+       .rows{display:flex;flex-direction:column;gap:8px;list-style:none;padding:0;margin:8px 0 0}
+       .rows li{display:flex;align-items:center;height:40px;width:330px;padding:0 12px;border-radius:8px;border:1px solid #d4d4d8;background:#f4f4f5;font-size:13px}`
     );
-    assert(!trimmedHighlightsAndFilterBar.issues.some((i) => i.id === 'html-pill-cloud'), '4-item highlight strip or interactive filter bar false-positived html-pill-cloud');
+    assert(!trimmedHighlightsAndVerticalList.issues.some((i) => i.id === 'html-pill-cloud'), '4-item highlight strip or stacked vertical mobile list false-positived html-pill-cloud');
     console.log('mono-ui-chrome and html-pill-cloud regression checks passed');
 
     await page.close();

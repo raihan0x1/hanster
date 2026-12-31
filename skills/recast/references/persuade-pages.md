@@ -66,6 +66,6 @@ Bundle tools and [photos](./photos.md) locally; keep controls and text in the DO
 node <skill-dir>/scripts/page-check.mjs index.html --landing
 ```
 
-Fix every failure (`mono-ui-chrome`, `html-pill-cloud`, etc.). Reviews (`empty-area`, `one-ground`, `still-page`, `dead-press`, `landing-navbar-search`, `duplicate-hero-copy`, `overlapping-hero-visuals`) need a fix or stated reason. Then test primary flows at both widths.
+Fix every failure (`mono-ui-chrome`, `html-pill-cloud`, etc.). Reviews (`empty-area`, `one-ground`, `still-page`, `dead-press`, `landing-navbar-search`, `duplicate-hero-copy`, `overlapping-hero-visuals`, `cropped-media-aspect`) need a fix or stated reason. Then test primary flows at both widths.
 
 *License: see [`LICENSE`](../../../LICENSE) and [`NOTICE.md`](../../../NOTICE.md).*
