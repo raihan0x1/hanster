@@ -1,5 +1,5 @@
 interface:
   display_name: "Evolve"
-  short_description: "Convert recurring mistakes into structural gates, prune prose bloat, or draft/update a personal <handle>-mode working-style skill."
+  short_description: "Review past sessions and memories, turn repeated mistakes into checks, trim rules, or draft a personal working-style skill."
 policy:
   allow_implicit_invocation: false

@@ -9,6 +9,29 @@ import { checkSuite } from '../check-suite.mjs';
 import { detectTools, formatReport, readCodexQuota, recommend } from '../../skills/ask-hanster/scripts/model-router.mjs';
 
 export async function runSuiteContractTests({ test, REPO_ROOT }) {
+  await test('evolve reviews project history and memory through optional read-only reports', () => {
+    const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
+    const evolveSkill = readFileSync(join(REPO_ROOT, 'skills/evolve/SKILL.md'), 'utf8');
+    const notice = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
+    assert.ok(evolveSkill.includes('./references/retrospective.md'), 'Evolve must link the optional project retrospective');
+    const retro = readFileSync(join(REPO_ROOT, 'skills/evolve/references/retrospective.md'), 'utf8');
+    for (const mode of ['ruminate', 'meditate']) {
+      assert.ok(askSkill.includes(`/evolve ${mode}`), `Route ${mode} through the existing orchestrator`);
+      assert.ok(evolveSkill.includes(`/evolve ${mode}`));
+      assert.ok(retro.includes(`<memory-cli> ${mode}`));
+    }
+    assert.match(retro, /memory_search.*--help/i);
+    assert.match(retro, /two distinct sessions/i);
+    assert.match(retro, /feedback.*one-off/i);
+    assert.match(retro, /same_title.*contradiction/i);
+    assert.match(retro, /pinned.*user/i);
+    assert.match(retro, /privacy.*do not.*(?:logs|transcripts)/i);
+    assert.match(retro, /explicit approval.*memory_save.*memory_update/i);
+    assert.match(retro, /memory_save.*`scope`.*`project`.*`project_id`/i);
+    assert.match(retro, /possibly_outdated.*quote.*now/i);
+    assert.match(notice, /poteto\/brainmaxxing.*\n.*Copyright \(c\) 2026 Lauren Tan.*\n.*ruminate.*meditate.*MIT/i);
+  });
+
   await test('brief contract: brief-contract.md, ask-hanster sharpen, phase-boundaries handoff, and slice template stay aligned without duplication', () => {
     const briefDoc = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/brief-contract.md'), 'utf8');
     for (const required of [
