@@ -23,11 +23,71 @@ const ANALYZER_SHELL_LONG_OPT_WITH_VALUE = new Set(['--rcfile', '--init-file']);
 const ANALYZER_WRAPPER_OPT_WITH_VALUE =
   /^-[A-Za-z]*[uUgCIa]$|^--(?:unset|chdir|user|group|signal|kill-after|max-args|max-procs|replace)$/;
 const ANALYZER_NPX_VALUE_FLAGS = new Set(['-p', '--package', '--node-arg', '--cache', '--userconfig', '--prefix']);
-const ANALYZER_RUNTIME_VALUE_FLAGS = new Set([
-  '-r', '--require', '--preload', '--import', '--conditions', '--input-type', '--loader', '--experimental-loader',
-  '-C', '--cwd', '--config', '--env-file', '--env-file-if-exists', '--ext', '-m', '-W', '-X', '-I',
-  '-c', '--cert', '--import-map', '--lock', '--tsconfig',
+const ANALYZER_BUNX_VALUE_FLAGS = new Set([
+  '-p', '--package', '--cwd', '--env-file', '--minimum-release-age', '--registry', '--ca', '--cafile',
 ]);
+const ANALYZER_NODE_VALUE_FLAGS = new Set([
+  '-r', '--require', '--import', '--conditions', '--input-type', '--loader', '--experimental-loader',
+  '-C', '--env-file', '--env-file-if-exists', '--watch-path', '--test-name-pattern', '--test-skip-pattern',
+  '--test-reporter', '--test-reporter-destination', '--test-concurrency', '--test-shard',
+  '--max-old-space-size', '--title', '--redirect-warnings', '--diagnostic-dir',
+  '--unhandled-rejections', '--dns-result-order', '--inspect-port', '--heapsnapshot-signal',
+  '--cpu-prof-dir', '--cpu-prof-name', '--heap-prof-dir', '--heap-prof-name',
+]);
+const ANALYZER_BUN_VALUE_FLAGS = new Set([
+  '--cwd', '--env-file', '-r', '--preload', '--require', '--import', '-F', '--filter', '--conditions',
+  '-d', '--define', '--loader', '--tsconfig-override', '--port', '--extension-order',
+  '--main-fields', '--origin', '--console-depth', '--dns-result-order', '--user-agent',
+  '--max-http-header-size', '--elide-lines', '--title', '--shell', '--drop',
+]);
+const ANALYZER_DENO_VALUE_FLAGS = new Set([
+  '-c', '--config', '--cert', '--import-map', '--ext', '-L', '--log-level',
+  '--seed', '--location', '--preload', '--require', '--conditions',
+  '--node-modules-linker', '--min-dep-age', '--inspect-publish-uid',
+]);
+const ANALYZER_DENOX_VALUE_FLAGS = new Set([
+  '-p', '--package', '-c', '--config', '--cert', '--import-map', '-L', '--log-level',
+  '--seed', '--location', '--preload', '--require', '--conditions',
+  '--node-modules-linker', '--min-dep-age', '--inspect-publish-uid',
+]);
+const ANALYZER_TSX_VALUE_FLAGS = new Set([
+  '-r', '--require', '--import', '--conditions', '--env-file', '--env-file-if-exists',
+  '--title', '--unhandled-rejections', '--dns-result-order', '--max-old-space-size',
+]);
+const ANALYZER_DENO_OPTIONAL_VALUE_FLAGS = new Set(['--lock']);
+const ANALYZER_TSX_OPTIONAL_VALUE_FLAGS = new Set(['--tsconfig']);
+const ANALYZER_PYTHON_VALUE_FLAGS = new Set(['-W', '-X', '--check-hash-based-pycs']);
+const ANALYZER_RUBY_VALUE_FLAGS = new Set([
+  '-I', '-r', '-C', '-E', '--encoding', '--external-encoding', '--internal-encoding',
+]);
+const ANALYZER_PERL_VALUE_FLAGS = new Set(['-I']);
+const ANALYZER_VALUE_FLAGS_BY_RUNTIME = {
+  node: ANALYZER_NODE_VALUE_FLAGS,
+  bun: ANALYZER_BUN_VALUE_FLAGS,
+  deno: ANALYZER_DENO_VALUE_FLAGS,
+  tsx: ANALYZER_TSX_VALUE_FLAGS,
+  python: ANALYZER_PYTHON_VALUE_FLAGS,
+  python3: ANALYZER_PYTHON_VALUE_FLAGS,
+  ruby: ANALYZER_RUBY_VALUE_FLAGS,
+  perl: ANALYZER_PERL_VALUE_FLAGS,
+};
+const ANALYZER_OPTIONAL_VALUE_FLAGS_BY_RUNTIME = {
+  deno: ANALYZER_DENO_OPTIONAL_VALUE_FLAGS,
+  tsx: ANALYZER_TSX_OPTIONAL_VALUE_FLAGS,
+};
+const ANALYZER_BUN_NON_EXEC_SUBCOMMANDS = new Set([
+  'install', 'i', 'add', 'a', 'remove', 'rm', 'update', 'audit', 'dedupe', 'prune', 'outdated',
+  'link', 'unlink', 'publish', 'patch', 'patch-commit', 'pm', 'info', 'why',
+  'build', 'compile', 'check', 'lint', 'fmt',
+  'init', 'create', 'c', 'upgrade', 'completions', 'help', 'ci', 'feedback', 'login', 'logout', 'whoami', 'pack', 'discord',
+]);
+const ANALYZER_DENO_KNOWN_SUBCOMMANDS = new Set([
+  'run', 'eval', 'test', 'x', 'task', 'bench', 'bundle', 'cache', 'check', 'compile', 'completions',
+  'coverage', 'doc', 'fmt', 'info', 'init', 'install', 'jupyter', 'lint', 'lsp', 'outdated',
+  'publish', 'remove', 'repl', 'serve', 'uninstall', 'upgrade', 'vendor', 'add', 'help', 'clean', 'audit', 'approve-scripts',
+]);
+const ANALYZER_BUN_SCRIPT_RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const ANALYZER_BARE_PKG_SCRIPT_RE = /^[A-Za-z0-9_:@-]+$/;
 const ANALYZER_SSH_VALUE_FLAGS = new Set([
   '-B', '-b', '-c', '-D', '-E', '-e', '-F', '-I', '-i', '-J', '-L', '-l',
   '-m', '-O', '-o', '-P', '-p', '-Q', '-R', '-S', '-W', '-w',
@@ -55,8 +115,8 @@ const ANALYZER_NON_EXEC_HEREDOC_CMDS = new Set([
   'tr', 'cut', 'head', 'tail', 'pgrep', 'pkill', 'echo', 'printf',
 ]);
 const ANALYZER_NON_EXEC_HEREDOC_EXT_RE = /\.(?:md|markdown|txt|rst|json|ya?ml|toml|csv|html?|css|svg|xml)$/i;
-const ANALYZER_SCRIPT_EXT_RE = /\.(?:sh|bash|zsh|ksh|dash|fish|ps1|psm1|cmd|bat|[cm]?js|[cm]?tsx?|py|rb|pl)$/i;
-const ANALYZER_CODE_EXT_RE = /\.(?:[cm]?js|[cm]?tsx?|py|rb|pl)$/i;
+const ANALYZER_SCRIPT_EXT_RE = /\.(?:sh|bash|zsh|ksh|dash|fish|ps1|psm1|cmd|bat|[cm]?jsx?|[cm]?tsx?|py|rb|pl)$/i;
+const ANALYZER_CODE_EXT_RE = /\.(?:[cm]?jsx?|[cm]?tsx?|py|rb|pl)$/i;
 const ANALYZER_CODE_SHEBANG_RE = /^#![^\n]*\b(?:node|bun|deno|tsx|python3?|ruby|perl)\b/;
 const ANALYZER_SYSTEM_BIN_PREFIX_RE = /^(?:\/(?:usr\/(?:local\/)?)?s?bin\/|\/opt\/homebrew\/bin\/)/;
 const ANALYZER_IGNORE_DEV_PATH_RE = /^\/dev\/(?:null|stdout|stderr|tty|stdin|fd\/\d+)$/;
@@ -612,7 +672,18 @@ function makeUnwrapped(rawToken, rawCmd, cmd, rawArgs, wrappers, envMeta = null)
   };
 }
 
-function unwrapPackageRunner(rawArgs, wrappers, envMeta = null) {
+function consumesRuntimeFlagValue(rawArgs, idx, arg, valueFlags, optionalValueFlags = null) {
+  if (arg.includes('=')) return false;
+  if (valueFlags && valueFlags.has(arg)) return true;
+  if (optionalValueFlags && optionalValueFlags.has(arg) && idx + 1 < rawArgs.length) {
+    const next = unquoteShellWord(rawArgs[idx + 1]);
+    return Boolean(next) && !next.startsWith('-');
+  }
+  return false;
+}
+
+function unwrapPackageRunner(rawArgs, wrappers, envMeta = null, options = {}) {
+  const { valueFlags = ANALYZER_NPX_VALUE_FLAGS, optionalValueFlags = null, allowDashCShell = true } = options;
   let i = 0;
   while (i < rawArgs.length) {
     const arg = unquoteShellWord(rawArgs[i]);
@@ -620,13 +691,13 @@ function unwrapPackageRunner(rawArgs, wrappers, envMeta = null) {
       i++;
       break;
     }
-    if ((arg === '-c' || arg === '--call') && rawArgs[i + 1]) {
+    if (allowDashCShell && (arg === '-c' || arg === '--call') && rawArgs[i + 1]) {
       return makeUnwrapped('sh', 'sh', 'sh', ['-c', rawArgs[i + 1]], wrappers, envMeta);
     }
-    if (arg.startsWith('--call=')) {
+    if (allowDashCShell && arg.startsWith('--call=')) {
       return makeUnwrapped('sh', 'sh', 'sh', ['-c', arg.slice('--call='.length)], wrappers, envMeta);
     }
-    if (ANALYZER_NPX_VALUE_FLAGS.has(arg)) {
+    if (consumesRuntimeFlagValue(rawArgs, i, arg, valueFlags, optionalValueFlags)) {
       i += 2;
       continue;
     }
@@ -639,7 +710,8 @@ function unwrapPackageRunner(rawArgs, wrappers, envMeta = null) {
   if (i >= rawArgs.length) return null;
   const rawToken = rawArgs[i];
   const rawPkg = unquotePathWord(rawToken);
-  return makeUnwrapped(rawToken, rawPkg, normalizeBinName(stripPackageVersion(rawPkg)), rawArgs.slice(i + 1), wrappers, envMeta);
+  const pkgName = rawPkg.replace(/^npm:/i, '');
+  return makeUnwrapped(rawToken, pkgName, normalizeBinName(stripPackageVersion(pkgName)), rawArgs.slice(i + 1), wrappers, envMeta);
 }
 
 function quoteEnvSplitToken(text, hasEnvVarExp) {
@@ -1178,7 +1250,12 @@ export function unwrapSegment(cleanWords, assignmentsOut = null, envMetaOut = nu
 
     if (ANALYZER_NPX_BINS.has(tok)) {
       wrappers.push(tok);
-      return unwrapPackageRunner(rawTokens.slice(i + 1), wrappers, envMeta);
+      return unwrapPackageRunner(
+        rawTokens.slice(i + 1),
+        wrappers,
+        envMeta,
+        tok === 'bunx' ? { valueFlags: ANALYZER_BUNX_VALUE_FLAGS, allowDashCShell: false } : {}
+      );
     }
     if (tok === 'pnpm' || tok === 'yarn') {
       let subIdx = i + 1;
@@ -1195,6 +1272,110 @@ export function unwrapSegment(cleanWords, assignmentsOut = null, envMetaOut = nu
       if (sub === 'exec' || sub === 'x') {
         wrappers.push(`npm ${sub}`);
         return unwrapPackageRunner(rawTokens.slice(subIdx + 1), wrappers, envMeta);
+      }
+    }
+    if (tok === 'bun') {
+      let subIdx = i + 1;
+      while (subIdx < rawTokens.length) {
+        const a = unquoteShellWord(rawTokens[subIdx]);
+        if (!a.startsWith('-')) break;
+        if (a === '--' || /^-[ep]/.test(a) || a === '--eval' || a === '--print' || /^--(?:eval|print)=/.test(a)) {
+          subIdx = rawTokens.length;
+          break;
+        }
+        subIdx += !a.includes('=') && ANALYZER_BUN_VALUE_FLAGS.has(a) ? 2 : 1;
+      }
+      const sub = subIdx < rawTokens.length ? unquoteShellWord(rawTokens[subIdx]) : '';
+      if (sub === 'x') {
+        wrappers.push('bun x');
+        return unwrapPackageRunner(rawTokens.slice(subIdx + 1), wrappers, envMeta, {
+          valueFlags: ANALYZER_BUNX_VALUE_FLAGS,
+          allowDashCShell: false,
+        });
+      }
+      if (sub === 'exec') {
+        let execIdx = subIdx + 1;
+        if (execIdx < rawTokens.length && unquoteShellWord(rawTokens[execIdx]) === '--') execIdx++;
+        const rest = rawTokens.slice(execIdx);
+        const firstRaw = rest[0] || '';
+        const first = firstRaw ? unquoteShellWord(firstRaw) : '';
+        if (rest.length && first !== '--help' && first !== '-h') {
+          wrappers.push('bun exec');
+          const firstExp = analyzeWordExpansion(firstRaw);
+          if (rest.length === 1 || /[\s;|&<>()`$'"!]/.test(first) || firstExp.hasCmdSubst || firstExp.hasVarExp) {
+            return makeUnwrapped('sh', 'sh', 'sh', ['-c', firstRaw], wrappers, envMeta);
+          }
+          i = execIdx;
+          continue;
+        }
+      }
+    }
+    if (tok === 'deno') {
+      let subIdx = i + 1;
+      while (subIdx < rawTokens.length) {
+        const a = unquoteShellWord(rawTokens[subIdx]);
+        if (a === '--') {
+          subIdx++;
+          break;
+        }
+        if (!a.startsWith('-')) break;
+        subIdx += consumesRuntimeFlagValue(
+          rawTokens,
+          subIdx,
+          a,
+          ANALYZER_DENO_VALUE_FLAGS,
+          ANALYZER_DENO_OPTIONAL_VALUE_FLAGS
+        )
+          ? 2
+          : 1;
+      }
+      const sub = subIdx < rawTokens.length ? unquoteShellWord(rawTokens[subIdx]) : '';
+      if (sub === 'x') {
+        wrappers.push('deno x');
+        return unwrapPackageRunner(rawTokens.slice(subIdx + 1), wrappers, envMeta, {
+          valueFlags: ANALYZER_DENOX_VALUE_FLAGS,
+          optionalValueFlags: ANALYZER_DENO_OPTIONAL_VALUE_FLAGS,
+          allowDashCShell: false,
+        });
+      }
+      if (sub === 'run' || /^npm:/i.test(sub)) {
+        let j = sub === 'run' ? subIdx + 1 : subIdx;
+        while (j < rawTokens.length) {
+          const a = unquoteShellWord(rawTokens[j]);
+          if (a === '--') {
+            j++;
+            break;
+          }
+          if (a.startsWith('-')) {
+            j += consumesRuntimeFlagValue(
+              rawTokens,
+              j,
+              a,
+              ANALYZER_DENO_VALUE_FLAGS,
+              ANALYZER_DENO_OPTIONAL_VALUE_FLAGS
+            )
+              ? 2
+              : 1;
+            continue;
+          }
+          break;
+        }
+        if (j < rawTokens.length) {
+          const rawTarget = rawTokens[j];
+          const target = unquotePathWord(rawTarget);
+          if (/^npm:/i.test(target)) {
+            const rawPkg = target.slice(4);
+            wrappers.push('deno run npm');
+            return makeUnwrapped(
+              rawTarget,
+              rawPkg,
+              normalizeBinName(stripPackageVersion(rawPkg)),
+              rawTokens.slice(j + 1),
+              wrappers,
+              envMeta
+            );
+          }
+        }
       }
     }
     break;
@@ -1349,13 +1530,77 @@ function findShellScriptArg(rawArgs) {
   return null;
 }
 
-// Parses code-runtime arguments (node, bun, deno, tsx, python/python3, ruby, perl) into inline eval or script file info.
+function collectTestRunnerFiles(
+  cmd,
+  rawArgs,
+  startIdx,
+  valueFlags,
+  optionalValueFlags = null,
+  runtimeCwd = '',
+  dynamicCwd = ''
+) {
+  const files = [];
+  let afterDashDash = false;
+  let cwd = runtimeCwd;
+  let dynCwd = dynamicCwd;
+  for (let j = startIdx; j < rawArgs.length; j++) {
+    const a = unquoteShellWord(rawArgs[j]);
+    if (!afterDashDash) {
+      if (a === '--') {
+        afterDashDash = true;
+        continue;
+      }
+      if (cmd === 'bun') {
+        if (a === '--cwd' && j + 1 < rawArgs.length) {
+          const rawDir = rawArgs[j + 1];
+          const exp = analyzeWordExpansion(rawDir);
+          if (exp.hasCmdSubst || exp.hasVarExp) dynCwd = rawDir;
+          else cwd = unquotePathWord(rawDir);
+          j++;
+          continue;
+        }
+        if (a.startsWith('--cwd=')) {
+          const eqIdx = rawArgs[j].indexOf('=');
+          const rawVal = eqIdx >= 0 ? rawArgs[j].slice(eqIdx + 1) : '';
+          const exp = analyzeWordExpansion(rawVal);
+          if (exp.hasCmdSubst || exp.hasVarExp) dynCwd = rawVal;
+          else cwd = unquotePathWord(rawVal);
+          continue;
+        }
+      }
+      if (a.startsWith('-')) {
+        if (consumesRuntimeFlagValue(rawArgs, j, a, valueFlags, optionalValueFlags)) j++;
+        continue;
+      }
+    }
+    files.push({ rawFile: rawArgs[j], file: unquotePathWord(rawArgs[j]) });
+  }
+  return { kind: 'test-runner', files, cwd, dynamicCwd: dynCwd };
+}
+
+// Parses code-runtime arguments (node, bun, deno, tsx, python/python3, ruby, perl) into inline eval, script file, test-runner, or non-exec subcommand info.
 export function findRuntimeScriptArg(cmd, rawArgs) {
+  const valueFlags = ANALYZER_VALUE_FLAGS_BY_RUNTIME[cmd] || new Set();
+  const optionalValueFlags = ANALYZER_OPTIONAL_VALUE_FLAGS_BY_RUNTIME[cmd] || null;
   let i = 0;
   if (cmd === 'deno') {
-    const sub = rawArgs[0] ? unquoteShellWord(rawArgs[0]) : '';
+    while (i < rawArgs.length) {
+      const a = unquoteShellWord(rawArgs[i]);
+      if (a === '--help' || a === '-h' || a === '--version' || a === '-V') {
+        return { kind: 'subcommand', subcommand: a };
+      }
+      if (a === '--') {
+        i++;
+        break;
+      }
+      if (!a.startsWith('-')) break;
+      if (consumesRuntimeFlagValue(rawArgs, i, a, valueFlags, optionalValueFlags)) i++;
+      i++;
+    }
+    if (i >= rawArgs.length) return null;
+    const sub = unquoteShellWord(rawArgs[i]);
     if (sub === 'eval') {
-      for (let j = 1; j < rawArgs.length; j++) {
+      for (let j = i + 1; j < rawArgs.length; j++) {
         const a = unquoteShellWord(rawArgs[j]);
         if (a === '--') {
           return j + 1 < rawArgs.length
@@ -1363,49 +1608,194 @@ export function findRuntimeScriptArg(cmd, rawArgs) {
             : null;
         }
         if (a.startsWith('-')) {
-          if (ANALYZER_RUNTIME_VALUE_FLAGS.has(a)) j++;
+          if (consumesRuntimeFlagValue(rawArgs, j, a, valueFlags, optionalValueFlags)) j++;
           continue;
         }
         return { kind: 'eval', rawCode: rawArgs[j], code: a };
       }
       return null;
     }
-    if (sub !== 'run') return null;
-    i = 1;
+    if (sub === 'test') {
+      return collectTestRunnerFiles(cmd, rawArgs, i + 1, valueFlags, optionalValueFlags);
+    }
+    if (sub === 'run') {
+      i++;
+    } else if (sub === 'repl') {
+      return null;
+    } else if (ANALYZER_DENO_KNOWN_SUBCOMMANDS.has(sub)) {
+      return { kind: 'subcommand', subcommand: sub };
+    }
+    // Otherwise Deno 2.x implicit `deno [flags] <file-or-specifier>` falls through with `i` pointing at the target.
   }
+
+  let sawBunRun = false;
+  let sawTsxWatch = false;
+  let sawRubyPathSearch = false;
+  let runtimeCwd = '';
+  let dynamicCwd = '';
+  const evalParts = [];
+  const evalRawParts = [];
+  const finalizeMultiEval = () =>
+    evalParts.length ? { kind: 'eval', rawCode: evalRawParts.join('\n'), code: evalParts.join('\n') } : null;
 
   for (; i < rawArgs.length; i++) {
     const a = unquoteShellWord(rawArgs[i]);
     if (a === '--') {
-      return i + 1 < rawArgs.length
-        ? { kind: 'file', rawFile: rawArgs[i + 1], file: unquotePathWord(rawArgs[i + 1]), rest: rawArgs.slice(i + 2) }
-        : null;
+      if (evalParts.length) return finalizeMultiEval();
+      if (i + 1 >= rawArgs.length) return sawBunRun ? { kind: 'subcommand', subcommand: 'run' } : null;
+      if (unquoteShellWord(rawArgs[i + 1]) === '-') return null;
+      return {
+        kind: 'file',
+        rawFile: rawArgs[i + 1],
+        file: unquotePathWord(rawArgs[i + 1]),
+        rest: rawArgs.slice(i + 2),
+        cwd: runtimeCwd,
+        dynamicCwd,
+        isBunRun: sawBunRun,
+        isRubyPathSearch: sawRubyPathSearch,
+      };
     }
-    if ((cmd === 'node' || cmd === 'bun') && (/^-[ep]+$/.test(a) || a === '--eval' || a === '--print')) {
-      return i + 1 < rawArgs.length
-        ? { kind: 'eval', rawCode: rawArgs[i + 1], code: unquoteShellWord(rawArgs[i + 1]) }
-        : null;
-    }
-    if ((cmd === 'node' || cmd === 'bun') && /^--(?:eval|print)=/.test(a)) {
-      return { kind: 'eval', rawCode: rawArgs[i], code: a.slice(a.indexOf('=') + 1) };
-    }
-    if ((cmd === 'python' || cmd === 'python3') && a === '-c') {
-      return i + 1 < rawArgs.length
-        ? { kind: 'eval', rawCode: rawArgs[i + 1], code: unquoteShellWord(rawArgs[i + 1]) }
-        : null;
-    }
-    if ((cmd === 'ruby' || cmd === 'perl') && a === '-e') {
-      return i + 1 < rawArgs.length
-        ? { kind: 'eval', rawCode: rawArgs[i + 1], code: unquoteShellWord(rawArgs[i + 1]) }
-        : null;
-    }
-    if (a.startsWith('-')) {
-      if (!a.includes('=') && ANALYZER_RUNTIME_VALUE_FLAGS.has(a)) i++;
+    if ((cmd === 'node' || cmd === 'bun' || cmd === 'tsx') && (/^-[ep]+$/.test(a) || a === '--eval' || a === '--print')) {
+      if (i + 1 < rawArgs.length) {
+        evalRawParts.push(rawArgs[i + 1]);
+        evalParts.push(unquoteShellWord(rawArgs[i + 1]));
+        i++;
+      }
       continue;
     }
-    return { kind: 'file', rawFile: rawArgs[i], file: unquotePathWord(rawArgs[i]), rest: rawArgs.slice(i + 1) };
+    if ((cmd === 'node' || cmd === 'bun' || cmd === 'tsx') && /^--(?:eval|print)=/.test(a)) {
+      evalRawParts.push(rawArgs[i]);
+      evalParts.push(a.slice(a.indexOf('=') + 1));
+      continue;
+    }
+    if (cmd === 'bun' && /^-[ep]([\s\S]+)$/.test(a)) {
+      evalRawParts.push(rawArgs[i]);
+      evalParts.push(a.slice(2));
+      continue;
+    }
+    if (cmd === 'node') {
+      if (a === '--run' || a.startsWith('--run=') || a === '--check' || a === '-c') {
+        return { kind: 'subcommand', subcommand: a };
+      }
+      if (a === '--test') {
+        return collectTestRunnerFiles(cmd, rawArgs, i + 1, valueFlags, optionalValueFlags);
+      }
+    }
+    if (cmd === 'python' || cmd === 'python3') {
+      if (a === '-c' || /^-[bBdEhiIOPqsSuvVx]+c$/.test(a)) {
+        return i + 1 < rawArgs.length
+          ? { kind: 'eval', rawCode: rawArgs[i + 1], code: unquoteShellWord(rawArgs[i + 1]) }
+          : null;
+      }
+      const gluedPythonC = a.match(/^-[bBdEhiIOPqsSuvVx]*c([\s\S]+)$/);
+      if (gluedPythonC) {
+        return { kind: 'eval', rawCode: rawArgs[i], code: gluedPythonC[1] };
+      }
+      if (a === '-m' || /^-[bBdEhiIOPqsSuvVx]*m/.test(a)) {
+        return { kind: 'subcommand', subcommand: '-m' };
+      }
+    }
+    if (cmd === 'ruby') {
+      if (a === '-e' || /^-[adlnpsSvw]+e$/.test(a)) {
+        if (i + 1 < rawArgs.length) {
+          evalRawParts.push(rawArgs[i + 1]);
+          evalParts.push(unquoteShellWord(rawArgs[i + 1]));
+          i++;
+        }
+        continue;
+      }
+      const gluedRubyE = a.match(/^-[adlnpsSvw]*e([\s\S]+)$/);
+      if (gluedRubyE) {
+        evalRawParts.push(rawArgs[i]);
+        evalParts.push(gluedRubyE[1]);
+        continue;
+      }
+      if (a === '-c' || /^-[adlnpsvw]+c$/.test(a)) {
+        return { kind: 'subcommand', subcommand: a };
+      }
+      if (a === '-S' || /^-[adlnpsvw]+S$/.test(a)) {
+        sawRubyPathSearch = true;
+        continue;
+      }
+    }
+    if (cmd === 'perl') {
+      if (a === '-e' || a === '-E' || /^-[aclnpsStTuUwW]+[eE]$/.test(a)) {
+        if (i + 1 < rawArgs.length) {
+          evalRawParts.push(rawArgs[i + 1]);
+          evalParts.push(unquoteShellWord(rawArgs[i + 1]));
+          i++;
+        }
+        continue;
+      }
+      const gluedPerlE = a.match(/^-[aclnpsStTuUwW]*[eE]([\s\S]+)$/);
+      if (gluedPerlE) {
+        evalRawParts.push(rawArgs[i]);
+        evalParts.push(gluedPerlE[1]);
+        continue;
+      }
+    }
+    if (a === '-') {
+      return evalParts.length ? finalizeMultiEval() : null;
+    }
+    if (a.startsWith('-')) {
+      if (cmd === 'bun') {
+        if (a === '--cwd' && i + 1 < rawArgs.length) {
+          const rawDir = rawArgs[i + 1];
+          const exp = analyzeWordExpansion(rawDir);
+          if (exp.hasCmdSubst || exp.hasVarExp) dynamicCwd = rawDir;
+          else runtimeCwd = unquotePathWord(rawDir);
+          i++;
+          continue;
+        }
+        if (a.startsWith('--cwd=')) {
+          const eqIdx = rawArgs[i].indexOf('=');
+          const rawVal = eqIdx >= 0 ? rawArgs[i].slice(eqIdx + 1) : '';
+          const exp = analyzeWordExpansion(rawVal);
+          if (exp.hasCmdSubst || exp.hasVarExp) dynamicCwd = rawVal;
+          else runtimeCwd = unquotePathWord(rawVal);
+          continue;
+        }
+      }
+      if (consumesRuntimeFlagValue(rawArgs, i, a, valueFlags, optionalValueFlags)) i++;
+      continue;
+    }
+    if (evalParts.length) {
+      return finalizeMultiEval();
+    }
+    const file = unquotePathWord(rawArgs[i]);
+    if (cmd === 'bun' && !sawBunRun) {
+      if (a === 'run') {
+        sawBunRun = true;
+        continue;
+      }
+      if (a === 'test') {
+        return collectTestRunnerFiles(cmd, rawArgs, i + 1, valueFlags, optionalValueFlags, runtimeCwd, dynamicCwd);
+      }
+      if (a === 'repl') return null;
+      if (a === 'exec' || ANALYZER_BUN_NON_EXEC_SUBCOMMANDS.has(a)) {
+        return { kind: 'subcommand', subcommand: a };
+      }
+    }
+    if (cmd === 'tsx' && !sawTsxWatch && a === 'watch') {
+      sawTsxWatch = true;
+      continue;
+    }
+    if (cmd === 'deno' && /^jsr:/i.test(file)) {
+      return { kind: 'subcommand', subcommand: file };
+    }
+    return {
+      kind: 'file',
+      rawFile: rawArgs[i],
+      file,
+      rest: rawArgs.slice(i + 1),
+      cwd: runtimeCwd,
+      dynamicCwd,
+      isBunRun: sawBunRun,
+      isRubyPathSearch: sawRubyPathSearch,
+    };
   }
-  return null;
+  if (evalParts.length) return finalizeMultiEval();
+  return sawBunRun ? { kind: 'subcommand', subcommand: 'run' } : null;
 }
 
 // Unquotes a nested command argument (ssh, powershell -Command, cmd /c, iex) consistently across POSIX and Windows:
@@ -2011,7 +2401,12 @@ export function resolveScriptFile(
       continue;
     }
     if (!st.isFile()) {
-      lastFailure = { status: 'unreadable', path: candidate, reason: 'not a regular file' };
+      lastFailure = {
+        status: 'unreadable',
+        isDirectory: st.isDirectory(),
+        path: candidate,
+        reason: 'not a regular file',
+      };
       continue;
     }
     if (st.size === 0) {
@@ -2062,6 +2457,171 @@ export function resolveScriptFile(
   };
 }
 
+const ANALYZER_JS_REGEX_PREFIX_KW_RE =
+  /(?:^|[^A-Za-z0-9_$.])(?:return|throw|case|in|of|typeof|void|delete|await|yield|new|else|do)$/;
+
+// Advances past a single-, double-, backtick- (respecting `${...}`), or Python triple-quoted string literal.
+export function skipCodeStringForward(code, startIdx) {
+  const q = code[startIdx];
+  const isTriple = (q === "'" || q === '"') && code[startIdx + 1] === q && code[startIdx + 2] === q;
+  if (isTriple) {
+    let m = startIdx + 3;
+    while (m < code.length) {
+      if (code[m] === '\\') {
+        m += 2;
+        continue;
+      }
+      if (code[m] === q && code[m + 1] === q && code[m + 2] === q) return m + 2;
+      m++;
+    }
+    return code.length - 1;
+  }
+  let m = startIdx + 1;
+  while (m < code.length) {
+    if (code[m] === '\\') {
+      m += 2;
+      continue;
+    }
+    if (q === '`' && code[m] === '$' && code[m + 1] === '{') {
+      m += 2;
+      let brace = 1;
+      while (m < code.length && brace > 0) {
+        const c = code[m];
+        if (c === "'" || c === '"' || c === '`') {
+          m = skipCodeStringForward(code, m) + 1;
+          continue;
+        }
+        if (c === '{') brace++;
+        else if (c === '}') brace--;
+        m++;
+      }
+      continue;
+    }
+    if (code[m] === q) return m;
+    m++;
+  }
+  return code.length - 1;
+}
+
+// Returns the end index of a comment starting at `idx` (`//`, `/* */`, `<# #>`, or `#`), or -1 if not a comment.
+export function skipCodeCommentForward(code, idx, allowHashComment = true) {
+  const ch = code[idx];
+  const next = code[idx + 1];
+  if (ch === '/' && next === '/') {
+    const nl = code.indexOf('\n', idx + 2);
+    return nl < 0 ? code.length - 1 : nl;
+  }
+  if (ch === '/' && next === '*') {
+    const end = code.indexOf('*/', idx + 2);
+    return end < 0 ? code.length - 1 : end + 1;
+  }
+  if (ch === '<' && next === '#') {
+    const end = code.indexOf('#>', idx + 2);
+    return end < 0 ? code.length - 1 : end + 1;
+  }
+  if (ch === '#' && (allowHashComment || (idx === 0 && next === '!'))) {
+    const nl = code.indexOf('\n', idx + 1);
+    return nl < 0 ? code.length - 1 : nl;
+  }
+  return -1;
+}
+
+// Returns the closing `/` index when `slashIdx` starts a JS/TS regex literal, or -1 if it is division or JSX closing tag.
+export function skipJsRegexLiteralForward(code, slashIdx) {
+  if (code[slashIdx] !== '/' || code[slashIdx + 1] === '/' || code[slashIdx + 1] === '*') return -1;
+  let p = slashIdx - 1;
+  while (p >= 0 && /\s/.test(code[p])) p--;
+  if (p >= 0 && code[p] === '<' && /^(?:[A-Za-z_$][A-Za-z0-9_$.:-]*)?\s*>/.test(code.slice(slashIdx + 1, slashIdx + 64))) {
+    return -1;
+  }
+  if (p >= 0 && code[p] === '>' && code[slashIdx + 1] === '>') {
+    return -1;
+  }
+  const allowsRegex =
+    p < 0 ||
+    /[([={,:;!?&|^~+\-*%<>]/.test(code[p]) ||
+    ANALYZER_JS_REGEX_PREFIX_KW_RE.test(code.slice(Math.max(0, p - 14), p + 1));
+  if (!allowsRegex) return -1;
+  let m = slashIdx + 1;
+  let inClass = false;
+  while (m < code.length) {
+    const c = code[m];
+    if (c === '\n' || c === '\r') return -1;
+    if (c === '\\') {
+      m += 2;
+      continue;
+    }
+    if (c === '[') inClass = true;
+    else if (c === ']' && inClass) inClass = false;
+    else if (c === '/' && !inClass) return m;
+    m++;
+  }
+  return -1;
+}
+
+// Scans balanced `(...)` starting at `openIdx`, skipping strings, comments, and optional JS regex literals.
+export function scanCodeParenArgs(code, openIdx, options = {}) {
+  const { maxSpan = 2000, allowHashComment = true, allowJsRegex = false } = options;
+  let depth = 1;
+  let m = openIdx + 1;
+  const limit = Math.min(code.length, openIdx + maxSpan);
+  while (m < limit && depth > 0) {
+    const c = code[m];
+    if (c === "'" || c === '"' || c === '`') {
+      m = skipCodeStringForward(code, m) + 1;
+      continue;
+    }
+    const commentEnd = skipCodeCommentForward(code, m, allowHashComment);
+    if (commentEnd >= 0) {
+      m = commentEnd + 1;
+      continue;
+    }
+    if (allowJsRegex && c === '/') {
+      const reEnd = skipJsRegexLiteralForward(code, m);
+      if (reEnd >= 0) {
+        m = reEnd + 1;
+        continue;
+      }
+    }
+    if (c === '(') depth++;
+    else if (c === ')') depth--;
+    m++;
+  }
+  return depth === 0 ? { body: code.slice(openIdx + 1, m - 1), endIdx: m - 1 } : null;
+}
+
+// Scans a paren-free statement tail until `;`, `\n`, `)`, or `}` outside strings and comments.
+export function scanCodeStatementTail(code, startIdx, options = {}) {
+  const { maxSpan = 2000, allowHashComment = true, allowJsRegex = false } = options;
+  let m = startIdx;
+  let paren = 0;
+  let bracket = 0;
+  const limit = Math.min(code.length, startIdx + maxSpan);
+  while (m < limit) {
+    const c = code[m];
+    if (c === "'" || c === '"' || c === '`') {
+      m = skipCodeStringForward(code, m) + 1;
+      continue;
+    }
+    const commentEnd = skipCodeCommentForward(code, m, allowHashComment);
+    if (commentEnd >= 0) break;
+    if (allowJsRegex && c === '/') {
+      const reEnd = skipJsRegexLiteralForward(code, m);
+      if (reEnd >= 0) {
+        m = reEnd + 1;
+        continue;
+      }
+    }
+    if (c === '(') paren++;
+    else if (c === ')' && paren > 0) paren--;
+    else if (c === '[') bracket++;
+    else if (c === ']' && bracket > 0) bracket--;
+    else if (paren === 0 && bracket === 0 && (c === ';' || c === '\n' || c === ')' || c === '}')) break;
+    m++;
+  }
+  return { body: code.slice(startIdx, m).trim(), endIdx: m - 1 };
+}
+
 // Extracts top-level (non-string, non-comment) process-spawn/exec call argument lists from JS/TS/Python/Ruby/Perl source.
 // When Ruby/Perl options are set, also extracts backticks, Ruby `%x(...)`, Perl `qx{}`/`qx//`, and Perl `open`.
 export function extractCodeCalls(code, options = {}) {
@@ -2098,65 +2658,6 @@ export function extractCodeCalls(code, options = {}) {
     }
     if (depth !== 0) return null;
     return { body: code.slice(startIdx + 1, m - 1), endIdx: m - 1 };
-  };
-  const scanParenArgs = (openIdx) => {
-    let depth = 1;
-    let m = openIdx + 1;
-    let s1 = false;
-    let s2 = false;
-    let s3 = false;
-    let esc = false;
-    const limit = Math.min(code.length, openIdx + 2000);
-    for (; m < limit && depth > 0; m++) {
-      const c = code[m];
-      if (esc) {
-        esc = false;
-        continue;
-      }
-      if (s1 || s2 || s3) {
-        if (c === '\\') {
-          esc = true;
-          continue;
-        }
-        if (s1 && c === "'") s1 = false;
-        else if (s2 && c === '"') s2 = false;
-        else if (s3 && c === '`') s3 = false;
-        continue;
-      }
-      if (c === "'") s1 = true;
-      else if (c === '"') s2 = true;
-      else if (c === '`') s3 = true;
-      else if (c === '(') depth++;
-      else if (c === ')') depth--;
-    }
-    return depth === 0 ? { body: code.slice(openIdx + 1, m - 1), endIdx: m - 1 } : null;
-  };
-  const scanStatementTail = (startIdx) => {
-    let m = startIdx;
-    let s1 = false;
-    let s2 = false;
-    let esc = false;
-    const limit = Math.min(code.length, startIdx + 2000);
-    for (; m < limit; m++) {
-      const c = code[m];
-      if (esc) {
-        esc = false;
-        continue;
-      }
-      if (s1 || s2) {
-        if (c === '\\') {
-          esc = true;
-          continue;
-        }
-        if (s1 && c === "'") s1 = false;
-        else if (s2 && c === '"') s2 = false;
-        continue;
-      }
-      if (c === "'") s1 = true;
-      else if (c === '"') s2 = true;
-      else if (c === ';' || c === '\n' || c === ')' || c === '}') break;
-    }
-    return { body: code.slice(startIdx, m).trim(), endIdx: m - 1 };
   };
   let inSingle = false;
   let inDouble = false;
@@ -2264,10 +2765,10 @@ export function extractCodeCalls(code, options = {}) {
         let k = j;
         while (k < code.length && /\s/.test(code[k])) k++;
         if (code[k] === '(') {
-          const res = scanParenArgs(k);
+          const res = scanCodeParenArgs(code, k);
           if (res) calls.push({ name: 'perlOpen', body: res.body });
         } else if (k > j && k < code.length && /[A-Za-z_$'"\\]/.test(code[k])) {
-          const res = scanStatementTail(k);
+          const res = scanCodeStatementTail(code, k);
           if (res.body) calls.push({ name: 'perlOpen', body: res.body });
           i = Math.max(j - 1, res.endIdx);
           continue;
@@ -2276,7 +2777,7 @@ export function extractCodeCalls(code, options = {}) {
         let k = j;
         while (k < code.length && /\s/.test(code[k])) k++;
         if (code[k] === '(') {
-          const res = scanParenArgs(k);
+          const res = scanCodeParenArgs(code, k);
           if (res) calls.push({ name: ident, body: res.body });
         } else if (
           ANALYZER_PAREN_FREE_SPAWN_NAMES.has(ident) &&
@@ -2284,7 +2785,7 @@ export function extractCodeCalls(code, options = {}) {
           k < code.length &&
           (code[k] === '"' || code[k] === "'" || (allowPercentX && code[k] === '['))
         ) {
-          const res = scanStatementTail(k);
+          const res = scanCodeStatementTail(code, k);
           if (res.body) calls.push({ name: ident, body: res.body });
           i = Math.max(j - 1, res.endIdx);
           continue;
@@ -2411,7 +2912,8 @@ export function analyzeShellCommand(command, options = {}) {
       _shared: state,
     });
 
-  const inspectAndTrackScript = (rawFile, kind, seg, currentDir, extraArgs = [], forceCode = false) => {
+  const inspectAndTrackScript = (rawFile, kind, seg, currentDir, extraArgs = [], forceCode = false, options = {}) => {
+    const { allowBunScriptName = false, allowRubyPathSearch = false } = options;
     const rawPath = unquotePathWord(rawFile);
     if (
       typeof shouldSkipScript === 'function' &&
@@ -2419,7 +2921,7 @@ export function analyzeShellCommand(command, options = {}) {
     ) {
       return null;
     }
-    const res = resolveScriptFile(rawFile, {
+    let res = resolveScriptFile(rawFile, {
       cwd: currentDir,
       scriptDir,
       maxScriptBytes,
@@ -2428,12 +2930,56 @@ export function analyzeShellCommand(command, options = {}) {
       depth: depth + 1,
       maxDepth,
     });
+    const rawExpansion = analyzeWordExpansion(rawFile);
+    const isBareSafeName =
+      ANALYZER_BARE_PKG_SCRIPT_RE.test(rawPath) &&
+      !ANALYZER_SCRIPT_EXT_RE.test(rawPath) &&
+      !rawExpansion.hasCmdSubst &&
+      !rawExpansion.hasVarExp;
+    const canBeBunPkgScript =
+      allowBunScriptName &&
+      kind === 'runtime' &&
+      seg.cmd === 'bun' &&
+      (res.status === 'missing' || Boolean(res.isDirectory)) &&
+      isBareSafeName;
+    const canBeRubyPathBin =
+      allowRubyPathSearch &&
+      kind === 'runtime' &&
+      seg.cmd === 'ruby' &&
+      (res.status === 'missing' || Boolean(res.isDirectory)) &&
+      isBareSafeName;
+
+    // Before exempting a bare `bun run <name>` token as a package.json script, probe Bun's local file/index resolution
+    // so `bun run extbad` (extbad.js) or `bun run dirmod` (dirmod/index.js) still resolves and inspects the script.
+    if (canBeBunPkgScript) {
+      const candidates = res.isDirectory
+        ? ANALYZER_BUN_SCRIPT_RESOLVE_EXTS.map((ext) => `${rawPath}/index${ext}`)
+        : ANALYZER_BUN_SCRIPT_RESOLVE_EXTS.map((ext) => `${rawPath}${ext}`);
+      for (const cand of candidates) {
+        const probe = resolveScriptFile(cand, {
+          cwd: currentDir,
+          scriptDir,
+          maxScriptBytes,
+          visited: state.visited,
+          writtenPaths: state.writtenPaths,
+          depth: depth + 1,
+          maxDepth,
+        });
+        if (probe.status !== 'missing') {
+          res = probe;
+          break;
+        }
+      }
+    }
+
     const isCode =
       forceCode ||
       (res.status === 'ok' &&
         (ANALYZER_CODE_SHEBANG_RE.test(res.content) || ANALYZER_CODE_EXT_RE.test(res.path)));
     const isDirectNativeBinary =
       kind === 'direct-path' && res.status === 'binary' && !ANALYZER_SCRIPT_EXT_RE.test(rawPath);
+    const isBareNonFileRuntimeToken =
+      (canBeBunPkgScript || canBeRubyPathBin) && (res.status === 'missing' || Boolean(res.isDirectory));
 
     const record = {
       kind,
@@ -2445,6 +2991,7 @@ export function analyzeShellCommand(command, options = {}) {
       content: res.content,
       isCode,
       isNativeBinary: isDirectNativeBinary,
+      isBareNonFileToken: isBareNonFileRuntimeToken,
       sourceLabel: seg.sourceLabel,
       depth,
       extraArgs,
@@ -2452,7 +2999,7 @@ export function analyzeShellCommand(command, options = {}) {
     seg.scripts.push(record);
     state.scripts.push(record);
 
-    if (!res.verified && !isDirectNativeBinary) {
+    if (!res.verified && !isDirectNativeBinary && !isBareNonFileRuntimeToken) {
       if (res.status === 'too-deep') state.depthExceeded = true;
       addUnverified({
         kind: res.status === 'too-deep' ? 'too-deep' : 'script',
@@ -3112,6 +3659,47 @@ export function analyzeShellCommand(command, options = {}) {
     if (ANALYZER_CODE_RUNTIMES.has(cmd)) {
       const rt = findRuntimeScriptArg(cmd, rawArgs);
       if (rt) {
+        if (rt.dynamicCwd) {
+          addUnverified({
+            kind: 'dynamic-cwd',
+            status: 'unverified',
+            label: `${cmd} --cwd ${rt.dynamicCwd}`,
+            reason: 'dynamic --cwd cannot be statically verified',
+            sourceLabel: stageSourceLabel,
+            depth: stageDepth,
+          });
+          return nextCwd;
+        }
+        if (rt.kind === 'subcommand') return nextCwd;
+        const scriptDirForRuntime = rt.cwd ? resolve(currentDir, expandHomePath(rt.cwd)) : currentDir;
+        if (rt.kind === 'test-runner') {
+          for (const entry of rt.files) {
+            const exp = analyzeWordExpansion(entry.rawFile);
+            if (exp.hasCmdSubst || exp.hasVarExp) {
+              inspectAndTrackScript(entry.rawFile, 'runtime', seg, scriptDirForRuntime, [], true);
+              continue;
+            }
+            const probe = resolveScriptFile(entry.rawFile, {
+              cwd: scriptDirForRuntime,
+              scriptDir,
+              maxScriptBytes,
+              writtenPaths: state.writtenPaths,
+              depth: depth + 1,
+              maxDepth,
+            });
+            if (probe.isDirectory) continue;
+            if (
+              probe.status === 'missing' &&
+              !entry.file.includes('/') &&
+              !entry.file.includes('\\') &&
+              !ANALYZER_SCRIPT_EXT_RE.test(entry.file)
+            ) {
+              continue;
+            }
+            inspectAndTrackScript(entry.rawFile, 'runtime', seg, scriptDirForRuntime, [], true);
+          }
+          return nextCwd;
+        }
         if (rt.kind === 'eval') {
           const hasCmdSubst = Boolean(rt.rawCode && analyzeWordExpansion(rt.rawCode).hasCmdSubst);
           seg.inlineCode = { runtime: cmd, code: rt.code, rawCode: rt.rawCode || '', hasCmdSubst };
@@ -3127,7 +3715,10 @@ export function analyzeShellCommand(command, options = {}) {
           }
           return nextCwd;
         }
-        inspectAndTrackScript(rt.rawFile || rt.file, 'runtime', seg, currentDir, rt.rest || [], true);
+        inspectAndTrackScript(rt.rawFile || rt.file, 'runtime', seg, scriptDirForRuntime, rt.rest || [], true, {
+          allowBunScriptName: cmd === 'bun' && Boolean(rt.isBunRun),
+          allowRubyPathSearch: cmd === 'ruby' && Boolean(rt.isRubyPathSearch),
+        });
         return nextCwd;
       }
       inspectInterpreterStdin(seg, currentDir, true);

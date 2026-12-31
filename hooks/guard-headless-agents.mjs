@@ -3,7 +3,8 @@
 // live-guard probes, unverified/dynamic scripts, or unapproved headless batch runs.
 // Fails closed on malformed stdin, unreadable scripts, or depth overflow.
 import { readFileSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, resolve } from 'node:path';
 import { planBatch, planSummary } from '../scripts/headless-batch.mjs';
 import {
   analyzeShellCommand,
@@ -267,6 +268,11 @@ function shouldSkipAnalyzedScript({ kind, rawPath }) {
   return false;
 }
 
+function resolveRuntimeCwd(baseCwd, rtCwd) {
+  if (!rtCwd) return baseCwd;
+  return resolve(baseCwd, rtCwd.replace(/^(~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, homedir()));
+}
+
 function checkCodeArgv(rawBin, rawArgs, ctx) {
   const unwrapped = unwrapSegment([rawBin, ...rawArgs]);
   if (!unwrapped) return null;
@@ -278,9 +284,15 @@ function checkCodeArgv(rawBin, rawArgs, ctx) {
   if (directSpecial && directSpecial !== ALLOW_SPECIAL) return directSpecial;
   if (CODE_RUNTIMES.has(cmd)) {
     const rt = findRuntimeScriptArg(cmd, args);
+    const rtCwd = resolveRuntimeCwd(ctx.cwd, rt?.cwd);
     if (rt?.kind === 'file') {
-      const sp = checkSpecialScript(rt.file, rt.rest, ctx.cwd, ctx.sourceLabel);
+      const sp = checkSpecialScript(rt.file, rt.rest, rtCwd, ctx.sourceLabel);
       if (sp && sp !== ALLOW_SPECIAL) return sp;
+    } else if (rt?.kind === 'test-runner') {
+      for (const entry of rt.files) {
+        const sp = checkSpecialScript(entry.file, [], rtCwd, ctx.sourceLabel);
+        if (sp && sp !== ALLOW_SPECIAL) return sp;
+      }
     }
   }
   if (SHELL_BINS.has(cmd)) {
@@ -427,10 +439,24 @@ function checkSegmentSpecialScript(seg) {
   const direct = checkSpecialScript(seg.rawCmd, seg.rawArgs, seg.cwd, seg.sourceLabel);
   if (direct) return direct;
 
+  let effectiveCwd = seg.cwd;
   if (CODE_RUNTIMES.has(seg.cmd)) {
     const rt = findRuntimeScriptArg(seg.cmd, seg.rawArgs);
+    effectiveCwd = resolveRuntimeCwd(seg.cwd, rt?.cwd);
     if (rt?.kind === 'file') {
-      const sp = checkSpecialScript(rt.file, rt.rest, seg.cwd, seg.sourceLabel);
+      const sp = checkSpecialScript(rt.file, rt.rest, effectiveCwd, seg.sourceLabel);
+      if (sp) return sp;
+    } else if (rt?.kind === 'test-runner') {
+      for (const entry of rt.files) {
+        const sp = checkSpecialScript(entry.file, [], effectiveCwd, seg.sourceLabel);
+        if (sp) return sp;
+      }
+    }
+  }
+
+  for (const script of seg.scripts || []) {
+    if (script.path) {
+      const sp = checkSpecialScript(script.path, script.extraArgs || [], effectiveCwd, seg.sourceLabel);
       if (sp) return sp;
     }
   }

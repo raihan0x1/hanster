@@ -70,7 +70,7 @@ function hasSkillsAdd(words) {
 function installs([bin, ...args], rawCmd = '') {
   const words = args.map((word) => unquotePathWord(word));
   if (INSTALL_SCRIPT_PATH_RE.test(unquotePathWord(rawCmd))) return true;
-  if (/^(?:node|bun)(?:\.exe)?$/i.test(bin)) {
+  if (/^(?:node|bun|deno|tsx)(?:\.exe)?$/i.test(bin)) {
     return (
       words.some((w) => INSTALL_SCRIPT_PATH_RE.test(w)) ||
       words.some((w, i) => SKILLS_CLI_PATH_RE.test(w) && words[i + 1] === 'add')
@@ -902,14 +902,23 @@ function checkCommandText(command, ctx) {
     };
 
     const xargsInfo = expandXargsArgs(seg);
-    if (installs([seg.cmd, ...xargsInfo.args], seg.rawCmd)) {
+    const invokesInstall =
+      installs([seg.cmd, ...xargsInfo.args], seg.rawCmd) ||
+      seg.scripts.some(
+        (s) =>
+          INSTALL_SCRIPT_PATH_RE.test(s.path) ||
+          INSTALL_SCRIPT_PATH_RE.test(s.rawPath) ||
+          ((SKILLS_CLI_PATH_RE.test(s.path) || SKILLS_CLI_PATH_RE.test(s.rawPath)) &&
+            (s.extraArgs || []).map((w) => unquotePathWord(w)).find((w) => w !== '--') === 'add')
+      );
+    if (invokesInstall) {
       if (segIsolationDenial) return segIsolationDenial;
     } else if (!xargsInfo.static && segIsolationDenial) {
       return unverifiedReason(`pipe -> xargs ${seg.cmd}`, 'piped xargs arguments cannot be statically determined');
     }
 
     if (segIsolationDenial) {
-      const badScript = seg.scripts.find((s) => !s.verified && !s.isNativeBinary);
+      const badScript = seg.scripts.find((s) => !s.verified && !s.isNativeBinary && !s.isBareNonFileToken);
       if (badScript) {
         if (badScript.status === 'too-deep') return depthExceededReason;
         return unverifiedReason(badScript.rawPath, badScript.reason);
