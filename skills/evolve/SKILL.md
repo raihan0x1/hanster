@@ -10,6 +10,15 @@ Answer in the user's language. Improve the **engineering environment, checks, an
 
 References: [gate-hierarchy.md](./references/gate-hierarchy.md) (enforcement ladder & prose hygiene), [session-sources.md](./references/session-sources.md) (reading sessions from another project or agent), and [eval-and-mode.md](./references/eval-and-mode.md) (skill trigger test, rule ablation test, and `<handle>-mode`).
 
+## Optional project retrospective
+
+Only when the user asks, follow [retrospective.md](./references/retrospective.md) before section 2. Keep the default flow below for other requests.
+
+- `/evolve ruminate` looks for missed corrections and preferences across project sessions.
+- `/evolve meditate` compares existing memories with current code, checks and skill instructions.
+
+Both start read-only and can use local reports from a connected memory service. Present proposals at the section 4 Stop Point before changing anything.
+
 ## 1. Mine Real Evidence (Skip One-Off Glitches)
 
 When pointed at another chat, project, or agent transcript, read that session via [session-sources.md](./references/session-sources.md); otherwise inspect the current session, recent commits, reverts, and PR review comments for **recurring failure classes** (2+ occurrences, or 1 severe near-miss):
