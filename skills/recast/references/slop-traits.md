@@ -17,4 +17,12 @@ The study compared 48 leading landing pages, 12 dashboards and 40 components wit
 | 11 | Filler KPIs | In a median 1.2 dashboard viewports, repeated totals crowd out the task. Name the decision behind each figure, reconcile it with rows and remove duplicates. |
 | 12 | Missing motion fallback or states | 83% vs 20% declared reduced motion. Inspect the reduced filmstrip for missing content and lingering travel. Test populated, empty, loading and error states plus destructive confirmation. |
 
+## Additional landing-page slop checks (`dom-audit.mjs` & `page-check.mjs --landing`)
+
+- **Monospace uppercase UI chrome (`mono-ui-chrome`):** Avoid plastering `monospace` + `uppercase` + wide tracking (`>= 0.06em`) across eyebrows, kickers, badges, and footer prose ("mecha" template feel). Keep proportional sans for UI chrome; reserve monospace for code, commands, and tabular data.
+- **HTML badge-pill jargon walls (`html-pill-cloud`):** Never pack `>= 6` static bordered/tinted jargon pills into one card. Rewrite in plain buyer outcomes with `<= 4–5` scannable highlights and link deep specs to Docs.
+- **Initial-load overlap & duplicated hero slogans (`duplicate-hero-copy`, `overlapping-hero-visuals`):** Hide scroll-stage layers (`opacity: 0`) until scrolling begins so marks never stack double at `scrollY = 0`, and never print the same tagline twice above the fold.
+- **Landing navbar bloat (`landing-navbar-search`):** Keep docs/app search (`⌘K`) out of product landing headers unless search is the landing page's core task.
+- **Click-tab fatigue & stale-brand captures:** Let scrolling reveal the full product story without forcing tab clicks, never blur product screenshots as decoration, use `object-fit: contain` when cropping UI panels, and verify zero old-brand logos remain inside embedded captures.
+
 *License: see [LICENSE](../../../LICENSE) and [NOTICE.md](../../../NOTICE.md).*

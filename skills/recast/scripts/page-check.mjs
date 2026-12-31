@@ -456,8 +456,308 @@ const readPixels = async ({ bare, full, texts }) => {
     }
   }
   const [ground, cells] = [...grounds].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
-  return { lost, empty: largest / (cols * rows), ground: cells > cols * rows * 0.15 ? ground : '' };
+  const dominantGround = cells / Math.max(1, cols * rows);
+  return { lost, empty: largest / (cols * rows), dominantGround, ground: cells > cols * rows * 0.15 ? ground : '' };
 };
+
+const inspectLandingHygiene = (page) =>
+  page.evaluate(() => {
+    const isShown = (el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      let op = 1;
+      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        const v = parseFloat(getComputedStyle(cur).opacity);
+        if (!Number.isNaN(v)) op *= v;
+      }
+      return op >= 0.25;
+    };
+
+    // 1. Landing navbar search chrome (keep search scoped to docs/app unless landing IS search)
+    const navSearch = [];
+    for (const bar of document.querySelectorAll('header, nav')) {
+      const br = bar.getBoundingClientRect();
+      if (br.top > 140 || !isShown(bar)) continue;
+      for (const el of bar.querySelectorAll('input, [role="search"], button, a')) {
+        if (!isShown(el)) continue;
+        const label = [
+          el.getAttribute('type') === 'search' ? 'search' : '',
+          el.getAttribute('role') === 'search' ? 'search' : '',
+          el.getAttribute('aria-label') || '',
+          el.getAttribute('placeholder') || '',
+          (el.textContent || '').trim(),
+        ].join(' ');
+        if (/\b(?:search|cari)\b|⌘\s*k|ctrl\s*\+\s*k/i.test(label)) {
+          navSearch.push((el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.textContent || 'search').trim().replace(/\s+/g, ' ').slice(0, 28));
+        }
+      }
+    }
+
+    // 2. Duplicate visible slogans/phrases (>= 18 chars) inside the opening viewport
+    const phraseMap = new Map();
+    for (const el of document.querySelectorAll('h1, h2, h3, h4, p, span, div, li, blockquote')) {
+      if (!isShown(el)) continue;
+      if (el.closest('header, nav, footer, script, style, svg, [aria-hidden="true"], [hidden], [inert], .sr-only')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= innerHeight) continue;
+      const txt = (el.innerText || '').trim().replace(/\s+/g, ' ');
+      if (txt.length < 18 || txt.length > 140) continue;
+      if ([...el.children].some((c) => (c.innerText || '').trim().replace(/\s+/g, ' ') === txt)) continue;
+      const key = txt.toLowerCase();
+      const list = phraseMap.get(key) || [];
+      list.push(txt);
+      phraseMap.set(key, list);
+    }
+    const dupPhrases = [...phraseMap.values()].filter((list) => list.length >= 2).map((list) => `"${list[0].slice(0, 44)}" (${list.length}x)`);
+
+    // 3. Overlapping hero marks/images stacked at scrollY = 0 (excluding full-bleed backdrops >= 55% viewport)
+    const visuals = [...document.querySelectorAll('img, svg')].filter((el) => {
+      if (!isShown(el) || el.closest('header, nav, footer')) return false;
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= innerHeight) return false;
+      if (Math.min(r.width, r.height) < 40) return false;
+      if (r.width * r.height >= innerWidth * innerHeight * 0.55) return false;
+      return true;
+    });
+    const overlaps = [];
+    for (let i = 0; i < visuals.length; i++) {
+      const a = visuals[i];
+      const ra = a.getBoundingClientRect();
+      const areaA = ra.width * ra.height;
+      for (let j = i + 1; j < visuals.length; j++) {
+        const b = visuals[j];
+        if (a.contains(b) || b.contains(a)) continue;
+        const rb = b.getBoundingClientRect();
+        const ix = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left));
+        const iy = Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));
+        const inter = ix * iy;
+        const smaller = Math.min(areaA, rb.width * rb.height);
+        if (smaller > 0 && inter / smaller >= 0.6) {
+          overlaps.push(`${a.tagName.toLowerCase()} over ${b.tagName.toLowerCase()}`);
+        }
+      }
+    }
+    return { navSearch: [...new Set(navSearch)], dupPhrases, overlaps };
+  });
+
+const inspectScrollStop = (page, isBottom) =>
+  page.evaluate(({ bottom }) => {
+    const colorCtx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+    const alphaOf = (bg) => {
+      if (!bg || bg === 'transparent') return 0;
+      const m = bg.match(/rgba?\(\s*[\d.]+[,\s]+[\d.]+[,\s]+[\d.]+(?:[\s,/]+([\d.]+))?\s*\)/i);
+      if (m) return m[1] === undefined ? 1 : parseFloat(m[1]);
+      if (colorCtx) {
+        colorCtx.clearRect(0, 0, 1, 1);
+        colorCtx.fillStyle = 'rgba(0,0,0,0)';
+        colorCtx.fillStyle = bg;
+        colorCtx.fillRect(0, 0, 1, 1);
+        return colorCtx.getImageData(0, 0, 1, 1).data[3] / 255;
+      }
+      return 0;
+    };
+    const effOpacity = (el) => {
+      let op = 1;
+      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        const v = parseFloat(getComputedStyle(cur).opacity);
+        if (!Number.isNaN(v)) op *= v;
+      }
+      return op;
+    };
+    const isShown = (el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) return false;
+      const cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden';
+    };
+
+    // 1. Translucent overlapping front card/panel bleeding sibling cards underneath
+    const translucent = [];
+    const cards = [...document.querySelectorAll('article, section, [class*="card"], [class*="folder"], [class*="panel"], div')].filter((el) => {
+      if (!isShown(el) || el.closest('header, nav, dialog, [role="dialog"], [role="tooltip"], [role="status"], [aria-hidden="true"]')) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 200 || r.height < 120 || r.bottom <= 0 || r.top >= innerHeight) return false;
+      if (r.width * r.height >= innerWidth * innerHeight * 0.92) return false;
+      const cs = getComputedStyle(el);
+      const hasOpaquePaint = alphaOf(cs.backgroundColor) >= 0.7 || (cs.backgroundImage && cs.backgroundImage !== 'none');
+      if (!hasOpaquePaint) return false;
+      return (el.innerText || '').trim().length >= 16;
+    });
+    for (const el of cards) {
+      const op = effOpacity(el);
+      if (op >= 0.98 || op <= 0.12) continue;
+      if (el.getAnimations?.().some((a) => a.playState === 'running')) continue;
+      const ra = el.getBoundingClientRect();
+      const areaA = ra.width * ra.height;
+      const hasUnderneath = cards.some((other) => {
+        if (other === el || el.contains(other) || other.contains(el)) return false;
+        const rb = other.getBoundingClientRect();
+        const x1 = Math.max(ra.left, rb.left);
+        const y1 = Math.max(ra.top, rb.top);
+        const x2 = Math.min(ra.right, rb.right);
+        const y2 = Math.min(ra.bottom, rb.bottom);
+        const ix = Math.max(0, x2 - x1);
+        const iy = Math.max(0, y2 - y1);
+        const inter = ix * iy;
+        const smaller = Math.min(areaA, rb.width * rb.height);
+        if (smaller <= 0 || inter / smaller < 0.25) return false;
+        const cx = Math.min(innerWidth - 1, Math.max(1, (x1 + x2) / 2));
+        const cy = Math.min(innerHeight - 1, Math.max(1, (y1 + y2) / 2));
+        const stack = document.elementsFromPoint(cx, cy);
+        const idxEl = stack.findIndex((n) => n === el || el.contains(n));
+        const idxOther = stack.findIndex((n) => n === other || other.contains(n));
+        return idxEl !== -1 && idxOther !== -1 && idxEl < idxOther;
+      });
+      if (hasUnderneath) {
+        const title = (el.querySelector('h1,h2,h3,h4')?.innerText || el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 28);
+        translucent.push(`"${title}" (opacity ${op.toFixed(2)})`);
+      }
+    }
+
+    // 2. Visible text sliced across viewport left/right edge inside overflow:hidden/clip (measured via Range rects)
+    const offscreen = [];
+    const hasScrollXAncestor = (el) => {
+      for (let cur = el.parentElement; cur && cur !== document.documentElement; cur = cur.parentElement) {
+        const ox = getComputedStyle(cur).overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && cur.scrollWidth > cur.clientWidth + 4) return true;
+      }
+      return false;
+    };
+    const hasClipXAncestor = (el) => {
+      for (let cur = el.parentElement; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        const ox = getComputedStyle(cur).overflowX;
+        if (ox === 'hidden' || ox === 'clip') return true;
+      }
+      return false;
+    };
+    const isAnimatedStrip = (el) => {
+      if (el.closest('[class*="marquee" i], [class*="ticker" i], [data-marquee]')) return true;
+      for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        if (cur.getAnimations?.().some((a) => a.playState === 'running')) return true;
+      }
+      return false;
+    };
+    for (const el of document.querySelectorAll('h1,h2,h3,h4,p,button,a,span,li,div')) {
+      if (!isShown(el) || el.closest('script, style, svg, [aria-hidden="true"], [hidden], [inert], .sr-only')) continue;
+      if (effOpacity(el) < 0.25) continue;
+      const textNodes = [...el.childNodes].filter((n) => n.nodeType === 3 && (n.textContent || '').trim().length >= 3);
+      if (!textNodes.length) continue;
+      if (hasScrollXAncestor(el) || isAnimatedStrip(el) || !hasClipXAncestor(el)) continue;
+      for (const tn of textNodes) {
+        const range = document.createRange();
+        range.selectNodeContents(tn);
+        const hitRect = [...range.getClientRects()].find((r) => {
+          if (r.width < 6 || r.height < 8 || r.bottom <= 12 || r.top >= innerHeight - 12) return false;
+          return (r.left < -8 && r.right > 16) || (r.right > innerWidth + 8 && r.left < innerWidth - 16);
+        });
+        if (hitRect) {
+          const txt = (tn.textContent || '').trim().replace(/\s+/g, ' ');
+          offscreen.push(`"${txt.slice(0, 26)}" (${Math.round(hitRect.left)}..${Math.round(hitRect.right)}px)`);
+          break;
+        }
+      }
+    }
+
+    // 3. Advisory: content images / UI screenshots heavily cropped by object-fit: cover (skip full-bleed hero/banner photos)
+    const cropped = [];
+    for (const img of document.querySelectorAll('img')) {
+      if (!isShown(img) || img.closest('[aria-hidden="true"], header, nav')) continue;
+      if (!(img.getAttribute('alt') || '').trim()) continue;
+      if (effOpacity(img) < 0.3 || img.naturalWidth < 400 || img.naturalHeight < 250) continue;
+      const r = img.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= innerHeight || Math.max(r.width, r.height) < 180) continue;
+      if (r.width * r.height >= innerWidth * innerHeight * 0.55 || r.width >= innerWidth * 0.92) continue;
+      if (getComputedStyle(img).objectFit !== 'cover') continue;
+      const natRatio = img.naturalWidth / img.naturalHeight;
+      const renRatio = r.width / Math.max(1, r.height);
+      const distortion = Math.max(natRatio / renRatio, renRatio / natRatio);
+      if (distortion >= 1.32) {
+        cropped.push(`"${img.alt.slice(0, 26)}" (${img.naturalWidth}x${img.naturalHeight} in ${Math.round(r.width)}x${Math.round(r.height)}, ${distortion.toFixed(2)}x aspect crop)`);
+      }
+    }
+
+    // 4. Bottom-of-page clipped or unfinished reveal animations (matrix, matrix3d, CSS translate/scale, stuck faded)
+    const bottomClipped = [];
+    if (bottom) {
+      const footScope = [...document.querySelectorAll('footer, main > section:last-of-type')];
+      const seenBottom = new Set();
+      const scaleFromTransform = (tr) => {
+        if (!tr || tr === 'none') return [1, 1];
+        const m2 = tr.match(/^matrix\(([^)]+)\)$/);
+        if (m2) {
+          const [a, b, c, d] = m2[1].split(',').map((v) => parseFloat(v.trim()));
+          return [Math.hypot(a, b), Math.hypot(c, d)];
+        }
+        const m3 = tr.match(/^matrix3d\(([^)]+)\)$/);
+        if (m3) {
+          const v = m3[1].split(',').map((n) => parseFloat(n.trim()));
+          return [Math.hypot(v[0], v[1], v[2]), Math.hypot(v[4], v[5], v[6])];
+        }
+        return [1, 1];
+      };
+      for (const root of footScope) {
+        if (!isShown(root)) continue;
+        const rootR = root.getBoundingClientRect();
+        if (rootR.bottom <= 0 || rootR.top >= innerHeight) continue;
+        for (const el of root.querySelectorAll('h1, h2, h3, h4, p, span, a, button')) {
+          if (!isShown(el) || el.closest('script, style, svg, [hidden], [inert], .sr-only')) continue;
+          const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent || '').join(' ').trim();
+          if (!own) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 4 || r.height < 10) continue;
+          const cs = getComputedStyle(el);
+          const tr = cs.transform;
+          const cssTranslate = cs.translate && cs.translate !== 'none' ? cs.translate : '';
+          const cssScale = cs.scale && cs.scale !== 'none' ? cs.scale : '';
+          const hasTransform = Boolean((tr && tr !== 'none') || cssTranslate || cssScale);
+          const op = effOpacity(el);
+          let clipParent = null;
+          for (let cur = el.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+            const pcs = getComputedStyle(cur);
+            if (pcs.overflowY === 'hidden' || pcs.overflowY === 'clip' || pcs.overflow === 'hidden' || pcs.overflow === 'clip') {
+              clipParent = cur;
+              break;
+            }
+          }
+          let clippedByTransform = false;
+          if (hasTransform) {
+            if (clipParent) {
+              const pr = clipParent.getBoundingClientRect();
+              const visH = Math.max(0, Math.min(r.bottom, pr.bottom) - Math.max(r.top, pr.top));
+              const visW = Math.max(0, Math.min(r.right, pr.right) - Math.max(r.left, pr.left));
+              if (visH < r.height * 0.72 || visW < r.width * 0.72) clippedByTransform = true;
+            }
+            const [sx, sy] = scaleFromTransform(tr);
+            let scaleBad = (Number.isFinite(sx) && (sx < 0.85 || sx > 1.15)) || (Number.isFinite(sy) && (sy < 0.85 || sy > 1.15));
+            if (cssScale) {
+              const parts = cssScale.split(/\s+/).map((v) => Math.abs(parseFloat(v)));
+              if (parts.some((n) => Number.isFinite(n) && (n < 0.85 || n > 1.15))) scaleBad = true;
+            }
+            if (scaleBad && r.top >= -10 && r.bottom <= innerHeight + 10) clippedByTransform = true;
+          }
+          const isDisabled = el.matches?.(':disabled, [aria-disabled="true"]') || Boolean(el.closest(':disabled, [aria-disabled="true"]'));
+          const stuckFaded = !isDisabled && op < 0.45 && r.top >= 0 && r.bottom <= innerHeight && !el.closest('[aria-hidden="true"]');
+          if (clippedByTransform || stuckFaded) {
+            const parentTxt = (el.parentElement?.innerText || own).trim().replace(/\s+/g, ' ').slice(0, 24);
+            if (!seenBottom.has(parentTxt)) {
+              seenBottom.add(parentTxt);
+              const detail = clippedByTransform ? `${tr !== 'none' ? `transform ${tr}` : `translate ${cssTranslate || cssScale}`}` : `opacity ${op.toFixed(2)}`;
+              bottomClipped.push(`"${parentTxt}" (${detail})`);
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      translucent: [...new Set(translucent)].slice(0, 3),
+      offscreen: [...new Set(offscreen)].slice(0, 3),
+      cropped: [...new Set(cropped)].slice(0, 4),
+      bottomClipped: bottomClipped.slice(0, 3),
+    };
+  }, { bottom: isBottom });
 
 async function checkReading() {
   const blank = await (await browser.newContext()).newPage();
@@ -465,28 +765,60 @@ async function checkReading() {
     await Promise.all([[1440, 900], [390, 844]].map(async ([width, height]) => {
       const page = await open({ viewport: { width, height } });
       try {
+        // Check initial-load landing hygiene before walk() mutates one-shot reveals.
+        if (landing && width === 1440) {
+          const finding = await inspectLandingHygiene(page);
+          if (finding.navSearch.length) {
+            reviews.push({ id: 'landing-navbar-search', detail: `landing header includes search chrome (${finding.navSearch.slice(0, 3).join(', ')}) — keep search scoped to docs or app routes unless search is the landing page primary task` });
+          }
+          if (finding.dupPhrases.length) {
+            reviews.push({ id: 'duplicate-hero-copy', detail: `opening viewport repeats the same visible copy: ${finding.dupPhrases.slice(0, 3).join(', ')}` });
+          }
+          if (finding.overlaps.length) {
+            reviews.push({ id: 'overlapping-hero-visuals', detail: `${finding.overlaps.length} hero visual pair(s) overlap >=60% at initial load (${finding.overlaps.slice(0, 3).join(', ')}). Hide scroll-stage layers until scroll starts.` });
+          }
+        }
         await walk(page);
-        const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+        const end = await page.evaluate(() => Math.max(0, document.documentElement.scrollHeight - innerHeight));
         const step = Math.max(height * 0.4, end / 24);
         const seen = new Map();
         const stops = [];
         let pictured = !landing;
+        const translucentHits = [];
+        const clippedHits = [];
+        const croppedReviews = [];
+        const bottomHits = [];
+        const geoMarks = new Set(end > 200 ? [0, 25, 50, 75, 100] : [0]);
+        const checkedMarks = new Set();
+
         for (let y = 0; ; y = Math.min(end, y + step)) {
           await page.evaluate((top) => scrollTo(0, top), y);
-          await page.waitForTimeout(160);
+          const isBottom = y >= end;
+          await page.waitForTimeout(isBottom ? 450 : 160);
+          const at = Math.round((100 * y) / Math.max(1, end));
           const full = landing ? (await page.screenshot()).toString('base64') : null;
           const texts = await readableText(page);
           pictured ||= await showsPicture(page);
           const style = await page.addStyleTag({ content: HIDE_TEXT });
           const bare = (await page.screenshot()).toString('base64');
           await style.evaluate((node) => node.remove());
-          const { lost, empty, ground } = await blank.evaluate(readPixels, { bare, full, texts });
+          const { lost, empty, dominantGround, ground } = await blank.evaluate(readPixels, { bare, full, texts });
           for (const words of new Set(texts.map((t) => t.words))) {
             const [bad, all] = seen.get(words) ?? [0, 0];
             seen.set(words, [bad + lost.includes(words), all + 1]);
           }
-          stops.push({ at: Math.round((100 * y) / Math.max(1, end)), y, empty, ground });
-          if (y >= end) break;
+          stops.push({ at, y, empty, dominantGround, ground });
+
+          const nearestMark = [...geoMarks].find((m) => !checkedMarks.has(m) && (at >= m || (m === 100 && isBottom)));
+          if (nearestMark !== undefined || isBottom) {
+            if (nearestMark !== undefined) checkedMarks.add(nearestMark);
+            const snap = await inspectScrollStop(page, isBottom);
+            for (const t of snap.translucent) translucentHits.push(`${width}px @${at}%: ${t}`);
+            for (const o of snap.offscreen) clippedHits.push(`${width}px @${at}%: ${o}`);
+            for (const c of snap.cropped) croppedReviews.push(`${width}px @${at}%: ${c}`);
+            for (const b of snap.bottomClipped) bottomHits.push(`${width}px @100%: ${b}`);
+          }
+          if (isBottom) break;
         }
         // Art may pass behind a line for a moment while scrolling, as long as the line is clear at another stop.
         const covered = [...seen].filter(([, [bad, all]]) => bad >= Math.min(2, all)).map(([words]) => words);
@@ -495,9 +827,24 @@ async function checkReading() {
         if (small.length) report('text-over-art', `${width}px: too little contrast with what is painted behind it: ${small.slice(0, 4).join(' | ')}`);
         if (large.length) reviews.push({ id: 'text-over-art', detail: `${width}px: an object crosses these large words. Check they still read: ${large.slice(0, 4).join(' | ')}` });
         if (!pictured) reviews.push({ id: 'no-picture', detail: `${width}px: type and boxes only. Show the product, the place or the people.` });
+        if (translucentHits.length) {
+          report('translucent-overlap', `${[...new Set(translucentHits)].slice(0, 3).join('; ')} — overlapping card/panel becomes translucent while scrolled so cards underneath bleed through. Use filter: brightness() or a solid shade instead of reducing opacity.`);
+        }
+        if (clippedHits.length) {
+          report('offscreen-clipped-element', `${[...new Set(clippedHits)].slice(0, 3).join('; ')} — visible text/UI is sliced across the viewport edge inside overflow:hidden.`);
+        }
+        if (croppedReviews.length) {
+          reviews.push({ id: 'cropped-media-aspect', detail: `${[...new Set(croppedReviews)].slice(0, 3).join('; ')} — check whether object-fit:cover crops important UI or subject details.` });
+        }
+        if (bottomHits.length) {
+          report('bottom-clipped-reveal', `${[...new Set(bottomHits)].slice(0, 3).join('; ')} — closing/footer element stays clipped or unfinished at 100% scroll.`);
+        }
         if (landing) {
           const bare = stops.filter((s) => s.empty > 1 / 3);
           if (bare.length) reviews.push({ id: 'empty-area', detail: `${width}px: one blank area fills ${Math.round(100 * Math.max(...bare.map((s) => s.empty)))}% of the window at ${bare.map((s) => s.at + '%').slice(0, 6).join(', ')} of the page. Use the space or shorten the section.` });
+          else if (width <= 480 && stops[0]?.dominantGround > 0.65) {
+            reviews.push({ id: 'empty-area', detail: `${width}px: dominant blank ground fills ${Math.round(100 * stops[0].dominantGround)}% of the opening mobile screen. Tighten vertical padding or hero framing.` });
+          }
           let from = 0;
           for (let i = 1; i <= stops.length; i++) {
             if (i < stops.length && stops[i].ground === stops[from].ground) continue;
@@ -565,6 +912,27 @@ async function checkResize() {
     await page.waitForTimeout(1200);
     const after = await framesPerSecond(page);
     if (after > before * 1.4 + 8) report('resize-adds-loops', `${before} frames per second before, ${after} after four resizes. Cancel the pending frame first`);
+
+    // Desktop -> mobile live resize (matches DevTools Device Mode / browser window shrink without reload)
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(450);
+    const reflow = await page.evaluate(() => {
+      const sideways = Math.round(document.documentElement.scrollWidth - innerWidth);
+      const stalePins = [...document.querySelectorAll('.pin-spacer')]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          const inlineW = parseFloat(el.style.width) || 0;
+          return r.width > innerWidth + 2 || inlineW > innerWidth + 2;
+        })
+        .length;
+      return { sideways, stalePins };
+    });
+    if (reflow.sideways > 2 || reflow.stalePins > 0) {
+      const parts = [];
+      if (reflow.sideways > 2) parts.push(`${reflow.sideways}px sideways overflow`);
+      if (reflow.stalePins > 0) parts.push(`${reflow.stalePins} wide desktop .pin-spacer(s)`);
+      report('responsive-reflow-break', `1440px -> 390px live resize left ${parts.join(' and ')} (check responsive/scroll-pin resize cleanup)`);
+    }
   } finally {
     await page.context().close().catch(() => {});
   }

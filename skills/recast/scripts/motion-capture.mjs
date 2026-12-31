@@ -64,7 +64,7 @@ async function record(page, name, out, interact) {
   await frame('load-0');
   await page.waitForTimeout(Math.max(0, 600 - (Date.now() - start)));
   await frame('load-600');
-  for (const percent of [40, 80]) {
+  for (const percent of [40, 80, 100]) {
     await scrollToFraction(page, percent / 100);
     await page.waitForTimeout(100);
     await frame(`scroll-${percent}`);

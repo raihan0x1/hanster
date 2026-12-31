@@ -1033,6 +1033,102 @@ export async function runDomAuditInBrowser() {
     issues.push({ id: 'indistinguishable-active-control', detail: weakActive.length + ' active toggle/tab(s) lack clear visual separation from inactive siblings: ' + weakActive.slice(0, 4).join(', ') });
   }
 
+  // 17. Monospace tracked-uppercase UI chrome ("mecha" AI template labels outside code/tables)
+  const monoFontRe = /\b(?:mono|monospace|ui-monospace|jetbrains|fira\s*code|ibm\s*plex\s*mono|geist\s*mono|space\s*mono|roboto\s*mono|source\s*code|menlo|consolas|courier|sfmono)\b/i;
+  const codeLikeTextRe = /^(?:\$\s|npm\s|pnpm\s|bun\s|pip\s|uv\s|npx\s|git\s|curl\s|https?:\/\/|\/[a-z0-9_-]|0x[0-9a-f]+|v?\d+\.\d+|cmd\s*\+|ctrl\s*\+|⌘)/i;
+  const monoChromeHits = [];
+  const monoSeenText = new Set();
+  const monoMatchedNodes = [];
+  for (const el of document.querySelectorAll('h1, h2, h3, h4, h5, h6, p, span, a, button, li, dt, label, small, figcaption, div')) {
+    if (!isVisibleBox(el)) continue;
+    if (el.closest?.('code, pre, kbd, samp, var, table, [role="table"], [role="grid"], [role="treegrid"], textarea, input, select, svg, [aria-hidden="true"], [hidden], [inert], .sr-only')) continue;
+    if (monoMatchedNodes.some((n) => n.contains?.(el) || el.contains?.(n))) continue;
+    const ownText = el.childNodes
+      ? [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent || '').join(' ').trim().replace(/\s+/g, ' ')
+      : (el.innerText || '').trim().replace(/\s+/g, ' ');
+    if (!ownText) continue;
+    const letters = (ownText.match(/[A-Za-z]/g) || []).length;
+    if (letters < 5 || codeLikeTextRe.test(ownText) || /\(\)|::|--[a-z]/.test(ownText)) continue;
+    const cs = getComputedStyle(el);
+    const primaryFont = ((cs.fontFamily || '').split(',')[0] || '').replace(/_/g, ' ');
+    if (!monoFontRe.test(primaryFont)) continue;
+    const fs = parseFloat(cs.fontSize) || 14;
+    const ls = parseFloat(cs.letterSpacing) || 0;
+    const isUpper = cs.textTransform === 'uppercase' || (ownText === ownText.toUpperCase() && ownText !== ownText.toLowerCase());
+    if (!isUpper || ls < fs * 0.06) continue;
+    const key = ownText.toLowerCase().slice(0, 48);
+    if (monoSeenText.has(key)) continue;
+    monoSeenText.add(key);
+    monoMatchedNodes.push(el);
+    monoChromeHits.push('"' + ownText.slice(0, 26) + '"');
+  }
+  if (monoChromeHits.length >= 3) {
+    issues.push({
+      id: 'mono-ui-chrome',
+      detail: monoChromeHits.length + ' UI labels use uppercase tracked monospace outside code/data (use proportional sans for eyebrows, kickers and chrome): ' + monoChromeHits.slice(0, 4).join(', '),
+    });
+  }
+
+  // 18. HTML badge/pill jargon clouds (>= 6 horizontally-packed static pill chips inside one card/container)
+  const pillClouds = [];
+  const pillCloudNodes = [];
+  const isPillContainerSkip = (el) =>
+    /^(?:NAV|HEADER|FOOTER|TABLE)$/.test(el.tagName) ||
+    /^(?:tablist|radiogroup|listbox|menu|menubar|toolbar)$/.test(el.getAttribute?.('role') || '') ||
+    Boolean(el.closest?.('nav, header, footer, table, [role="tablist"], [role="radiogroup"], [role="listbox"], [role="menu"]'));
+  const interactiveRoleRe = /^(?:button|checkbox|radio|switch|option|tab|menuitem|link)$/i;
+  const rootBgForPills = rootDefaultBg();
+  for (const container of document.querySelectorAll('div, ul, section, article, aside')) {
+    if (!isVisibleBox(container) || isPillContainerSkip(container)) continue;
+    const kids = [...(container.children || [])];
+    if (kids.length < 6) continue;
+    const cRect = container.getBoundingClientRect();
+    const pBg = effectiveBgInfo(container, false, rootBgForPills).color || rootBgForPills;
+    const pills = [];
+    for (const rawChild of kids) {
+      if (!isVisibleBox(rawChild)) continue;
+      if (/^(?:BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(rawChild.tagName)) continue;
+      if (interactiveRoleRe.test(rawChild.getAttribute?.('role') || '')) continue;
+      if (rawChild.querySelector?.('a[href], button, input, select, textarea, [role="button"], [role="checkbox"], [role="option"]')) continue;
+      // Support semantic <ul><li><span class="badge">...</span></li></ul> pill clouds too
+      const child = rawChild.tagName === 'LI' && rawChild.children?.length === 1 && isVisibleBox(rawChild.children[0])
+        ? rawChild.children[0]
+        : rawChild;
+      if (/^(?:BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(child.tagName) || interactiveRoleRe.test(child.getAttribute?.('role') || '')) continue;
+      const r = child.getBoundingClientRect();
+      if (r.height < 16 || r.height > 44 || r.width < 24 || r.width > 340) continue;
+      const txt = (child.innerText || child.textContent || '').trim().replace(/\s+/g, ' ');
+      if (txt.length < 2 || txt.length > 44) continue;
+      const cs = getComputedStyle(child);
+      const radius = parseFloat(cs.borderTopLeftRadius) || 0;
+      if (radius < 6) continue;
+      const hasBorder = visibleBorderSides(cs).length >= 2;
+      const rawBg = parseRgba(cs.backgroundColor);
+      const hasTintBg = Boolean(rawBg && rawBg.a >= 0.06 && colorDelta(compositeOver(rawBg, pBg), pBg) >= 12);
+      if (!hasBorder && !hasTintBg) continue;
+      pills.push({ txt: txt.slice(0, 22), rect: r });
+    }
+    if (pills.length >= 6 && !pillCloudNodes.some((n) => n.contains?.(container) || container.contains?.(n))) {
+      // Distinguish horizontal badge clouds from stacked vertical mobile lists
+      let sharedRow = false;
+      for (let i = 0; i < pills.length && !sharedRow; i++) {
+        for (let j = i + 1; j < pills.length; j++) {
+          if (Math.abs(pills[i].rect.top - pills[j].rect.top) < 12) { sharedRow = true; break; }
+        }
+      }
+      const narrowChips = cRect.width > 0 && pills.filter((p) => p.rect.width < cRect.width * 0.65).length >= 6;
+      if (!sharedRow && !narrowChips) continue;
+      pillCloudNodes.push(container);
+      pillClouds.push(pills.length + ' pills (' + pills.slice(0, 3).map((p) => p.txt).join(', ') + '...)');
+    }
+  }
+  if (pillClouds.length > 0) {
+    issues.push({
+      id: 'html-pill-cloud',
+      detail: pillClouds.length + ' container(s) pack 6+ static badge pills (trim to <=4-5 buyer-facing highlights or move deep specs to docs): ' + pillClouds.slice(0, 3).join('; '),
+    });
+  }
+
   // OS preference can differ from the app. Leave midtones and image-backed surfaces for review.
   const main = [...document.querySelectorAll('main, [role="main"]')].find(el =>
     el.getBoundingClientRect().width && getComputedStyle(el).visibility === 'visible' && effectiveOpacity(el));
@@ -1136,6 +1232,15 @@ async function runSelfTest() {
     style: { backgroundColor: 'rgb(244, 244, 245)', color: 'rgb(82, 82, 91)', opacity: '1', fontSize: '13px', fontWeight: '500' },
   });
   const weakTablist = makeEl({ tag: 'DIV', attrs: { role: 'tablist' }, children: { '[role="tab"], [role="radio"], button': [weakActiveTab, weakInactiveTab] } });
+  const monoStyle = { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(15, 23, 42)', opacity: '1', fontSize: '12px', fontWeight: '500', fontFamily: '"__JetBrains_Mono_abc123", monospace', textTransform: 'uppercase', letterSpacing: '1.6px' };
+  const monoLabels = ['System Overview', 'Data Platform', 'Secure Vault'].map((t, i) =>
+    makeEl({ tag: 'SPAN', text: t, rect: { left: 20, top: 200 + i * 24, right: 160, bottom: 218 + i * 24, width: 140, height: 18 }, style: monoStyle })
+  );
+  const pillStyle = { backgroundColor: 'rgb(244, 244, 245)', color: 'rgb(15, 23, 42)', opacity: '1', fontSize: '12px', borderTopLeftRadius: '999px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'rgb(212, 212, 216)', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'rgb(212, 212, 216)' };
+  const pillKids = ['Zero-DB', 'OIDC SSO', 'AES-256', 'GPU Queue', 'MCP Tools', 'Air-Gapped'].map((t, i) =>
+    makeEl({ tag: 'SPAN', text: t, rect: { left: 20 + i * 90, top: 300, right: 100 + i * 90, bottom: 328, width: 80, height: 28 }, style: pillStyle })
+  );
+  const pillBox = makeEl({ tag: 'DIV', rect: { left: 20, top: 300, right: 600, bottom: 340, width: 580, height: 40 }, domChildren: pillKids });
 
   const prevWindow = globalThis.window;
   const prevDoc = globalThis.document;
@@ -1160,6 +1265,8 @@ async function runSelfTest() {
         if (sel === 'header button, header a, nav button, nav a') return [topBtn];
         if (sel === 'h1, h2, h3, p, button, code') return [lowContrastSubtitle];
         if (sel === '[role="tablist"], [role="radiogroup"]') return [weakTablist];
+        if (sel.startsWith('h1, h2, h3, h4, h5, h6')) return monoLabels;
+        if (sel === 'div, ul, section, article, aside') return [pillBox];
         return [];
       },
     };
@@ -1175,6 +1282,8 @@ async function runSelfTest() {
       'stuck-hidden-reveal',
       'svg-system-font-hero',
       'indistinguishable-active-control',
+      'mono-ui-chrome',
+      'html-pill-cloud',
     ]) {
       if (!ids.has(expected)) throw new Error(`Self-test failed: missed ${expected} (got ${[...ids].join(', ')})`);
     }

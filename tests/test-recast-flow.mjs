@@ -56,6 +56,7 @@ export async function runWorkflowTests(browser, probe) {
     for (const [name, { frames, filmstrip }] of Object.entries(contexts)) {
       assert.ok(frames.every(frame => frame.reduced === (name === 'reduced')));
       assert.ok(frames.find(frame => frame.label === 'scroll-80').scrollY > frames.find(frame => frame.label === 'scroll-40').scrollY);
+      assert.ok(frames.find(frame => frame.label === 'scroll-100').scrollY >= frames.find(frame => frame.label === 'scroll-80').scrollY);
       assert.equal(frames.at(-1).visible.controls, 0);
       assert.equal(readFileSync(join(motion, filmstrip)).toString('ascii', 1, 4), 'PNG');
     }

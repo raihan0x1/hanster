@@ -49,7 +49,7 @@ const WAVE1_RULES = [
 // Wave-2 AI slop tells (individually contextual; >=3 distinct tells in one file = WAVE2_SLOP_PILEUP)
 const WAVE2_RULES = [
   { id: 'border-l-stripe', re: /\bborder-[lr]-(?:2|4|8)\b/g, msg: 'Colored left/right accent border stripe' },
-  { id: 'tracked-caps', re: /\buppercase\b[^"'\n]{0,40}\btracking-(?:wider|widest)\b|\btracking-(?:wider|widest)\b[^"'\n]{0,40}\buppercase\b|letter-spacing\s*[:=]\s*["']?(?:0\.0[89]em|0\.[1-9]\d*em|[1-9](?:\.\d+)?(?:px)?)["']?[^>]*>[A-Z0-9\s.&·/-]{6,}</g, msg: 'Tracked uppercase eyebrow/label' },
+  { id: 'tracked-caps', re: /\buppercase\b[^"'\n]{0,40}\btracking-(?:wider|widest)\b|\btracking-(?:wider|widest)\b[^"'\n]{0,40}\buppercase\b|letter-spacing\s*[:=]\s*["']?(?:0?\.0[89]em|0?\.[1-9]\d*em|[1-9](?:\.\d+)?(?:px)?)["']?[^>]*>[A-Z0-9\s.&·/-]{6,}<|(?:letter-spacing\s*:\s*(?:(?:0?\.0[89]|0?\.[1-9]\d*)em|[1-9](?:\.\d+)?px)[^{}]{0,220}text-transform\s*:\s*uppercase|text-transform\s*:\s*uppercase[^{}]{0,220}letter-spacing\s*:\s*(?:(?:0?\.0[89]|0?\.[1-9]\d*)em|[1-9](?:\.\d+)?px))/g, msg: 'Tracked uppercase eyebrow/label' },
   { id: 'backdrop-blur', re: /\bbackdrop-blur(?:-[a-z0-9]+)?\b|backdrop-filter\s*:\s*blur/g, msg: 'backdrop-blur usage (check dose cap)' },
   { id: 'cream-editorial', re: /#(?:f4f1ea|faf8f5|fdfbf7|f7f4ee)\b|Instrument\s+Serif/gi, msg: 'Wave-2 cream/Instrument-Serif template signature' },
   { id: 'three-card-grid', re: /\b(?:sm:|md:|lg:)?grid-cols-3\b/g, msg: '3-column symmetric grid (verify not AI card trio filler)' },
@@ -993,6 +993,12 @@ function selfTest() {
   }
   if (svgRes.wave2Tells.length < 5) {
     throw new Error(`Self-test failed: expected >=5 SVG wave2 tells, got ${svgRes.wave2Tells.join(', ')}`);
+  }
+
+  // Regression test: CSS rule-block tracked uppercase mono ("mecha" label CSS) must trigger tracked-caps
+  const cssTracked = scanSource('.hero-kicker { font: 700 12px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }', 'src/editorial.css');
+  if (!cssTracked.hits['tracked-caps']) {
+    throw new Error('Self-test failed: missed CSS rule-block tracked-caps');
   }
 
   console.log(`slop-scan.mjs self-test PASSED (${expectedSlop.length} slop + 5 SVG/HTML slop + ${expectedCraft.length} craft + ${expectedFeUx.length} frontend-UX + undefined-css-var + wave2 pile-up (${r.wave2Tells.length}) + wiring + domain/non-UI false-positive + parallel-snapshot isolation)`);

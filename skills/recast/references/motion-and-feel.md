@@ -69,7 +69,7 @@ A scrub lag of 0.4 to 0.8 seconds makes wheel steps feel continuous. Tie `ease: 
 Choose by verb. Never use all of them.
 
 - **Open:** a photo grows from a slit, a circle, or a small window in the headline until it fills the screen (`clip-path`), while the image inside eases from 1.2 to 1.
-- **Uncover:** the next card slides over the last, which shrinks to 0.92 and dims.
+- **Uncover:** the next card slides over the last, which shrinks to 0.92 and dims via `filter: brightness(...)` or an opaque shade overlay (never lower `opacity` on stacked/overlapping cards — cards underneath bleed through).
 - **Line up:** offset layers, tiles, or colour plates arrive askew and lock into place.
 - **Draw:** a path follows the scroll and a tool rides its tip.
 - **Light up:** a statement's words go from faint to full at reading speed. Once per page.
@@ -78,6 +78,8 @@ Choose by verb. Never use all of them.
 - **Rise:** a headline climbs out of its own line, 0.9 s, `power4.out`, lines 80 ms apart. Two or three headlines, not all of them.
 - **Drift:** a strip runs with the scroll, faster when the reader is faster, and pauses on hover and focus.
 - **Close:** the name comes up at the foot of the page, letter by letter. The last screen is remembered.
+- **Complete pinned chapters before unpinning:** a multi-step pinned sequence (`01 -> 04`) must finish every step cleanly inside its pin budget before the page scrolls past, using continuous physical transitions (depth stack, slide, parallax) rather than jarring hard cuts between smooth neighbor chapters.
+- **Fast brand-signature curtain preloader (optional for choreographed landings):** when a landing page uses heavy hero choreography or webfont reveals, a quick (`0.6–1.0s`) brand-motif curtain eliminates raw first-paint flash on reload — immediately unmount after exit, keep SSR/SEO content in the DOM, and bypass completely under `prefers-reduced-motion: reduce`.
 
 ## 4. How controls answer
 
@@ -131,7 +133,7 @@ node <skill-dir>/scripts/ref-capture.mjs --urls <build> --out <private>/build
 node <skill-dir>/scripts/compare-sheet.mjs --refs <private>/refs/ref-1-desktop.png,<private>/refs/ref-1-mobile.png --build <private>/build/ref-1-desktop.png,<private>/build/ref-1-mobile.png --out <private>/comparison.png
 ```
 
-Review the three filmstrips and `motion-report.json` (desktop, mobile, desktop with reduced motion). Check load, 600ms, 40% and 80% scroll, hover and any click. Exit 1 flags running effects or declared transitions over 100ms, hidden reveals or visibility loss under reduced motion. Exit 2 means incomplete capture. A missing hover target, touch behavior, canvas motion and any unsampled scenes need manual review. The build must equal or beat the references in layout boldness, scale, typography and motion feel at both widths. Apply the [slop checks](./slop-traits.md) even without references.
+Review the three filmstrips and `motion-report.json` (desktop, mobile, desktop with reduced motion). Check load, 600ms, 40%, 80%, and 100% (closing/footer) scroll on **both desktop and mobile**, plus hover and any click. Inspect `mobile-filmstrip.png` end-to-end (0% → 100%) for clipped side edges, cropped screenshots, stuck wordmarks, or broken desktop→mobile resize pins before claiming done. Exit 1 flags running effects or declared transitions over 100ms, hidden reveals or visibility loss under reduced motion. Exit 2 means incomplete capture. A missing hover target, touch behavior, canvas motion and any unsampled scenes need manual review. The build must equal or beat the references in layout boldness, scale, typography and motion feel at both widths. Apply the [slop checks](./slop-traits.md) even without references.
 
 Extend the scroll to reach every scene. Then:
 
