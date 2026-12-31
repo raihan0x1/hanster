@@ -1,16 +1,17 @@
-# Hanster Suite Map (6 Stages + Anytime — 15 / 15 Shipped)
+# Hanster Suite Map (6 Stages + Anytime — 16 / 16 Shipped)
 
-All 15 skills use unique one-word names (except `ask-hanster` and `setup-hanster`) to prevent collisions across Claude Code, Codex, Antigravity, and OpenCode.
+All 16 skills use unique one-word names (except `ask-hanster` and `setup-hanster`) to prevent collisions across Claude Code, Codex, Antigravity, and OpenCode.
 
 - **Orchestrator** (`disable-model-invocation: true`, `allow_implicit_invocation: false`): zero standing context cost until typed. May call **Worker** skills; never calls another **Orchestrator**.
 - **Worker** (model-invoked): deep single-job discipline, usable directly or invoked by an **Orchestrator**.
 
-## Anytime (2 Orchestrators)
+## Anytime (3 Orchestrators)
 
 | Skill | Tier | Status | Core job |
 |---|---|---|---|
 | `/ask-hanster` | Orchestrator | Shipped | Front-desk mentor, workflow runner, mixed-task splitter, external skill evaluator |
 | `/setup-hanster` | Orchestrator | Shipped | Per-project stack detector, existing agent-file review, and **Project Blueprint** writer |
+| `/dojo` | Orchestrator | Shipped | Read-only adaptive mastery coaching: diagnostics, worked-example fading, Socratic drills, devil's advocate, spaced retrieval |
 
 ## 6 Lifecycle Stages (6 Orchestrators + 7 Workers)
 

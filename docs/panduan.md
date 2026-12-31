@@ -1,19 +1,19 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./banner-dark.webp">
-  <img alt="raihan0x1/hanster — 15 skill engineering untuk agen AI" src="./banner-light.webp">
+  <img alt="raihan0x1/hanster — Skill engineering untuk agen AI" src="./banner-light.webp">
 </picture>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/raihan0x1/hanster/ci.yml?branch=main&style=flat-square&label=CI&labelColor=121A2E)](https://github.com/raihan0x1/hanster/actions/workflows/ci.yml)
 
-**Hanster Suite** adalah kumpulan mandiri berisi 15 skill engineering untuk agen AI — dirancang untuk mengubah *vibe coding* menjadi praktik rekayasa perangkat lunak yang rapi dan terukur di 6 tahap kerja (`Plan → Design → Build → Test → Deploy → Maintain`), tanpa ketergantungan pada paket skill pihak ketiga.
+**Hanster Suite** adalah kumpulan mandiri berisi 16 skill engineering untuk agen AI — dirancang untuk mengubah *vibe coding* menjadi praktik rekayasa perangkat lunak yang rapi dan terukur di 6 tahap kerja (`Plan → Design → Build → Test → Deploy → Maintain`), tanpa ketergantungan pada paket skill pihak ketiga.
 
-[Install](#install) · [Mulai cepat](#mulai-cepat) · [Semua 15 skill](#semua-15-skill) · [Guardrails](#guardrails-bawaan) · [English README](../README.md)
+[Install](#install) · [Mulai cepat](#mulai-cepat) · [Semua 16 skill](#semua-16-skill) · [Guardrails](#guardrails-bawaan) · [English README](../README.md)
 
 ---
 
 ## Install
 
-Membutuhkan **Node.js 20+** (untuk hooks dan skrip). Pasang Hanster sebagai **satu suite utuh berisi 15 skill** (skill saling menautkan kontrak bersama dan `model-router.mjs` di dalam `skills/ask-hanster/`). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
+Membutuhkan **Node.js 20+** (untuk hooks dan skrip). Pasang Hanster sebagai **satu suite utuh berisi 16 skill** (skill saling menautkan kontrak bersama dan `model-router.mjs` di dalam `skills/ask-hanster/`). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
 
 ### Claude Code *(update otomatis)*
 ```bash
@@ -44,7 +44,7 @@ Lihat [Panduan Instalasi & Guard Hooks](./installation.md) untuk perintah update
 ## Mulai Cepat
 
 1. **Opsional, sekali per repo:** jalankan `/setup-hanster` di dalam proyek kode. Agen mendeteksi stack serta perintah cek yang tersedia, mempertahankan file agen milikmu secara default, lalu menanyakan secara eksplisit apakah **Project Blueprint** mau di-commit ke Git atau disimpan lokal saja lewat `.git/info/exclude`.
-2. **Kerja harian:** ketik `/ask-hanster <tugasmu>` saat bingung mulai dari mana atau punya beberapa permintaan sekaligus — atau langsung panggil salah satu dari 15 skill yang cocok.
+2. **Kerja harian:** ketik `/ask-hanster <tugasmu>` saat bingung mulai dari mana atau punya beberapa permintaan sekaligus — atau langsung panggil salah satu dari 16 skill yang cocok.
 
 | Agen | Cara memanggil skill |
 | --- | --- |
@@ -54,13 +54,14 @@ Lihat [Panduan Instalasi & Guard Hooks](./installation.md) untuk perintah update
 
 ---
 
-## Semua 15 Skill
+## Semua 16 Skill
 
 ```mermaid
 flowchart TB
-    subgraph ANY["Kapan Saja — meja depan & setup repo"]
+    subgraph ANY["Kapan Saja — meja depan, setup & latihan"]
         ask(["/ask-hanster<br/>pemandu & jalankan alur"])
         setup(["/setup-hanster<br/>setup sekali per repo"])
+        dojo(["/dojo<br/>latihan adaptif"])
     end
 
     subgraph S1["1. Plan (Rencana)"]
@@ -108,18 +109,19 @@ flowchart TB
     classDef agentAuto fill:#0f766e,stroke:#5eead4,stroke-width:1.5px,color:#ffffff
     classDef stageBox fill:transparent,stroke:#8b949e,stroke-width:1.2px,stroke-dasharray:4 3
 
-    class ask,setup,compass,canvas,emblem,launch,checkup,evolve userTyped
+    class ask,setup,dojo,compass,canvas,emblem,launch,checkup,evolve userTyped
     class xray,blueprint,recast,forge,repro,prove,verdict agentAuto
     class ANY,S1,S2,S3,S4,S5,S6 stageBox
 ```
 
-- **Kapsul biru dengan `/` (8 Orchestrator):** Kamu ketik sendiri supaya jalan; `disable-model-invocation: true` menjaga biaya konteks bawaan tetap **nol**.
+- **Kapsul biru dengan `/` (9 Orchestrator):** Kamu ketik sendiri supaya jalan; `disable-model-invocation: true` menjaga biaya konteks bawaan tetap **nol**.
 - **Kotak hijau toska tanpa `/` (7 Worker):** Skill pekerja satu-tugas yang bisa kamu panggil langsung atau dimuat agen saat cocok.
 
 | Tahap | Skill | Tier | Tugas utama |
 | --- | --- | --- | --- |
 | **Kapan Saja** | [`/ask-hanster`](../skills/ask-hanster/SKILL.md) | Orchestrator | Meja depan, pemecah tugas campur-campur, penjalan alur, penilai tautan skill luar |
 | **Kapan Saja** | [`/setup-hanster`](../skills/setup-hanster/SKILL.md) | Orchestrator | Deteksi stack, audit file agen lama, pilihan git-tracking, penulis **Project Blueprint** |
+| **Kapan Saja** | [`/dojo`](../skills/dojo/SKILL.md) | Orchestrator | Latihan penguasaan adaptif (read-only): diagnostik cepat, *worked example*, tanya-jawab Socratic, *devil's advocate*, *spaced retrieval* |
 | **1. Plan** | [`xray`](../skills/xray/SKILL.md) | Worker | Baca kode (read-only), lacak riwayat git/PR (`why`), riset sumber resmi, diagram bertahap |
 | **1. Plan** | [`/compass`](../skills/compass/SKILL.md) | Orchestrator | Pertajam ide kabur, wawancara keputusan, rawat `GLOSSARY.md` & ADR, dan potong spec + tugas vertikal |
 | **2. Design** | [`blueprint`](../skills/blueprint/SKILL.md) | Worker | Bentuk data dulu, antarmuka modul dalam, bandingkan 2–3 rancangan, prototipe logika buangan |
@@ -135,7 +137,7 @@ flowchart TB
 | **6. Maintain** | [`/evolve`](../skills/evolve/SKILL.md) | Orchestrator | Ubah kesalahan berulang jadi pagar struktural (tipe/lint/hook/tes), pangkas aturan basi, atau susun/perbarui skill gaya kerja pribadi `<handle>-mode` |
 
 <details>
-<summary><strong>Contoh prompt &amp; tautan referensi lengkap semua 15 skill</strong></summary>
+<summary><strong>Contoh prompt &amp; tautan referensi lengkap semua 16 skill</strong></summary>
 
 #### Kapan Saja
 - **`/ask-hanster`** — *Dipakai saat* bingung mulai dari mana, punya tugas campur-campur, atau ingin menilai tautan skill dari GitHub luar.
@@ -144,6 +146,8 @@ flowchart TB
 - **`/setup-hanster`** — *Dipakai saat* setup repo baru atau merapikan file agen tumpang tindih; bertanya eksplisit file mana yang dibuat/dipertahankan/dihapus dan apakah mau di-commit atau disimpan lokal via `.git/info/exclude`.
   - **Contoh:** `/setup-hanster Setup repo toko buku ini, pertahankan CODING_STANDARDS.md, dan simpan file Hanster lokal saja.`
   - **Referensi:** [Template Blueprint](../skills/setup-hanster/references/blueprint-templates.md) · [Standar Melemah](../skills/setup-hanster/references/weakened-standards.md)
+- **`/dojo`** — *Dipakai saat* kamu ingin benar-benar menguasai bagian kode proyek atau konsep engineering lewat latihan adaptif, bukan sekadar jawaban sekali lewat (murni baca-saja, tanpa bar skor).
+  - **Contoh:** `/dojo Latih aku soal cara kerja model router dan edge case fallback kuota di repo ini.`
 
 #### 1. Plan (Rencana)
 - **`xray`** — *Dipakai sebelum* menyentuh kode yang belum dikenal atau menanyakan cara kerja & sejarah kode (murni baca-saja).
@@ -215,7 +219,7 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 <summary><strong>Struktur folder, instalasi dev lokal, tes &amp; catatan arsitektur</strong></summary>
 
 ### Struktur repo
-- `skills/` — seluruh 15 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
+- `skills/` — seluruh 16 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
 - `rules/` — aturan global ringkas (`rules/AGENTS.md`).
 - `hooks/` — lifecycle hooks untuk 4 agen dan plugin guard OpenCode.
 - `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal, `codebase-map.mjs` untuk runtime, dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras; pemeriksa kuota/routing baca-saja `model-router.mjs` ada di `skills/ask-hanster/scripts/`).

@@ -19,6 +19,7 @@ const EXPECTED_TIERS = new Map([
   ['ask-hanster', 'orchestrator'],
   ['setup-hanster', 'orchestrator'],
   ['compass', 'orchestrator'],
+  ['dojo', 'orchestrator'],
   ['canvas', 'orchestrator'],
   ['emblem', 'orchestrator'],
   ['launch', 'orchestrator'],

@@ -28,6 +28,7 @@ Before replying to a project request, inspect read-only:
 1. **Split mixed requests** into a short numbered list and route each item to its smallest valid path:
    - Plain question or 1-line tweak → handle directly with zero ceremony.
    - Code walkthrough, git history, or primary-source lookup → **`xray`**.
+   - Guided mastery practice on this codebase or an engineering concept → **`/dojo`** *(read-only; use `xray` for direct answers)*.
    - Web UI/UX audit, redesign, prototype, or browser QA → **`recast`**.
    - Static logos, README banners (`1600x400`), OG cards, or brand marks → **`/emblem`**.
    - Screen/button flow mapping or planning a multi-screen flow → **`/canvas`**.
@@ -39,7 +40,7 @@ Before replying to a project request, inspect read-only:
    - When touching TypeScript/React, Python, Postgres/Supabase, or Rust, also load the matching on-demand **Stack Guide** under `./references/stack-guides/`.
 2. **Tactical vs. Strategic (Action-First):**
    - **Clear tactical reversible work on a feature branch** (scoped bug fix, focused refactor, test): restate the goal and done check in 1–2 sentences, name the route in one line, and **proceed directly** without stopping for route approval.
-   - **Strategic, ambiguous, or high-lock-in work** (new features, architecture changes, multi-file redesigns): show the one-line route (`xray → /compass → forge`), ask only what the user must decide (recommended default first), and briefly explain *why* we start there (1–2 sentences). For big or underspecified requests, sharpen into a brief first per [modes-and-return.md](./references/modes-and-return.md#1-sharpen-before-big-work) and [brief-contract.md](./references/brief-contract.md).
+   - **Strategic, ambiguous, or high-lock-in work** (new features, architecture changes, multi-file redesigns): show the one-line route (`xray → /compass → forge`), ask only what the user must decide — testing hidden assumptions or second-order trade-offs when the answer changes the decision (with one concrete scenario and recommendation in the same turn) — and briefly explain *why* we start there (1–2 sentences). For big or underspecified requests, sharpen into a brief first per [modes-and-return.md](./references/modes-and-return.md#1-sharpen-before-big-work) and [brief-contract.md](./references/brief-contract.md).
 3. **Run the workflow cleanly:**
    - Pick subscription, model tier, and effort via [model-router.md](./references/model-router.md) (`explore`/`routine` stay `low`/`medium`; reserve `high`/`xhigh` for `complex`/`review`).
    - Load installed **Worker Skills** directly; for user-invoked **Orchestrator Skills**, follow their `SKILL.md` directly (see [harness-adapter.md](./references/harness-adapter.md)) without pretending a slash command ran.

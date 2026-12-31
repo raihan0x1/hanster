@@ -9,6 +9,58 @@ import { checkSuite } from '../check-suite.mjs';
 import { detectTools, formatReport, readCodexQuota, recommend } from '../../skills/ask-hanster/scripts/model-router.mjs';
 
 export async function runSuiteContractTests({ test, REPO_ROOT }) {
+  await test('dojo runs read-only adaptive mastery coaching without adding quizzes to xray', () => {
+    const dojoPath = join(REPO_ROOT, 'skills/dojo/SKILL.md');
+    const dojoYamlPath = join(REPO_ROOT, 'skills/dojo/agents/openai.yaml');
+    assert.equal(existsSync(dojoPath), true, 'skills/dojo/SKILL.md must exist');
+    assert.equal(existsSync(dojoYamlPath), true, 'skills/dojo/agents/openai.yaml must exist');
+
+    const dojoSkill = readFileSync(dojoPath, 'utf8');
+    const dojoYaml = readFileSync(dojoYamlPath, 'utf8');
+    const xraySkill = readFileSync(join(REPO_ROOT, 'skills/xray/SKILL.md'), 'utf8');
+    const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
+    const notice = readFileSync(join(REPO_ROOT, 'NOTICE.md'), 'utf8');
+
+    assert.match(dojoSkill, /^name:\s*dojo$/m);
+    assert.match(dojoSkill, /^disable-model-invocation:\s*true$/m);
+    assert.match(dojoYaml, /allow_implicit_invocation:\s*false/i);
+    assert.ok(Buffer.byteLength(dojoSkill, 'utf8') <= 7168, 'skills/dojo/SKILL.md must stay <= 7 KB');
+    assert.match(dojoSkill, /read-only/i);
+    assert.match(dojoSkill, /diagnostic/i);
+    assert.match(dojoSkill, /one .*question.*turn/i);
+    assert.match(dojoSkill, /worked example/i);
+    assert.match(dojoSkill, /devil's advocate/i);
+    assert.match(dojoSkill, /spaced (?:retrieval|review)/i);
+    assert.match(dojoSkill, /transfer|different case/i);
+    assert.match(dojoSkill, /no .*0–5|without .*0–5|no numeric.*score/i);
+    assert.match(dojoSkill, /save state/i);
+    assert.match(dojoSkill, /resume from:/i);
+    assert.match(dojoSkill, /never write|do not write|without writing/i);
+    assert.match(askSkill, /`\/dojo`/);
+    assert.match(xraySkill, /no quizzes/i, 'xray must stay direct and quiz-free');
+    assert.match(notice, /janestreet\/agent_skills.*\n.*Copyright \(c\) 2026 Jane Street Group, LLC.*\n.*dojo.*MIT/i);
+  });
+
+  await test('compass and ask-hanster probe decision-changing assumptions with a concrete scenario and recommendation in one turn', () => {
+    const compassSkill = readFileSync(join(REPO_ROOT, 'skills/compass/SKILL.md'), 'utf8');
+    const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
+    const modesReturn = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/modes-and-return.md'), 'utf8');
+
+    for (const [label, doc] of [
+      ['skills/compass/SKILL.md', compassSkill],
+      ['skills/ask-hanster/SKILL.md', askSkill],
+      ['skills/ask-hanster/references/modes-and-return.md', modesReturn],
+    ]) {
+      assert.match(doc, /hidden assumption|second-order/i, `${label} must probe hidden assumptions / second-order trade-offs`);
+      assert.match(doc, /changes the (?:decision|goal)/i, `${label} must scope assumption probing to decision-changing answers`);
+      assert.match(doc, /concrete scenario/i, `${label} must ground assumption probing in a concrete scenario`);
+      assert.match(doc, /recommendation/i, `${label} must include a recommendation`);
+      assert.match(doc, /same turn/i, `${label} must pair the scenario and recommendation in the same turn`);
+    }
+    assert.ok(Buffer.byteLength(compassSkill, 'utf8') <= 7168, 'skills/compass/SKILL.md must stay <= 7 KB');
+    assert.ok(Buffer.byteLength(askSkill, 'utf8') <= 7168, 'skills/ask-hanster/SKILL.md must stay <= 7 KB');
+  });
+
   await test('brief contract: brief-contract.md, ask-hanster sharpen, phase-boundaries handoff, and slice template stay aligned without duplication', () => {
     const briefDoc = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/brief-contract.md'), 'utf8');
     for (const required of [
