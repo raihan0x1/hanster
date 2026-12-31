@@ -570,8 +570,106 @@ async function checkResize() {
   }
 }
 
+async function checkLandingHygiene() {
+  if (!landing) return;
+  const page = await open({ viewport: { width: 1440, height: 900 } });
+  try {
+    const finding = await page.evaluate(() => {
+      const isShown = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 1 || r.height <= 1) return false;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        let op = 1;
+        for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+          const v = parseFloat(getComputedStyle(cur).opacity);
+          if (!Number.isNaN(v)) op *= v;
+        }
+        return op >= 0.25;
+      };
+
+      // 1. Landing navbar search chrome (keep search scoped to docs/app unless landing IS search)
+      const navSearch = [];
+      for (const bar of document.querySelectorAll('header, header nav, body > nav')) {
+        const br = bar.getBoundingClientRect();
+        if (br.top > 140 || !isShown(bar)) continue;
+        for (const el of bar.querySelectorAll('input, [role="search"], button, a')) {
+          if (!isShown(el)) continue;
+          const label = [
+            el.getAttribute('type') === 'search' ? 'search' : '',
+            el.getAttribute('role') === 'search' ? 'search' : '',
+            el.getAttribute('aria-label') || '',
+            el.getAttribute('placeholder') || '',
+            (el.textContent || '').trim(),
+          ].join(' ');
+          if (/\b(?:search|cari)\b|⌘\s*k|ctrl\s*\+\s*k/i.test(label)) {
+            navSearch.push((el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.textContent || 'search').trim().replace(/\s+/g, ' ').slice(0, 28));
+          }
+        }
+      }
+
+      // 2. Duplicate visible slogans/phrases (>= 18 chars) inside the opening viewport
+      const phraseMap = new Map();
+      for (const el of document.querySelectorAll('h1, h2, h3, h4, p, span, div, li, blockquote')) {
+        if (!isShown(el)) continue;
+        if (el.closest('header, nav, footer, script, style, svg, [aria-hidden="true"], [hidden], [inert], .sr-only')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.bottom <= 0 || r.top >= innerHeight) continue;
+        const txt = (el.innerText || '').trim().replace(/\s+/g, ' ');
+        if (txt.length < 18 || txt.length > 140) continue;
+        if ([...el.children].some((c) => (c.innerText || '').trim().replace(/\s+/g, ' ') === txt)) continue;
+        const key = txt.toLowerCase();
+        const list = phraseMap.get(key) || [];
+        list.push(txt);
+        phraseMap.set(key, list);
+      }
+      const dupPhrases = [...phraseMap.values()].filter((list) => list.length >= 2).map((list) => `"${list[0].slice(0, 44)}" (${list.length}x)`);
+
+      // 3. Overlapping hero marks/images stacked at scrollY = 0 (excluding full-bleed backdrops >= 55% viewport)
+      const visuals = [...document.querySelectorAll('img, svg')].filter((el) => {
+        if (!isShown(el) || el.closest('header, nav, footer')) return false;
+        const r = el.getBoundingClientRect();
+        if (r.bottom <= 0 || r.top >= innerHeight) return false;
+        if (Math.min(r.width, r.height) < 40) return false;
+        if (r.width * r.height >= innerWidth * innerHeight * 0.55) return false;
+        return true;
+      });
+      const overlaps = [];
+      for (let i = 0; i < visuals.length; i++) {
+        const a = visuals[i];
+        const ra = a.getBoundingClientRect();
+        const areaA = ra.width * ra.height;
+        for (let j = i + 1; j < visuals.length; j++) {
+          const b = visuals[j];
+          if (a.contains(b) || b.contains(a)) continue;
+          const rb = b.getBoundingClientRect();
+          const ix = Math.max(0, Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left));
+          const iy = Math.max(0, Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top));
+          const inter = ix * iy;
+          const smaller = Math.min(areaA, rb.width * rb.height);
+          if (smaller > 0 && inter / smaller >= 0.6) {
+            overlaps.push(`${a.tagName.toLowerCase()} over ${b.tagName.toLowerCase()}`);
+          }
+        }
+      }
+      return { navSearch: [...new Set(navSearch)], dupPhrases, overlaps };
+    });
+    if (finding.navSearch.length) {
+      reviews.push({ id: 'landing-navbar-search', detail: `landing header includes search chrome (${finding.navSearch.slice(0, 3).join(', ')}) — keep search scoped to docs or app routes unless search is the landing page primary task` });
+    }
+    if (finding.dupPhrases.length) {
+      reviews.push({ id: 'duplicate-hero-copy', detail: `opening viewport repeats the same visible copy: ${finding.dupPhrases.slice(0, 3).join(', ')}` });
+    }
+    if (finding.overlaps.length) {
+      reviews.push({ id: 'overlapping-hero-visuals', detail: `${finding.overlaps.length} hero visual pair(s) overlap >=60% at initial load (${finding.overlaps.slice(0, 3).join(', ')}). Hide scroll-stage layers until scroll starts.` });
+    }
+  } finally {
+    await page.context().close().catch(() => {});
+  }
+}
+
 try {
-  await Promise.all([auditThemes(), checkWidths(), checkReading(), checkScrollResponse(), checkPress(), checkReducedMotion(), checkOwnMotion()]);
+  await Promise.all([auditThemes(), checkWidths(), checkReading(), checkScrollResponse(), checkPress(), checkLandingHygiene(), checkReducedMotion(), checkOwnMotion()]);
   await checkResize(); // alone, because it compares frame rates
 } finally {
   await browser.close().catch(() => {});

@@ -34,6 +34,10 @@ The probe checks these failure classes:
 15. **`portal-theme-mismatch`** (an open menu, listbox or dialog mounted outside the app shell resolves theme colors differently). With no popup open it adds a review instead, so open them and rerun.
 16. Marked art (`reviews` only): put `data-must-see="<name>"` on art that has to stay visible. The probe reports it when it is hidden or when less than half of it is visible because of a shift, clipping, or opaque content on top. Unmarked art is never checked.
 17. **`indistinguishable-active-control`** (an active tab, radio, or pressed toggle in a group that lacks clear visual separation from its inactive siblings via fill contrast, border/underline, accent color, indicator bar, or inner checked mark).
+18. **`mono-ui-chrome`** (`>= 3` distinct visible non-code UI prose labels rendered in uppercase wide-tracked monospace — use proportional sans for eyebrows, kickers, and UI chrome).
+19. **`html-pill-cloud`** (`>= 6` static bordered or tinted pill chips packed into one non-nav container — trim to `<= 4–5` concise highlights or move specs to Docs).
+
+*(On `--landing` runs, `page-check.mjs` also flags `landing-navbar-search`, `duplicate-hero-copy`, and `overlapping-hero-visuals` in `reviews`.)*
 
 **Open-state gate:** `pass` covers detected issues only. Resolve `reviews` before sign-off. Check every distinct footer and other changed menu in the same theme/viewport matrix on each affected route. Tab to a visible focus ring, open by pointer and keyboard, inspect hover, active, selected, and disabled states, contrast, portal theme, clipping, and stacking. Rerun the probe while open. Arrow to another option, Escape without changing the value, reopen, and commit with Enter. Check focus return, Tab onward, outside dismissal, actual row count, page reset, and URL. Restore state after testing. Record route, theme, viewport, and outcome. Native OS menus can be absent from DOM and page captures. Test light and dark app themes against both OS appearances, especially a light app on a dark OS. Check option text against its actual background in each state. Inspect locally or report that check as pending.
 

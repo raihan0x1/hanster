@@ -78,6 +78,8 @@ Choose by verb. Never use all of them.
 - **Rise:** a headline climbs out of its own line, 0.9 s, `power4.out`, lines 80 ms apart. Two or three headlines, not all of them.
 - **Drift:** a strip runs with the scroll, faster when the reader is faster, and pauses on hover and focus.
 - **Close:** the name comes up at the foot of the page, letter by letter. The last screen is remembered.
+- **Complete pinned chapters before unpinning:** a multi-step pinned sequence (`01 -> 04`) must finish every step cleanly inside its pin budget before the page scrolls past, using continuous physical transitions (depth stack, slide, parallax) rather than jarring hard cuts between smooth neighbor chapters.
+- **Fast brand-signature curtain preloader (optional for choreographed landings):** when a landing page uses heavy hero choreography or webfont reveals, a quick (`0.6–1.0s`) brand-motif curtain eliminates raw first-paint flash on reload — immediately unmount after exit, keep SSR/SEO content in the DOM, and bypass completely under `prefers-reduced-motion: reduce`.
 
 ## 4. How controls answer
 

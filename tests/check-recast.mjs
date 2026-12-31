@@ -115,6 +115,39 @@ assert.equal(fileUrlCheck.code, 0, 'page-check must accept file:// URLs');
 assert.equal(fileUrlCheck.verdict, 'PASS');
 assert.equal(dirBlocked.code, 2, 'page-check must reject directory paths with exit 2');
 
+// Regression tests: landing hygiene (navbar search leak, duplicate hero copy, overlapping hero marks)
+const [dirtyLanding, cleanLanding] = await Promise.all([
+  pageCheck('dirty-landing.html', `<style>*{margin:0;box-sizing:border-box}body{background:#fff;color:#111;font:16px sans-serif}
+    header{position:fixed;top:0;left:0;right:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:#fff}
+    main{padding-top:90px} .hero{position:relative;height:600px;padding:24px}
+    .mark{position:absolute;left:400px;top:120px;width:160px;height:160px}</style>
+    <header><a href="/">Brand</a><button aria-label="Search docs">Search ⌘K</button></header>
+    <main><section class="hero"><h1>Product</h1>
+      <p>Every data workflow aligned in one place.</p>
+      <p>Every data workflow aligned in one place.</p>
+      <svg class="mark" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="#b45309"/></svg>
+      <svg class="mark" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80" fill="#141517"/></svg>
+    </section></main>`, '--landing'),
+  pageCheck('clean-landing.html', `<style>*{margin:0;box-sizing:border-box}body{background:#fff;color:#111;font:16px sans-serif}
+    header{position:fixed;top:0;left:0;right:0;height:64px;display:flex;align-items:center;gap:16px;padding:0 24px;background:#fff}
+    main{padding-top:90px} .hero{position:relative;height:600px;padding:24px}
+    .bg{position:absolute;inset:0;width:100%;height:100%}
+    .mark{position:relative;width:120px;height:120px}</style>
+    <header><a href="/">Brand</a><a href="/docs">Docs</a></header>
+    <main><section class="hero">
+      <svg class="bg" viewBox="0 0 1440 900"><rect width="1440" height="900" fill="#f3efe7"/></svg>
+      <h1>Product</h1>
+      <p>Every data workflow aligned in one place.</p>
+      <svg class="mark" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="#b45309"/></svg>
+    </section></main>`, '--landing'),
+]);
+assert(reviewed(dirtyLanding, 'landing-navbar-search'), 'landing header search chrome passed');
+assert(reviewed(dirtyLanding, 'duplicate-hero-copy'), 'duplicate hero slogan passed');
+assert(reviewed(dirtyLanding, 'overlapping-hero-visuals'), 'overlapping hero SVGs at load passed');
+assert(!reviewed(cleanLanding, 'landing-navbar-search'), 'clean landing header false-positived search');
+assert(!reviewed(cleanLanding, 'duplicate-hero-copy'), 'unique hero slogan false-positived duplicate');
+assert(!reviewed(cleanLanding, 'overlapping-hero-visuals'), 'full-bleed backdrop behind hero mark false-positived overlap');
+
 for (const id of ['sideways-scroll', 'text-outside-its-box', 'small-touch-target', 'moves-with-reduced-motion', 'no-pause-control', 'resize-adds-loops', 'page-error']) {
   assert(broken.ids.has(id), `page-check missed ${id}`);
 }
@@ -624,6 +657,50 @@ try {
     assert(nestedBtnTab.issues.some((i) => i.id === 'indistinguishable-active-control'), 'washed tab with nested toggle button passed');
 
     console.log('active control contrast separation (washed toggle vs crisp toggle/underline/sliding indicator) passed');
+
+    // 7. Monospace tracked-uppercase UI chrome ("mecha" AI slop) & HTML pill clouds (6+ static jargon badges)
+    const mechaChrome = await activeCase(
+      `<p class="kicker">Unified Data Platform</p>
+       <span class="eyebrow">System Architecture</span>
+       <div class="spine">Connections Overview</div>
+       <small class="foot">Enterprise On-Prem Edition</small>`,
+      `.kicker,.eyebrow,.spine,.foot{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#17191c}`
+    );
+    assert(mechaChrome.issues.some((i) => i.id === 'mono-ui-chrome'), 'uppercase tracked monospace UI chrome passed');
+
+    const cleanSansAndCode = await activeCase(
+      `<p class="kicker">Unified Data Platform</p>
+       <span class="eyebrow">System Architecture</span>
+       <div class="spine">Connections Overview</div>
+       <pre><code>SELECT * FROM ORDERS WHERE STATUS = 'OPEN'</code></pre>
+       <kbd style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">CMD+K</kbd>
+       <table><tbody><tr><td style="font-family:monospace;letter-spacing:0.12em;text-transform:uppercase">ACTIVE NODE</td></tr></tbody></table>`,
+      `.kicker,.eyebrow,.spine{font-family:sans-serif;font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:#17191c}`
+    );
+    assert(!cleanSansAndCode.issues.some((i) => i.id === 'mono-ui-chrome'), 'proportional sans + code/table monospace false-positived mono-ui-chrome');
+
+    const pillCloud = await activeCase(
+      `<article class="card"><h2>Capabilities</h2><div class="pills">
+        <span>Zero-DB Stateless</span><span>OIDC Credentials</span><span>CSP Frame Policy</span>
+        <span>AES-256 Vault</span><span>Air-Gapped Drivers</span><span>FIFO GPU Queue</span><span>MCP 12 Tools</span>
+      </div></article>`,
+      `.pills{display:flex;flex-wrap:wrap;gap:6px}
+       .pills span{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:999px;border:1px solid #d4d4d8;background:#f4f4f5;font-size:12px}`
+    );
+    assert(pillCloud.issues.some((i) => i.id === 'html-pill-cloud'), '7-pill jargon cloud passed');
+
+    const trimmedHighlightsAndFilterBar = await activeCase(
+      `<article class="card"><h2>Capabilities</h2><div class="pills">
+        <span>PostgreSQL &amp; Warehouse</span><span>Encrypted Vault</span><span>GPU Slots</span><span>MCP Ready</span>
+      </div><div class="filters">
+        <button>All</button><button>SQL</button><button>BI</button><button>Maps</button><button>AI</button><button>GPU</button><button>SSO</button>
+      </div></article>`,
+      `.pills,.filters{display:flex;flex-wrap:wrap;gap:6px}
+       .pills span,.filters button{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:999px;border:1px solid #d4d4d8;background:#f4f4f5;font-size:12px}`
+    );
+    assert(!trimmedHighlightsAndFilterBar.issues.some((i) => i.id === 'html-pill-cloud'), '4-item highlight strip or interactive filter bar false-positived html-pill-cloud');
+    console.log('mono-ui-chrome and html-pill-cloud regression checks passed');
+
     await page.close();
   }
 } finally {

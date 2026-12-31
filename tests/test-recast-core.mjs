@@ -188,6 +188,15 @@ export async function runRecastCoreTests() {
   assert.match(qa, /unloaded-css-image/);
   assert.match(qa, /data-must-see/);
   assert.match(qa, /indistinguishable-active-control/);
+  assert.match(qa, /mono-ui-chrome/);
+  assert.match(qa, /html-pill-cloud/);
+  assert.match(guide('references/persuade-pages.md'), /5W1H narrative arc/i);
+  assert.match(guide('references/persuade-pages.md'), /Scroll-first discovery/i);
+  assert.match(guide('references/persuade-pages.md'), /lock color polarity/i);
+  assert.match(guide('references/persuade-pages.md'), /landing-navbar-search/);
+  assert.match(guide('references/slop-traits.md'), /mono-ui-chrome/);
+  assert.match(guide('references/slop-traits.md'), /html-pill-cloud/);
+  assert.match(guide('references/motion-and-feel.md'), /Complete pinned chapters before unpinning/i);
   assert.match(auditDoc, />= 10` items[^]*triage the \*\*entire\*\* collection[^]*explicit user approval before sending local files/i);
   assert.match(qa, /privacy-gate\.mjs check-quality --plan \S+ --evidence/);
   const [examplePlan, example] = qa.split('```json').slice(1).map(block => JSON.parse(block.split('```')[0]));
