@@ -1,0 +1,5 @@
+interface:
+  display_name: "Dojo"
+  short_description: "Read-only adaptive mastery coaching with quick diagnostics, worked examples, Socratic drills, and spaced retrieval."
+policy:
+  allow_implicit_invocation: false

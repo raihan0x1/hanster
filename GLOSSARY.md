@@ -5,7 +5,7 @@ A self-contained collection of curated engineering skills built to turn vibe cod
 ## Language
 
 **Suite**:
-The repository's self-contained collection of 15 skills built from synthesized engineering practices, installed as a complete unit with zero dependency on third-party engineering skill packs.
+The repository's self-contained collection of 16 skills built from synthesized engineering practices, installed as a complete unit with zero dependency on third-party engineering skill packs.
 _Avoid_: Pack, bundle, collection
 
 **Suite Hub**:

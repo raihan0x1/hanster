@@ -35,7 +35,7 @@ Model open choices as a design tree where settled decisions unlock downstream br
 3. **Ask the remaining frontier in one numbered round**, opening each question with a concrete event in the user's project (or an everyday example when greenfield), listing only genuine options with what happens in that event, and closing with one recommendation tied to the event:
    - `"yes"` accepts every recommendation; `"1B, rest yes"` overrides one. Use the client's interactive multiple-choice tool when available (see [harness-adapter.md](../ask-hanster/references/harness-adapter.md)). Explain any unfamiliar count or label the first time you use it.
 4. **Rewrite on confusion:** if the user is confused, reframe that one question alone with a simpler example and fewer terms — never repeat the same wording or treat confusion as a yes.
-5. **Challenge actively:** call out overloaded terms against `GLOSSARY.md`, invent edge cases that stress-test boundaries, and surface contradictions with live code.
+5. **Challenge actively:** call out overloaded terms against `GLOSSARY.md`, invent edge cases, surface contradictions with live code, and test hidden assumptions or second-order trade-offs when the answer changes the decision (with one concrete scenario and a recommendation in the same turn).
 6. **Update domain docs inline (inside a code repo):** update `GLOSSARY.md` the moment a project term settles; offer a `docs/adr/NNNN-slug.md` only when all three gates hold (hard to reverse, surprising without context, real trade-off; supersede and delete obsolete ADRs).
 7. Repeat rounds until the frontier is empty.
 
