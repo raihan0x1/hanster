@@ -90,6 +90,14 @@ async function open(options = {}) {
   }
 }
 
+// Each item opens its own page, so a few can run side by side. The limit keeps slow machines from starving the timed checks.
+async function sideBySide(items, limit, check) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: limit }, async () => {
+    while (queue.length) await check(queue.shift());
+  }));
+}
+
 const scrollTo = async (page, part) => {
   await page.evaluate((p) => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * p), part);
   await page.waitForTimeout(120);
@@ -163,24 +171,23 @@ const smallTargets = (page) =>
   }, TOUCH_PX);
 
 async function auditThemes() {
-  for (const colorScheme of ['light', 'dark']) {
-    for (const [width, height] of [[1440, 900], [390, 844]]) {
-      const page = await open({ viewport: { width, height }, colorScheme });
-      await walk(page);
-      const result = await page.evaluate(`(${runDomAuditInBrowser.toString()})()`);
-      const state = `OS ${colorScheme}, ${width}px, ${result.surface} surface`;
-      for (const issue of result.issues) report(issue.id, `${state}: ${issue.detail}`);
-      for (const detail of result.reviews) reviews.push({ id: 'dom-review', detail: `${state}: ${detail}` });
-      if (result.surface !== colorScheme) {
-        reviews.push({ id: 'theme-unverified', detail: `${state}. Verify supported themes with the app's own controls.` });
-      }
-      await page.context().close();
+  const states = ['light', 'dark'].flatMap((colorScheme) => [[1440, 900], [390, 844]].map(([width, height]) => ({ colorScheme, width, height })));
+  await sideBySide(states, 2, async ({ colorScheme, width, height }) => {
+    const page = await open({ viewport: { width, height }, colorScheme });
+    await walk(page);
+    const result = await page.evaluate(`(${runDomAuditInBrowser.toString()})()`);
+    const state = `OS ${colorScheme}, ${width}px, ${result.surface} surface`;
+    for (const issue of result.issues) report(issue.id, `${state}: ${issue.detail}`);
+    for (const detail of result.reviews) reviews.push({ id: 'dom-review', detail: `${state}: ${detail}` });
+    if (result.surface !== colorScheme) {
+      reviews.push({ id: 'theme-unverified', detail: `${state}. Verify supported themes with the app's own controls.` });
     }
-  }
+    await page.context().close();
+  });
 }
 
 async function checkWidths() {
-  for (const width of WIDTHS) {
+  await sideBySide(WIDTHS, 3, async (width) => {
     const page = await open({ viewport: { width, height: width < 700 ? 800 : 900 } });
     await walk(page);
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -196,7 +203,7 @@ async function checkWidths() {
       if (small.length) report('small-touch-target', `${small.length} under ${TOUCH_PX}px at 390px: ${small.slice(0, 5).join(', ')}`);
     }
     await page.context().close();
-  }
+  });
 }
 
 const HIDE_TEXT = '*, ::before, ::after { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; transition: none !important }';
@@ -878,10 +885,11 @@ async function checkReducedMotion() {
 }
 
 async function checkOwnMotion() {
-  const page = await open();
-  try {
-    const scrollable = await page.evaluate(() => document.documentElement.scrollHeight > innerHeight + 2);
-    for (const part of scrollable ? [0, 0.33, 0.66] : [0]) {
+  const movesAlone = async (part) => {
+    const page = await open();
+    try {
+      const scrollable = await page.evaluate(() => document.documentElement.scrollHeight > innerHeight + 2);
+      if (part && !scrollable) return false;
       await scrollTo(page, part);
       await page.waitForTimeout(IDLE_MS);
       const moving = (await framesPerSecond(page, 500)) > 20 || (await endlessAnimations(page)).length > 0;
@@ -890,13 +898,15 @@ async function checkOwnMotion() {
           (el) => el.matches('[data-motion-toggle]') || /\b(pause|stop|jeda|hentikan)\b/i.test(`${el.getAttribute('aria-label') ?? ''} ${el.textContent} ${el.title}`),
         ),
       );
-      if (moving && !canStop) {
-        report('no-pause-control', `something moves by itself for over 5 s at ${Math.round(part * 100)}% of the page. Stop it, or mark its button data-motion-toggle`);
-        break;
-      }
+      return moving && !canStop;
+    } finally {
+      await page.context().close().catch(() => {});
     }
-  } finally {
-    await page.context().close().catch(() => {});
+  };
+  const parts = [0, 0.33, 0.66];
+  const found = (await Promise.all(parts.map(movesAlone))).indexOf(true);
+  if (found >= 0) {
+    report('no-pause-control', `something moves by itself for over 5 s at ${Math.round(parts[found] * 100)}% of the page. Stop it, or mark its button data-motion-toggle`);
   }
 }
 
