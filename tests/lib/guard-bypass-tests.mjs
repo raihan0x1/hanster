@@ -96,7 +96,7 @@ export async function runGuardBypassTests({ test }) {
     try {
       execFileSync('git', ['init', '-q', '-b', 'feat/x', repo]);
       const check = (command) => checkProtectedPushEvent({ toolName: 'Bash', command, cwd: repo }, {});
-      const merges = [
+      const approvable = [
         'gh pr merge 31 --merge',
         'gh pr merge --squash --auto',
         'N=31; gh pr merge "$N"',
@@ -106,17 +106,16 @@ export async function runGuardBypassTests({ test }) {
         'gh api repos/{owner}/{repo}/merges -f base=main -f head=feat',
         'gh api -XPATCH repos/{owner}/{repo}/git/refs/heads/main -f sha=abc',
         'gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/master"',
-      ];
-      const always = [
         'gh pr merge 31 -R other/repo',
         'gh pr -R other/repo merge 31',
         'gh pr merge https://github.com/other/repo/pull/31',
         'gh api -X PUT repos/o/r/pulls/31/merge',
         "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
-        'gh repo delete o/r --yes',
-        'gh api -X DELETE repos/o/r',
       ];
-      for (const command of [...merges, ...always]) assert.ok(check(command), `Expected guard for: ${command}`);
+      const never = ['gh repo delete o/r --yes', 'gh api -X DELETE repos/o/r'];
+      for (const command of [...approvable, ...never]) assert.ok(check(command), `Expected guard for: ${command}`);
+      for (const command of approvable) assert.equal(check(`HANSTER_USER_APPROVED=1 ${command.replace(/^N=31; /, '')}`), null, `Expected approval for: ${command}`);
+      for (const command of never) assert.ok(check(`HANSTER_USER_APPROVED=1 ${command}`), `Approval must not cover: ${command}`);
       for (const command of [
         'gh pr view 31',
         'gh pr checks 31 --watch',
@@ -130,9 +129,6 @@ export async function runGuardBypassTests({ test }) {
         "gh api graphql -f query='query { viewer { login } }'",
         'gh repo view o/r',
       ]) assert.equal(check(command), null, `Expected allow for: ${command}`);
-      execFileSync('git', ['config', 'hanster.allowMainPush', 'true'], { cwd: repo });
-      for (const command of merges) assert.equal(check(command), null, `The opt-in covers this repo: ${command}`);
-      for (const command of always) assert.ok(check(command), `The opt-in must not cover: ${command}`);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

@@ -181,9 +181,13 @@ export function emitDeny(isAntigravity, reason) {
   );
 }
 
+// Put in front of one command after the user approved it in chat. A hook cannot read the chat, so the agent vouches for it.
+export const USER_APPROVED = 'HANSTER_USER_APPROVED=1';
+
 // Only Claude Code reliably shows a hook confirmation. Codex does not support PreToolUse "ask", OpenCode
 // plugins can only block, and Antigravity auto-approves force_ask under --dangerously-skip-permissions.
 export function denyInsteadOfAsk(reason) {
+  if (reason.includes(USER_APPROVED)) return reason;
   return `${reason} This agent cannot show a confirmation prompt, so do not retry or work around it: ask the user to run the command themselves.`;
 }
 

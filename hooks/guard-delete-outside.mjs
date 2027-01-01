@@ -82,7 +82,6 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
   if (!ev || !isShellTool(ev.toolName) || !ev.command || depth > 2) return null;
   const workspace = resolve(ev.cwd || process.cwd());
   let currentDir = workspace;
-  const allowOutside = env.HANSTER_ALLOW_OUTSIDE_DELETE === '1';
   const tmpdirOverridden = parentTmpdirOverridden || TMPDIR_ASSIGN_RE.test(ev.command);
 
   for (const seg of splitShellSegments(ev.command)) {
@@ -138,7 +137,7 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
             reason: `Blocked by Hanster guard-delete-outside: refusing to delete root/home/workspace path "${raw}".`,
           };
         }
-        if (!allowOutside && !isInside(workspace, abs) && !isExplicitTempSubpath(raw, abs, env, workspace, tmpdirOverridden)) {
+        if (!isInside(workspace, abs) && !isExplicitTempSubpath(raw, abs, env, workspace, tmpdirOverridden)) {
           return {
             action: 'ask',
             reason: `Confirm delete outside workspace: "${raw}" resolves to "${abs}" (outside "${workspace}").`,
@@ -173,7 +172,7 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
             reason: `Blocked by Hanster guard-delete-outside: refusing "find ... -delete" on root/home path "${abs}".`,
           };
         }
-        if (!allowOutside && !isInside(workspace, abs) && abs !== workspace && !isExplicitTempSubpath(raw, abs, env, workspace, tmpdirOverridden)) {
+        if (!isInside(workspace, abs) && abs !== workspace && !isExplicitTempSubpath(raw, abs, env, workspace, tmpdirOverridden)) {
           return {
             action: 'ask',
             reason: `Confirm "find ... -delete" outside workspace: targets "${abs}" (outside "${workspace}").`,
@@ -191,7 +190,7 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
           reason: `Blocked by Hanster guard-delete-outside: refusing "git clean" on root/home path "${cleanDir}".`,
         };
       }
-      if (!allowOutside && cleanDir !== workspace && !isInside(workspace, cleanDir)) {
+      if (cleanDir !== workspace && !isInside(workspace, cleanDir)) {
         return {
           action: 'ask',
           reason: `Confirm "git clean" outside workspace: targets "${cleanDir}" (outside "${workspace}").`,
@@ -212,7 +211,7 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
             reason: `Blocked by Hanster guard-delete-outside: inline script refuses to delete root/home/workspace path "${raw}".`,
           };
         }
-        if (!allowOutside && !isInside(workspace, abs) && !isExplicitTempSubpath(raw, abs, env, workspace, tmpdirOverridden)) {
+        if (!isInside(workspace, abs) && !isExplicitTempSubpath(raw, abs, env, workspace, tmpdirOverridden)) {
           return {
             action: 'ask',
             reason: `Confirm inline script delete outside workspace: targets "${abs}" (outside "${workspace}").`,

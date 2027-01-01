@@ -25,6 +25,7 @@ export {
   isShellTool,
   parseEvent,
   readHookPayload,
+  USER_APPROVED,
 } from './lib/io.mjs';
 
 export {

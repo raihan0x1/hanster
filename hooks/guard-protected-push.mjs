@@ -18,6 +18,7 @@ import {
   unquotePathWord,
   unquoteShellWord,
   unwrapCommandTokens,
+  USER_APPROVED,
 } from './lib.mjs';
 
 const PROTECTED_BRANCHES = new Set(['main', 'master']);
@@ -36,19 +37,9 @@ function currentBranch(cwd) {
   }
 }
 
-// The owner opts a repo in with `git config hanster.allowMainPush true`. Local only, so repos where main deploys stay guarded.
-function allowsMainPush(cwd, env) {
-  if (env.HANSTER_ALLOW_MAIN_PUSH === '1') return true;
-  try {
-    return execFileSync('git', ['config', '--local', '--type=bool', '--get', 'hanster.allowMainPush'], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 1000,
-    }).trim() === 'true';
-  } catch {
-    return false;
-  }
+// Reason for a push or merge the user can approve in chat. Force pushes and repo deletion never use it.
+function needsApproval(what) {
+  return `Blocked by Hanster guard-protected-push: ${what} needs the user's approval. Ask the user in chat. Once they agree, or if they already asked for exactly this, rerun it with ${USER_APPROVED} directly in front of the command. Never add it without their word.`;
 }
 
 const GH_API_VALUE_FLAGS = new Set([
@@ -79,15 +70,12 @@ function parseGhApi(words) {
 }
 
 // `gh` writes to main on GitHub's side, so no `git push` ever reaches this guard.
-function checkGh(tokens, cwd, env) {
+function checkGh(tokens, approved) {
   const words = [];
-  let namesRepo = false;
   for (let i = 1; i < tokens.length; i++) {
     const word = unquotePathWord(tokens[i]);
-    if (/^(?:-R|--repo)/.test(word)) {
-      namesRepo = true;
-      if (word === '-R' || word === '--repo') i++;
-    } else words.push(word);
+    if (word === '-R' || word === '--repo') i++;
+    else words.push(word);
   }
   if (words.includes('--help') || words.includes('-h')) return null;
 
@@ -95,12 +83,11 @@ function checkGh(tokens, cwd, env) {
   let what = '';
   if (group === 'pr' && action === 'merge' && !words.includes('--disable-auto')) {
     what = '"gh pr merge"';
-    if (words.some((word) => /^https?:/.test(word))) namesRepo = true;
   } else if (group === 'repo' && action === 'delete') {
     return GH_REPO_DELETE_REASON;
   } else if (group === 'api') {
     const { method, path } = parseGhApi(words.slice(words.indexOf('api') + 1));
-    const [, owner, repo, rest = ''] = path.match(/^repos\/([^/]+)\/([^/]+)(?:\/(.*))?$/) || [];
+    const [, owner, rest = ''] = path.match(/^repos\/([^/]+)\/[^/]+(?:\/(.*))?$/) || [];
     if (owner && !rest && method === 'DELETE') return GH_REPO_DELETE_REASON;
     const mergeBase = words.find((word) => /^base=/.test(word))?.slice('base='.length);
     const ref = rest.match(/^git\/refs\/heads\/(.+)$/)?.[1];
@@ -111,12 +98,9 @@ function checkGh(tokens, cwd, env) {
       (path === 'graphql' && words.some((word) => /\b(?:mergePullRequest|mergeBranch)\b/.test(word)))
     ) {
       what = '"gh api" write to a protected branch';
-      // Only the placeholders are certain to mean the repo whose opt-in is read below.
-      namesRepo ||= !(/^(?:\{owner\}|:owner)$/.test(owner) && /^(?:\{repo\}|:repo)$/.test(repo));
     }
   }
-  if (!what || env.HANSTER_ALLOW_MAIN_PUSH === '1' || (!namesRepo && allowsMainPush(cwd, env))) return null;
-  return `Blocked by Hanster guard-protected-push: ${what} requires explicit user confirmation (Stop Point).`;
+  return what && !approved ? needsApproval(what) : null;
 }
 
 function resolveBranchSwitchTarget(subcommand, rest) {
@@ -153,19 +137,21 @@ function resolveBranchSwitchTarget(subcommand, rest) {
   return PROTECTED_BRANCHES.has(target) ? target : null;
 }
 
-export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
+export function checkProtectedPushEvent(ev, _env, depth = 0) {
   if (!ev || !isShellTool(ev.toolName) || !ev.command || depth > 2) return null;
   let currentDir = ev.cwd || process.cwd();
   let switchedTo = '';
 
   for (const seg of splitShellSegments(ev.command)) {
-    const tokens = unwrapCommandTokens(tokenizeShellWords(seg));
+    const rawTokens = tokenizeShellWords(seg);
+    const tokens = unwrapCommandTokens(rawTokens);
     if (!tokens.length) continue;
+    const approved = rawTokens.slice(0, rawTokens.length - tokens.length).includes(USER_APPROVED);
 
     if (/^(sh|bash|zsh)$/.test(tokens[0])) {
       const codeArg = findShellCArg(tokens.slice(1));
       if (codeArg) {
-        const nested = checkProtectedPushEvent({ ...ev, command: unquoteShellWord(codeArg), cwd: currentDir }, env, depth + 1);
+        const nested = checkProtectedPushEvent({ ...ev, command: unquoteShellWord(codeArg), cwd: currentDir }, _env, depth + 1);
         if (nested) return nested;
         continue;
       }
@@ -176,7 +162,7 @@ export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
       continue;
     }
     if (tokens[0] === 'gh') {
-      const reason = checkGh(tokens, currentDir, env);
+      const reason = checkGh(tokens, approved);
       if (reason) return reason;
       continue;
     }
@@ -204,34 +190,30 @@ export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
         t.startsWith('--force-with-lease=') ||
         t.startsWith('+')
     );
-    if (hasForce && env.HANSTER_ALLOW_FORCE_PUSH !== '1') {
+    if (hasForce) {
       return 'Blocked by Hanster guard-protected-push: force-push requires explicit user confirmation (Stop Point).';
     }
 
-    if (rest.some((t) => t === '--all' || t === '--branches') && !allowsMainPush(gitCwd, env)) {
-      return 'Blocked by Hanster guard-protected-push: pushing every branch includes main/master and requires explicit user confirmation (Stop Point).';
-    }
+    if (approved) continue;
+
+    if (rest.some((t) => t === '--all' || t === '--branches')) return needsApproval('pushing every branch (includes main/master)');
 
     const positionals = rest.filter((t, i) => !t.startsWith('-') && !/^(-o|--push-option|--receive-pack|--exec)$/.test(rest[i - 1]));
     const refspecs = positionals.slice(1);
     if (!refspecs.length) {
       const branch = pushedBranch();
-      if (PROTECTED_BRANCHES.has(branch) && !allowsMainPush(gitCwd, env)) {
-        return `Blocked by Hanster guard-protected-push: bare "git push" on "${branch}" requires explicit user confirmation (Stop Point).`;
-      }
+      if (PROTECTED_BRANCHES.has(branch)) return needsApproval(`bare "git push" on "${branch}"`);
     }
     for (const ref of refspecs) {
       const target = ref.includes(':') ? ref.split(':').pop() : ref;
       const named = target.replace(/^\+/, '').replace(/^refs\/heads\//, '');
       const clean = named === 'HEAD' || named === '@' ? pushedBranch() : named;
-      if (PROTECTED_BRANCHES.has(clean) && !allowsMainPush(gitCwd, env)) {
-        return `Blocked by Hanster guard-protected-push: direct push to "${clean}" requires explicit user confirmation (Stop Point).`;
-      }
+      if (PROTECTED_BRANCHES.has(clean)) return needsApproval(`direct push to "${clean}"`);
     }
   }
   if (depth > 0) return null;
   const resolved = resolveIndirectCommands(ev.command, ev.cwd || process.cwd());
-  return resolved ? checkProtectedPushEvent({ ...ev, command: resolved }, env, 1) : null;
+  return resolved ? checkProtectedPushEvent({ ...ev, command: resolved }, _env, 1) : null;
 }
 
 const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
