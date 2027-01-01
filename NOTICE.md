@@ -17,7 +17,7 @@ The Hanster Suite synthesizes engineering workflows, UI craft, and guardrails fr
   - **Synthesized concepts:** Six-rung "smallest complete change" ladder, `Never cut` boundary, `shortcut: <limit>, <upgrade trigger>` debt convention, zero-dependency regex codebase map concept (`scripts/codebase-map.mjs` inspired by `hooks/ponytail-map.js`), and cross-agent plugin packaging layout.
 - **`mattpocock/skills`** — https://github.com/mattpocock/skills
   - **Copyright:** `Copyright (c) Matt Pocock`
-  - **Synthesized concepts:** User-invoked vs. model-invoked skill boundary and one-way call invariant, five-option phase-boundary context tree (`Continue > Clear > Handoff > Subagent > Compact`) and handoff brief, once-per-project setup blueprint (`AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `docs/adr/`), `openai.yaml` frontmatter parity check, `skills/compass/` external questionnaires (inspired by `to-questionnaire`, not copied), and reasoning-effort / clear-communication framing.
+  - **Synthesized concepts:** User-invoked vs. model-invoked skill boundary and one-way call invariant, five-option phase-boundary context tree (`Continue > Clear > Handoff > Subagent > Compact`) and handoff brief, once-per-project setup blueprint (`AGENTS.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `docs/adr/`), `openai.yaml` frontmatter parity check, `skills/compass/` external questionnaires (inspired by `to-questionnaire`, not copied), `skills/compass/` relentless design-tree interview rounds that end only on shared understanding (from `grilling`), and reasoning-effort / clear-communication framing.
 - **`janestreet/agent_skills` (`socratic-tutor`)** — https://github.com/janestreet/agent_skills/blob/master/socratic-tutor/SKILL.md
   - **Copyright:** `Copyright (c) 2026 Jane Street Group, LLC`
   - **Synthesized concepts:** Diagnostic placement, one-question-per-turn Socratic questioning, devil's advocate checks, spaced review, and copy-pasteable session state; rewritten in Hanster's own words and paired with adaptive worked-example fading in `skills/dojo/SKILL.md` (no upstream text copied). License checked 2026-12-31 (MIT).
@@ -136,7 +136,7 @@ No endorsement by any third-party author or project listed above is implied.
 ### `@poteto` `/empirical-research` idea
 - **Author:** Lauren Tan (`@poteto`)
 - **Original work:** https://x.com/poteto/status/2137630422595231887 and https://x.com/poteto/status/2138460115108057535 (public posts, no license stated)
-- **Credited concept (`skills/compass/`):** Inspired by / concept only. `skills/compass/` takes the ideas of checking a new idea empirically against the project's goals, and of researching a recommendation before presenting it. The kill / maybe / go verdict follows a public reply there by Alex Crudu (`@AlexCrudu`). Written in Hanster's own words.
+- **Credited concept (`skills/compass/`):** Inspired by / concept only. `skills/compass/` takes the ideas of checking a new idea empirically against the project's goals, and of researching a recommendation before presenting it. The kill / maybe / go verdict follows a public reply there by Alex Crudu (`@AlexCrudu`). The conviction check in `skills/compass/references/interview.md` follows the same author's public "would you risk your life for this?" prompt. Written in Hanster's own words.
 
 ### `trailofbits/skills` (`variant-analysis`)
 - **Author:** Axel Mierczuk (Trail of Bits)
