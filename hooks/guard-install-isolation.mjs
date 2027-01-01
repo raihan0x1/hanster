@@ -35,7 +35,9 @@ const TRACKED_ENV_MAP = new Map(
 const WIN_ABS_RE = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 const INSTALL_SCRIPT_PATH_RE = /(?:^|[\\/])scripts[\\/]install\.mjs$/;
 const SKILLS_CLI_PATH_RE = /[\\/]skills[\\/]bin[\\/]cli\.mjs$/;
-const INSTALL_MENTION_RE = /(?:scripts[\\/]install\.mjs|\bskills(?:@\S+)?\b[\s\S]*\badd\b)/i;
+// "skills" directly followed by "add", as shell words or as quoted list items. Prose or code using both words is not an install.
+const INSTALL_MENTION_RE =
+  /(?:scripts[\\/]install\.mjs|\bskills(?:@[^\s'"]+|[\\/]bin[\\/]cli\.mjs|\.(?:cmd|exe|ps1))?(?:[\s,\\'"]|--)+add\b)/i;
 const HOME_OVERRIDE_HINT_RE = /\b(?:HOME|USERPROFILE)\s*=|\$env:(?:HOME|USERPROFILE)\b|\benv\s+(?:-\S*i\S*|--ignore-environment)\b/i;
 
 const SHELL_BINS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);

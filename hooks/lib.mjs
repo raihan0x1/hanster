@@ -39,6 +39,8 @@ export {
   unwrapCommandTokens,
 } from './lib/legacy-tokenizer.mjs';
 
+export { resolveIndirectCommands } from './lib/indirect-commands.mjs';
+
 export {
   analyzeShellCommand,
   analyzeWordExpansion,

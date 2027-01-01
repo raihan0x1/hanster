@@ -62,6 +62,7 @@ import { buildCodebaseMap } from '../scripts/codebase-map.mjs';
 import { planBatch, planSummary, runBatch } from '../scripts/headless-batch.mjs';
 import { proveInstallIsolation } from './lib/install-regression.mjs';
 import { createInstallRunner } from './lib/install-test-runner.mjs';
+import { runGuardBypassTests } from './lib/guard-bypass-tests.mjs';
 import { runSuiteContractTests } from './lib/suite-contract-tests.mjs';
 import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 
@@ -4810,6 +4811,7 @@ await test('probe-live-guards.mjs is strictly opt-in (--live + HANSTER_LIVE_PROB
 });
 
 await runSuiteContractTests({ test, REPO_ROOT });
+await runGuardBypassTests({ test });
 
 const failed = results.filter((r) => !r.ok);
 if (failed.length) {

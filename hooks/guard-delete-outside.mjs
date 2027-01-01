@@ -11,6 +11,7 @@ import {
   parseEvent,
   parseGitInvocation,
   readHookPayload,
+  resolveIndirectCommands,
   splitShellSegments,
   tokenizeShellWords,
   unquotePathWord,
@@ -150,6 +151,7 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
       const paths = [];
       for (const rawTok of tokens.slice(1)) {
         const tok = unquotePathWord(rawTok);
+        if (!paths.length && /^-[HLPEXdsx]+$/.test(tok)) continue;
         // `\\(` is a find operator, but Windows would resolve it as a path at the drive root.
         if (/^(-|\\?[(!])/.test(tok)) break;
         paths.push(tok);
@@ -219,7 +221,9 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
       }
     }
   }
-  return null;
+  if (depth > 0) return null;
+  const resolved = resolveIndirectCommands(ev.command, workspace);
+  return resolved ? checkDeleteOutsideEvent({ ...ev, command: resolved }, env, 1, tmpdirOverridden) : null;
 }
 
 const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
