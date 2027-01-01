@@ -34,6 +34,7 @@ Before replying to a project request, inspect read-only:
    - Screen/button flow mapping or planning a multi-screen flow → **`/canvas`**.
    - Code architecture, module shape, or logic prototype → **`blueprint`**.
    - Bug or slowness → **`xray`** → **`repro`** → **`prove`** + **`verdict`**.
+   - New idea, unsure it is worth building → **`/compass`** *(kill / maybe / go first)*.
    - New feature or refactor → **`xray`** → **`/compass`** *(decisions, domain docs, & multi-session vertical slices)* → **`blueprint`** / **`recast`** *(if design is open)* → **`forge`** → **`prove`** + **`verdict`** → **`/launch`**.
    - "What is wrong with this repo?" → **`/checkup`** → user picks a finding → **Plan**.
    - Repeated mistakes, stale agent rules, or saving/updating a personal `<handle>-mode` working style → **`/evolve`**.

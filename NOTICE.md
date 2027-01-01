@@ -133,6 +133,11 @@ No endorsement by any third-party author or project listed above is implied.
 
 ## 5. Third-Party Concepts (Credited, Not Adapted)
 
+### `@poteto` `/empirical-research` idea
+- **Author:** Lauren Tan (`@poteto`)
+- **Original work:** https://x.com/poteto/status/2137630422595231887 and https://x.com/poteto/status/2138460115108057535 (public posts, no license stated)
+- **Credited concept (`skills/compass/`):** Inspired by / concept only. `skills/compass/` takes the ideas of checking a new idea empirically against the project's goals, and of researching a recommendation before presenting it. The kill / maybe / go verdict follows a public reply there by Alex Crudu (`@AlexCrudu`). Written in Hanster's own words.
+
 ### `trailofbits/skills` (`variant-analysis`)
 - **Author:** Axel Mierczuk (Trail of Bits)
 - **Original work:** https://github.com/trailofbits/skills/tree/main/plugins/variant-analysis

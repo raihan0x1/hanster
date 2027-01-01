@@ -18,7 +18,7 @@ All 16 skills use unique one-word names (except `ask-hanster` and `setup-hanster
 | Stage | Skill | Tier | Status | Core job |
 |---|---|---|---|---|
 | **1. Plan** | `xray` | Worker | Shipped | Trace live code mechanics, git/PR history (`why`), primary-source research, progressive diagrams |
-| **1. Plan** | `/compass` | Orchestrator | Shipped | Reframe vague ideas, run frontier decision interviews, update `GLOSSARY.md` & ADRs, and cut seam-first specs & vertical slices |
+| **1. Plan** | `/compass` | Orchestrator | Shipped | Reframe vague ideas, judge unproven ones (kill / maybe / go), run frontier decision interviews, update `GLOSSARY.md` & ADRs, and cut seam-first specs & vertical slices |
 | **2. Design** | `blueprint` | Worker | Shipped | Deep module shape, data types first, competing designs, throwaway logic prototypes |
 | **2. Design** | `/canvas` | Orchestrator | Shipped | Map screens, states and flows from code in any stack, prove buttons by clicking, plan flows on an offline board and build them once approved |
 | **2. Design** | `recast` | Worker | Shipped | Web UI/UX audit & craft across 3 surfaces (6 landing styles, app pilots, docs), offline HTML prototypes, browser QA |
