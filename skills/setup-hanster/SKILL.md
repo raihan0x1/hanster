@@ -44,7 +44,7 @@ Present one grouped proposal for user approval:
 
 Wait for explicit confirmation before modifying, excluding, or removing files.
 
-**Empty or new folder:** when there are no project files or agent docs, nothing can be lost and the user's request is the approval. Write the smallest blueprint that fits, ignore `.scratch/` and `.recast/` if git is initialized, state stack assumptions, and continue with the requested task.
+**Empty or new folder:** when there are no project files or agent docs, nothing can be lost and the user's request is the approval. Write the smallest blueprint that fits, ignore `.scratch/` and `.recast/` if git is initialized, state stack assumptions, and continue with the requested task. Take the product purpose from the user's words or repo files; if it comes only from agent memory, ask before writing it. Without an answer, write `Purpose: not decided yet` and add no rules based on the guess.
 
 ## 3. Backup, Apply & Verify
 

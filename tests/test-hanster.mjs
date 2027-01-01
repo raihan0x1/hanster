@@ -1626,6 +1626,12 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(recallLine, /recurring problems/i, 'Recall brief must include recurring problems');
   assert.match(recallLine, /one next step/i, 'Recall brief must end with one next step');
 
+  const memoryLine = globalRule.split(/\r?\n/).find((line) => line.includes('Memory is a lead, not a decision:'));
+  assert.ok(memoryLine, 'rules/AGENTS.md must define the memory guardrail so it applies without any skill');
+  assert.match(memoryLine, /never write.*until the user confirms/i, 'Memory guardrail must block unconfirmed recalled plans from project files');
+  const emptyFolderLine = setupSkill.split(/\r?\n/).find((line) => line.includes('Empty or new folder:'));
+  assert.match(emptyFolderLine, /purpose.*only from agent memory.*ask/i, 'setup-hanster must ask before writing a purpose known only from memory');
+
   const buildLeverLine = globalRule.split(/\r?\n/).find((line) => line.includes('Build the lever:'));
   assert.ok(buildLeverLine, 'rules/AGENTS.md must define the Build the lever guardrail');
   assert.match(buildLeverLine, /first unit by hand/i, 'Build the lever must start with the first unit by hand');

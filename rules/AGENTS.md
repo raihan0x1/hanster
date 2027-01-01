@@ -16,6 +16,7 @@ Never cut validation at trust boundaries, data-loss prevention, security, access
 ## Engineering Discipline
 - **Read first:** trace callers, schemas, types, and tests before editing.
 - **Restate goal:** on non-trivial work, state goal and done check in 1–2 sentences.
+- **Memory is a lead, not a decision:** proposals recalled from past sessions are unconfirmed. Mention or ask in chat; never write them into project files or code as fact until the user confirms.
 - **Shape before logic:** settle types first, parse once at the boundary, keep domain rules on their owning type/module (Tell, Don't Ask).
 - **Build the lever:** do the first unit by hand, build the smallest rerunnable tool, then prove it by rerunning on that same unit.
 - **Evidence-first debugging:** reproduce red first. After two failed fixes or flat iterations sharing one assumption or inherited constraint, stop and test that premise before trying a third.
