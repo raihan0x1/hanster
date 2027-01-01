@@ -9,7 +9,6 @@ disable-model-invocation: true
 Answer in the user's language, using plain explanations and concrete examples. Your goal is **shared understanding before code** — resolve strategic decision branches, lock domain language, and (for multi-step work) produce a seam-first spec and vertical slices ready to build.
 
 - **Tactical vs. Strategic:** scoped reversible work belongs directly in `forge` or `repro`; use `/compass` when product rules, domain terms, module boundaries, or multi-session scope are open.
-- References: [domain-formats.md](./references/domain-formats.md) (`GLOSSARY.md`, ADRs, Decision Maps), [questionnaire.md](./references/questionnaire.md) (external questionnaires), [slice-templates.md](./references/slice-templates.md) (specs & slices).
 
 ## 1. Ground in Facts First
 
@@ -38,7 +37,7 @@ Model open choices as a design tree where settled decisions unlock downstream br
    - `"yes"` accepts every recommendation; `"1B, rest yes"` overrides one. Use the client's interactive multiple-choice tool when available (see [harness-adapter.md](../ask-hanster/references/harness-adapter.md)). Explain any unfamiliar count or label the first time you use it.
 4. **Rewrite on confusion:** if the user is confused, reframe that one question alone with a simpler example and fewer terms — never repeat the same wording or treat confusion as a yes.
 5. **Challenge actively:** call out overloaded terms against `GLOSSARY.md`, invent edge cases, surface contradictions with live code, and test hidden assumptions or second-order trade-offs when the answer changes the decision (with one concrete scenario and a recommendation in the same turn).
-6. **Update domain docs inline (inside a code repo):** update `GLOSSARY.md` the moment a project term settles; offer a `docs/adr/NNNN-slug.md` only when all three gates hold (hard to reverse, surprising without context, real trade-off; supersede and delete obsolete ADRs).
+6. **Update domain docs inline (inside a code repo):** update `GLOSSARY.md` the moment a project term settles; offer a `docs/adr/NNNN-slug.md` only when all three gates hold (hard to reverse, surprising without context, real trade-off; supersede and delete obsolete ADRs). Before writing either, read [domain-formats.md](./references/domain-formats.md).
 7. Repeat rounds until the frontier is empty.
 
 ## 4. Multi-Session Fog & External Questionnaires
@@ -53,7 +52,7 @@ For a small single-session task, skip this section and go to the Stop Point. For
 1. **Agree on test seams first:** propose 1–2 high-leverage seams (naming what bug classes each catches and misses) before writing prose.
 2. **Draft the compact spec** using [slice-templates.md](./references/slice-templates.md) (Problem, Observable Behavior, Key Decisions & Seams, Five Likely Failure/Edge Inputs, Out of Scope).
 3. **Plan-vs-code check:** verify the draft against the live codebase for legacy/on-disk user data, concurrent runs, sibling callers sharing state, mid-flight failures, parity with comparable features, and every accepted input variant. Fold each gap into the failure inputs and slice acceptance checks; reject designs that hurt existing users unless approved.
-4. **Cut tracer-bullet vertical slices** (one fresh context window each): vertical end-to-end slices (not horizontal layers), riskiest unknown first, expand–contract green waves for breaking migrations, explicit `Blocked by:` edges, and per-slice **What I need from you** items.
+4. **Cut tracer-bullet vertical slices** with the [ticket template](./references/slice-templates.md#2-vertical-slice-ticket-scratchfeatureissues01-slugmd-or-tracker-issue) (one fresh context window each): vertical end-to-end slices (not horizontal layers), riskiest unknown first, expand–contract green waves for breaking migrations, explicit `Blocked by:` edges, and per-slice **What I need from you** items.
 5. **Builder check:** have a fresh subagent (`Read ../ask-hanster/references/worker.md before anything else.`) — or a cold self-pass — read the draft spec and slices as the implementer, resolve codebase-settled gaps, and verify every ticket against [brief-contract.md](../ask-hanster/references/brief-contract.md).
 
 ## 6. Combined Stop Point

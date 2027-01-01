@@ -159,7 +159,6 @@ flowchart TB
 #### 2. Design
 - **`blueprint`** — *Use when* new code crosses module boundaries, shares state, or is expensive to reverse.
   - **Example:** `Use blueprint to design a notification queue supporting both email and webhook senders.`
-  - **References:** [Design patterns](./skills/blueprint/references/design-patterns.md)
 - **`/canvas`** — *Use when* you want to see how an app's screens connect and what each button does, or agree on a new flow before it is coded. The map stays in `docs/flow.md`; the board stays on your laptop.
   - **Example:** `/canvas Map the checkout flow, then draw what happens when a payment fails.`
   - **References:** [Flow map](./skills/canvas/references/flow-map.md) · [Plan a flow](./skills/canvas/references/plan-flow.md) · [Build a flow](./skills/canvas/references/build-flow.md)

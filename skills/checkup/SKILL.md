@@ -8,8 +8,6 @@ disable-model-invocation: true
 
 Answer in the user's language using short, plain sentences and concrete cases. **Strictly read-only:** inspect and report without modifying code.
 
-Read [audit-checklist.md](./references/audit-checklist.md) for the full 6-dimension rubric, `shortcut:` ledger format, and intake verdicts, and [triage-brief.md](./references/triage-brief.md) for the agent-ready brief format and worked example.
-
 ## 1. Map the Repository First
 
 1. Audit what the user names (a folder, package, or the whole repo; default to the whole repo).
@@ -20,13 +18,13 @@ Read [audit-checklist.md](./references/audit-checklist.md) for the full 6-dimens
 ## 2. Run Four Focused Health Scans (Pick Relevant Ones)
 
 ### A. 6-Dimension Code Quality & Risk Audit
-Inspect in strict priority order: **1. Bug & Boundary → 2. Risk (Security / Data Loss) → 3. Scale & Concurrency → 4. Missing Test → 5. Speed → 6. Lean (delete / reuse / stdlib / YAGNI / merge / split by job)**.
+Before this scan, read the [six-dimension rubric](./references/audit-checklist.md#1-six-dimensions-priority-order). Inspect in strict priority order: **1. Bug & Boundary → 2. Risk (Security / Data Loss) → 3. Scale & Concurrency → 4. Missing Test → 5. Speed → 6. Lean (delete / reuse / stdlib / YAGNI / merge / split by job)**.
 - Require a **concrete failing case** for every finding (verify callers/usages across tests, fixtures, and dynamic refs before calling code dead).
 - Honor intentional `shortcut:` comments unless assumed load already crosses their named ceiling.
 
 ### B. Shortcut Debt Ledger (`shortcut:` Scan)
 Run `git grep --no-index --exclude-standard -nE '(#|//|/[*]) ?shortcut:'` (ignoring non-deferral prose like "keyboard shortcut").
-- List each marker with `<file>:<line>`, ceiling, and upgrade trigger.
+- List each marker with `<file>:<line>`, ceiling, and upgrade trigger in the [ledger row format](./references/audit-checklist.md#2-shortcut-debt-row-format).
 - Flag any marker missing an upgrade trigger as **`no-trigger`** (high rot risk).
 
 ### C. Churn-Scoped Architecture Deepening Survey
@@ -35,11 +33,11 @@ Inspect `git log --oneline -n 40` to locate active churn hotspots (avoid auditin
 
 ### D. Observability & Verified Production Intake
 - Check critical failure paths for blind spots: swallowed errors, missing structured error context, missing health/readiness checks, or unmonitored background failures.
-- When the user passes incoming bug reports, GitHub issues, Sentry/PostHog logs, or recurring PR review themes, **verify each candidate against the live codebase** (`confirmed` / `already-fixed` / `duplicate` / `noise`) and pass the results into Step 3 so only real, briefed items move forward.
+- When the user passes incoming bug reports, GitHub issues, Sentry/PostHog logs, or recurring PR review themes, **verify each candidate against the live codebase** (`confirmed` / `already-fixed` / `duplicate` / `noise`, defined in [intake verdicts](./references/audit-checklist.md#3-verified-production--issue-intake-verdicts)) and pass the results into Step 3 so only real, briefed items move forward.
 
 ## 3. Triage Confirmed Findings into Agent-Ready Briefs
 
-Do not stop at a status label (`confirmed`) or spend turns on issue-tracker label ceremony (priority tags, issue-tracker severity labels, component labels). Follow [brief-contract.md](../ask-hanster/references/brief-contract.md) and the template + worked example in [triage-brief.md](./references/triage-brief.md):
+Do not stop at a status label (`confirmed`) or spend turns on issue-tracker label ceremony (priority tags, issue-tracker severity labels, component labels). When at least one finding is confirmed, follow [brief-contract.md](../ask-hanster/references/brief-contract.md) and the template + worked example in [triage-brief.md](./references/triage-brief.md):
 
 1. **Dismiss non-confirmed items in one evidence-backed line:** close `already-fixed` (cite commit/PR and `file:line`), `duplicate` (cite the existing finding/issue), and `noise` (state what repro evidence is missing or why it is out of scope) — never write a brief for them.
 2. **Turn every confirmed audit finding or verified incoming report into an agent-ready brief** (for wide repo audits with many findings, emit briefs immediately for every confirmed incoming report and **Must fix** finding, and brief any remaining numbered finding once the user picks it):

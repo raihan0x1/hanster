@@ -8,8 +8,6 @@ disable-model-invocation: true
 
 Answer in the user's language. Run this skill **inside a project repository** to build one clear **Project Blueprint** alongside existing agent files. Operates strictly on the repository (plus external backups under `~/.hanster-backups/`) and leaves global laptop config untouched.
 
-Read [blueprint-templates.md](./references/blueprint-templates.md) for templates and ignore blocks, and [weakened-standards.md](./references/weakened-standards.md) for the read-only weakening scan.
-
 ## 1. Inspect the Repository Silently First
 
 Check repository facts directly before consulting the user:
@@ -52,7 +50,7 @@ Wait for explicit confirmation before modifying, excluding, or removing files.
 
 1. Copy approved removals to `~/.hanster-backups/setup-hanster/<repo>/<timestamp>/` before deleting.
 2. Apply approved cleanups/merges and write Blueprint files from [blueprint-templates.md](./references/blueprint-templates.md) (in `CONSTRAINTS.md`, pair each standard with its runnable check or mark `unverified / judgement-only`, never `enforced`).
-3. Idempotently append a `# Hanster Suite` block to `.git/info/exclude` (via `git rev-parse --git-path info/exclude`) or `.gitignore` as approved.
+3. Idempotently append a `# Hanster Suite` block to `.git/info/exclude` (via `git rev-parse --git-path info/exclude`) or `.gitignore` as approved, using the matching [ignore block](./references/blueprint-templates.md#git-tracking--local-only-exclusion).
 4. Verify all relative links in `AGENTS.md` and `DESIGN.md` resolve, run `git status --short`, and smoke-check one recorded command (or label `unverified`).
 
 ## 4. Close Out

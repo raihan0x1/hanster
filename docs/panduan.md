@@ -159,7 +159,6 @@ flowchart TB
 #### 2. Design (Rancang)
 - **`blueprint`** — *Dipakai saat* kode baru menyentuh banyak modul, berbagi state, atau mahal untuk dibongkar nanti.
   - **Contoh:** `Pakai blueprint untuk rancang modul antrean notifikasi yang mendukung email dan webhook.`
-  - **Referensi:** [Pola Desain](../skills/blueprint/references/design-patterns.md)
 - **`/canvas`** — *Dipakai saat* mau melihat bagaimana layar aplikasi saling tersambung dan apa yang dikerjakan tiap tombol, atau menyepakati alur baru sebelum dikoding. Petanya di `docs/flow.md`; papannya tetap di laptopmu.
   - **Contoh:** `/canvas Petakan alur checkout, lalu gambar apa yang terjadi kalau pembayaran gagal.`
   - **Referensi:** [Peta alur](../skills/canvas/references/flow-map.md) · [Rancang alur](../skills/canvas/references/plan-flow.md) · [Bangun alur](../skills/canvas/references/build-flow.md)

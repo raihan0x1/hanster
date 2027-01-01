@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Answer in the user's language. Turn verified work into a clear, low-risk release with visual evidence, a written rollback path, and zero silent pushes or deploys.
 
-Read [release-templates.md](./references/release-templates.md) for the PR body shape, impact summary, stale-docs audit, stage rollout ladder/decision matrix, post-deploy page check, and bash wizard helpers.
+[release-templates.md](./references/release-templates.md) is long: open only the section linked from the step you are on.
 
 ## 1. Pre-Launch Gate (Run Before Writing the PR)
 
