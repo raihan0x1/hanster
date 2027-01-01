@@ -193,9 +193,9 @@ flowchart TB
 - **`/checkup`** — *Use periodically* or on inherited repos to audit quality, `shortcut:` debt, and bug reports read-only.
   - **Example:** `/checkup Audit this bookstore API repo and list shortcut debt missing triggers.`
   - **References:** [Audit checklist](./skills/checkup/references/audit-checklist.md)
-- **`/evolve`** — *Use after* recurring mistakes (2+ occurrences) to turn lessons into mechanical gates and trim stale rules, or to draft/update a personal `<handle>-mode` working-style skill.
+- **`/evolve`** — *Use after* recurring mistakes (2+ occurrences) to turn lessons into mechanical gates and trim stale rules, to check whether a skill really gave you what you wanted, or to draft/update a personal `<handle>-mode` working-style skill.
   - **Example:** `/evolve Three PRs missed tenant filters on new queries; turn this into a gate and trim AGENTS.md.`
-  - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Eval & mode](./skills/evolve/references/eval-and-mode.md) · [Session sources](./skills/evolve/references/session-sources.md)
+  - **References:** [Gate hierarchy](./skills/evolve/references/gate-hierarchy.md) · [Skill misses](./skills/evolve/references/skill-misses.md) · [Eval & mode](./skills/evolve/references/eval-and-mode.md) · [Session sources](./skills/evolve/references/session-sources.md)
 
 </details>
 

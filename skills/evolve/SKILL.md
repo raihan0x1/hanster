@@ -15,6 +15,7 @@ When pointed at another chat, project, or agent transcript, read that session vi
 - Mechanical mistakes that slipped past missing lint, typecheck, or hook checks,
 - Judgement mistakes repeating in review,
 - Skill triggers that missed, over-fired, or wasted tokens without lifting output quality,
+- Skills that were **followed correctly but missed what the user wanted**: the user asks again, rejects suggestions, or skips questions. To review a skill, follow [skill-misses.md](./references/skill-misses.md), which covers every project that used it,
 - Stale, contradicted, or redundant lines bloating `AGENTS.md`, `CLAUDE.md`, or skills.
 
 Skip trivial one-time typos — propose only changes that pay off across future sessions.
@@ -43,7 +44,7 @@ Present findings ordered **most severe first**, showing for each item:
 - **Target level** (`Architecture` / `Lint-Hook` / `Test` / `CODING_STANDARDS` / `Skill-Prose` / `Delete bloat`),
 - **Exact proposed change** and **how to verify it catches the old mistake**.
 
-After a skill edit, call the problem fixed only once the original case passes (prefer the user's next real task; extra agent runs need quota approval first). **Wait for explicit approval** before editing any rule, lint config, hook, or skill file, and keep those changes in their own clean commit.
+After a skill edit, save the miss as a replay case ([skill-misses.md](./references/skill-misses.md#4-keep-the-case-for-replay)) and call the problem fixed only once the original case passes (prefer the user's next real task; extra agent runs need quota approval first). **Wait for explicit approval** before editing any rule, lint config, hook, or skill file, and keep those changes in their own clean commit.
 
 ## Personal Working-Style Mode (`<handle>-mode`)
 
