@@ -1638,6 +1638,22 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
   assert.match(buildLeverLine, /smallest rerunnable tool/i, 'Build the lever must build the smallest rerunnable tool');
   assert.match(buildLeverLine, /rerunning on that same unit/i, 'Build the lever must prove the tool on that same unit');
 
+  const compassSkill = readFileSync(join(REPO_ROOT, 'skills/compass/SKILL.md'), 'utf8');
+  const compassInterview = readFileSync(join(REPO_ROOT, 'skills/compass/references/interview.md'), 'utf8');
+  const worthBuilding = readFileSync(join(REPO_ROOT, 'skills/compass/references/worth-building.md'), 'utf8');
+  assert.ok(compassSkill.includes('./references/interview.md'), 'compass/SKILL.md must link ./references/interview.md');
+  const digAt = compassSkill.indexOf('**Dig first');
+  assert.ok(digAt > 0 && digAt < compassSkill.indexOf('./references/worth-building.md'), 'compass must dig into the user\'s situation before the kill / maybe / go verdict');
+  assert.match(compassSkill, /carry every unanswered question/i, 'compass must carry unanswered questions into the next round');
+  assert.match(compassSkill, /recommendation is not a decision until the user accepts it/i, 'compass must not treat its own recommendation as settled');
+  assert.match(compassSkill, /always ask.*product form.*stack/i, 'compass must ask about product form and stack instead of choosing silently');
+  assert.match(compassSkill, /While any decision is open.*Never name another skill/i, 'compass must not hand off to another skill while decisions are open');
+  assert.match(compassSkill, /nothing is silently assumed/i, 'compass must finish only when nothing is silently assumed');
+  assert.match(compassSkill, /Conviction check/, 'compass must run the conviction check before approval');
+  assert.match(compassInterview, /^## Conviction Check$/m, 'compass interview.md must define the conviction check');
+  assert.match(worthBuilding, /after the discovery round/i, 'worth-building.md must run after the discovery round');
+  assert.doesNotMatch(worthBuilding, /before any design question/i, 'worth-building.md must not put the verdict ahead of every question');
+
   const blueprintSkill = readFileSync(join(REPO_ROOT, 'skills/blueprint/SKILL.md'), 'utf8');
   const idempotentLine = blueprintSkill.split(/\r?\n/).find((line) => line.includes('Make operations idempotent:'));
   assert.ok(idempotentLine, 'blueprint/SKILL.md must define the idempotent operations rule');

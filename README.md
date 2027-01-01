@@ -123,7 +123,7 @@ flowchart TB
 | **Anytime** | [`/setup-hanster`](./skills/setup-hanster/SKILL.md) | Orchestrator | Stack detector, existing agent-file review, git-tracking choice, **Project Blueprint** writer |
 | **Anytime** | [`/dojo`](./skills/dojo/SKILL.md) | Orchestrator | Read-only adaptive mastery coaching: quick diagnostics, worked examples, Socratic drills, devil's advocate, spaced retrieval |
 | **1. Plan** | [`xray`](./skills/xray/SKILL.md) | Worker | Read-only code walkthrough, git/PR history (`why`), primary-source research, progressive diagrams |
-| **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Reframe fuzzy ideas, judge unproven ones (kill / maybe / go), run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs, and cut seam-first specs & vertical slices |
+| **1. Plan** | [`/compass`](./skills/compass/SKILL.md) | Orchestrator | Dig into fuzzy ideas before suggesting anything, judge unproven ones (kill / maybe / go), run design-tree decision interviews, maintain `GLOSSARY.md` & ADRs, and cut seam-first specs & vertical slices |
 | **2. Design** | [`blueprint`](./skills/blueprint/SKILL.md) | Worker | Core data shapes first, deep module interfaces, competing sketches, throwaway logic prototypes |
 | **2. Design** | [`/canvas`](./skills/canvas/SKILL.md) | Orchestrator | Map every screen, state & flow from code in any stack, prove each button by clicking, plan new flows on one offline board before coding |
 | **2. Design** | [`recast`](./skills/recast/SKILL.md) | Worker | Web UI/UX audit & craft across 3 surfaces (6 landing styles, apps, docs), offline HTML prototypes, browser QA |
@@ -154,7 +154,7 @@ flowchart TB
   - **Example:** `Use xray to explain invoice tax calculation and why rates are stored per line item.`
 - **`/compass`** — *Use before* new features or ambiguous changes to settle decisions, write seam-first specs, and cut multi-session vertical slices before coding.
   - **Example:** `/compass Add team seat billing; settle mid-cycle upgrades and cut vertical slices in .scratch/seat-billing.`
-  - **References:** [Domain formats](./skills/compass/references/domain-formats.md) · [Worth building?](./skills/compass/references/worth-building.md) · [Questionnaires](./skills/compass/references/questionnaire.md) · [Slice templates](./skills/compass/references/slice-templates.md)
+  - **References:** [Interview rounds](./skills/compass/references/interview.md) · [Domain formats](./skills/compass/references/domain-formats.md) · [Worth building?](./skills/compass/references/worth-building.md) · [Questionnaires](./skills/compass/references/questionnaire.md) · [Slice templates](./skills/compass/references/slice-templates.md)
 
 #### 2. Design
 - **`blueprint`** — *Use when* new code crosses module boundaries, shares state, or is expensive to reverse.
