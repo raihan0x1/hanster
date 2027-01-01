@@ -38,18 +38,18 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 |---|---|---|---|---|
 | `guard-secrets.mjs` (dotenv, keys, agent login files) and catastrophic deletes (`rm -rf /`, `~`, workspace root) | `deny` | `deny` | `deny` | `deny` |
 | `guard-delete-outside.mjs` (other paths outside the workspace) | `ask` | `deny` | `deny` | `deny` |
-| `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`) | `ask` | `deny` | `deny` | `deny` |
+| `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`, and GitHub-side writes: `gh pr merge`, `gh repo delete`, `gh api` merges or `main`/`master` ref changes) | `ask` | `deny` | `deny` | `deny` |
 | `guard-install-isolation.mjs` (Hanster installs with changed `HOME` missing config-dir overrides) | `deny` | `deny` | `deny` | `deny` |
 | `guard-headless-agents.mjs` (`claude -p`, `codex exec`, `agy -p`, `opencode run`, `probe-live-guards.mjs`, `headless-batch.mjs run`, unreadable/dynamic scripts; fails closed on malformed stdin) | `ask` | `deny` | `deny` | `deny` |
 | `guard-wsl-disk.mjs` (`wsl --set-sparse`, `.wslconfig` / `sparseVhd=true` writes, disk formatting) | `ask` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
-- **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. Force pushes always remain guarded.
+- **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. This also covers `gh pr merge` there. Force pushes, repository deletion, and merges that name another repo (`-R`, a URL, or a literal `repos/<owner>/<repo>` path) always remain guarded.
 - **Why only Claude Code prompts (`ask`):** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` under `--dangerously-skip-permissions`. On those agents, run the blocked command yourself.
 - **Zero interruptions** for feature-branch pushes and routine deletes inside the workspace.
 - **Unattended / AFK runs:** settle the plan first (Stop Point 1), work on a feature branch, and tell the agent to run unattended — hooks stay silent for safe feature-branch work and only gate irreversible boundaries.
 - **Headless batch runner:** `node scripts/headless-batch.mjs run ...` prompts for `yes` on a TTY and requires `--approved` in non-TTY runs; `guard-headless-agents.mjs` still gates `run` (including with `--approved`) so approval comes from the user.
-- **Limits:** the guards inspect command text to catch mistakes and are not a sandbox. A script file that pushes or deletes is not inspected, nor is code run through an agent's built-in REPL tool; other guards fail open on malformed input, while `guard-headless-agents.mjs` fails closed (`ask`/`deny`) on malformed input, unreadable scripts, or depth overflow. All shell-inspecting hooks match both `Bash` and `PowerShell`, though delete/push/secrets still parse POSIX-style syntax; `guard-install-isolation.mjs` understands PowerShell `$env:` assignments and `guard-headless-agents.mjs` unwraps `pwsh`/`powershell`, `iex`, and `Start-Process`.
+- **Limits:** the guards inspect command text to catch mistakes and are not a sandbox. The delete and push guards follow `eval`, `sh -c`, `xargs`, `find -exec`, `for` loops, and variables whose value is written in the same command, but not unset variables, command output, file lists (`cat list | xargs rm`), or commands sent through `ssh`. A script file that pushes or deletes is not inspected, nor is code run through an agent's built-in REPL tool; other guards fail open on malformed input, while `guard-headless-agents.mjs` fails closed (`ask`/`deny`) on malformed input, unreadable scripts, or depth overflow. All shell-inspecting hooks match both `Bash` and `PowerShell`, though delete/push/secrets still parse POSIX-style syntax; `guard-install-isolation.mjs` understands PowerShell `$env:` assignments and `guard-headless-agents.mjs` unwraps `pwsh`/`powershell`, `iex`, and `Start-Process`.
 
 ---
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// PreToolUse guardrail: asks (Claude Code) or blocks (other agents) before force-pushes or direct pushes to main/master.
+// PreToolUse guardrail: asks (Claude Code) or blocks (other agents) before force-pushes, direct pushes to main/master,
+// and GitHub-side writes through gh (PR merges, main/master ref changes, repo deletion).
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
@@ -11,6 +12,7 @@ import {
   parseEvent,
   parseGitInvocation,
   readHookPayload,
+  resolveIndirectCommands,
   splitShellSegments,
   tokenizeShellWords,
   unquotePathWord,
@@ -47,6 +49,74 @@ function allowsMainPush(cwd, env) {
   } catch {
     return false;
   }
+}
+
+const GH_API_VALUE_FLAGS = new Set([
+  '-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input',
+  '-q', '--jq', '-t', '--template', '-p', '--preview', '--cache', '--hostname',
+]);
+const GH_API_BODY_FLAG_RE = /^(?:-[fF]|--(?:raw-)?field|--input)/;
+const GH_REPO_DELETE_REASON =
+  'Blocked by Hanster guard-protected-push: deleting a GitHub repository requires explicit user confirmation (Stop Point).';
+
+function parseGhApi(words) {
+  let method = '';
+  let endpoint = '';
+  let hasBody = false;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (GH_API_BODY_FLAG_RE.test(word)) hasBody = true;
+    if (word === '-X' || word === '--method') method = words[i + 1] || '';
+    else if (word.startsWith('--method=')) method = word.slice('--method='.length);
+    else if (/^-X./.test(word)) method = word.slice(2).replace(/^=/, '');
+    if (GH_API_VALUE_FLAGS.has(word)) i++;
+    else if (!word.startsWith('-') && !endpoint) endpoint = word;
+  }
+  return {
+    method: (method || (hasBody ? 'POST' : 'GET')).toUpperCase(),
+    path: endpoint.replace(/^https:\/\/api\.github\.com/, '').replace(/^\/|[?#].*$/g, ''),
+  };
+}
+
+// `gh` writes to main on GitHub's side, so no `git push` ever reaches this guard.
+function checkGh(tokens, cwd, env) {
+  const words = [];
+  let namesRepo = false;
+  for (let i = 1; i < tokens.length; i++) {
+    const word = unquotePathWord(tokens[i]);
+    if (/^(?:-R|--repo)/.test(word)) {
+      namesRepo = true;
+      if (word === '-R' || word === '--repo') i++;
+    } else words.push(word);
+  }
+  if (words.includes('--help') || words.includes('-h')) return null;
+
+  const [group, action] = words.filter((word) => !word.startsWith('-'));
+  let what = '';
+  if (group === 'pr' && action === 'merge' && !words.includes('--disable-auto')) {
+    what = '"gh pr merge"';
+    if (words.some((word) => /^https?:/.test(word))) namesRepo = true;
+  } else if (group === 'repo' && action === 'delete') {
+    return GH_REPO_DELETE_REASON;
+  } else if (group === 'api') {
+    const { method, path } = parseGhApi(words.slice(words.indexOf('api') + 1));
+    const [, owner, repo, rest = ''] = path.match(/^repos\/([^/]+)\/([^/]+)(?:\/(.*))?$/) || [];
+    if (owner && !rest && method === 'DELETE') return GH_REPO_DELETE_REASON;
+    const mergeBase = words.find((word) => /^base=/.test(word))?.slice('base='.length);
+    const ref = rest.match(/^git\/refs\/heads\/(.+)$/)?.[1];
+    if (
+      (method === 'PUT' && /^pulls\/[^/]+\/merge$/.test(rest)) ||
+      (method === 'POST' && rest === 'merges' && (!mergeBase || PROTECTED_BRANCHES.has(mergeBase))) ||
+      ((method === 'PATCH' || method === 'DELETE') && PROTECTED_BRANCHES.has(ref)) ||
+      (path === 'graphql' && words.some((word) => /\b(?:mergePullRequest|mergeBranch)\b/.test(word)))
+    ) {
+      what = '"gh api" write to a protected branch';
+      // Only the placeholders are certain to mean the repo whose opt-in is read below.
+      namesRepo ||= !(/^(?:\{owner\}|:owner)$/.test(owner) && /^(?:\{repo\}|:repo)$/.test(repo));
+    }
+  }
+  if (!what || env.HANSTER_ALLOW_MAIN_PUSH === '1' || (!namesRepo && allowsMainPush(cwd, env))) return null;
+  return `Blocked by Hanster guard-protected-push: ${what} requires explicit user confirmation (Stop Point).`;
 }
 
 function resolveBranchSwitchTarget(subcommand, rest) {
@@ -105,6 +175,11 @@ export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
       switchedTo = '';
       continue;
     }
+    if (tokens[0] === 'gh') {
+      const reason = checkGh(tokens, currentDir, env);
+      if (reason) return reason;
+      continue;
+    }
     const git = parseGitInvocation(tokens, currentDir);
     if (!git) continue;
 
@@ -154,7 +229,9 @@ export function checkProtectedPushEvent(ev, env = process.env, depth = 0) {
       }
     }
   }
-  return null;
+  if (depth > 0) return null;
+  const resolved = resolveIndirectCommands(ev.command, ev.cwd || process.cwd());
+  return resolved ? checkProtectedPushEvent({ ...ev, command: resolved }, env, 1) : null;
 }
 
 const isCli = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);

@@ -469,6 +469,7 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/lib/io.mjs',
     'hooks/lib/legacy-tokenizer.mjs',
     'hooks/lib/analyzer.mjs',
+    'hooks/lib/indirect-commands.mjs',
     'hooks/guard-secrets.mjs',
     'hooks/guard-delete-outside.mjs',
     'hooks/guard-protected-push.mjs',
