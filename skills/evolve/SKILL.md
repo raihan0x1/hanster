@@ -8,8 +8,6 @@ disable-model-invocation: true
 
 Answer in the user's language. Improve the **engineering environment, checks, and skills** so the same class of mistake cannot repeat — never just pile more prose onto `AGENTS.md`.
 
-References: [gate-hierarchy.md](./references/gate-hierarchy.md) (enforcement ladder & prose hygiene), [session-sources.md](./references/session-sources.md) (reading sessions from another project or agent), and [eval-and-mode.md](./references/eval-and-mode.md) (skill trigger test, rule ablation test, and `<handle>-mode`).
-
 ## 1. Mine Real Evidence (Skip One-Off Glitches)
 
 When pointed at another chat, project, or agent transcript, read that session via [session-sources.md](./references/session-sources.md); otherwise inspect the current session, recent commits, reverts, and PR review comments for **recurring failure classes** (2+ occurrences, or 1 severe near-miss):
@@ -23,7 +21,7 @@ Skip trivial one-time typos — propose only changes that pay off across future 
 
 ## 2. Pick the Highest Gate That Works
 
-Route every recurring mistake to the **strongest durable level** (top wins):
+Route every recurring mistake to the **strongest durable level** (top wins). When unsure whether a rule is mechanical or a judgement call, or before writing any rule text, read [gate-hierarchy.md](./references/gate-hierarchy.md):
 1. **Architecture / Data Model:** reshape the API or type so the illegal state cannot be constructed.
 2. **Deterministic Gate (Types, Lint, CI, or Guard Hook):** catch mechanical rules automatically at zero token cost.
 3. **Behavior Test:** add a regression test locking the invariant — and **prove it fails on the real past mistake** first.

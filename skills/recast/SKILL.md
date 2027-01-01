@@ -41,13 +41,14 @@ Show prioritized findings (defects vs taste) before direction.
 
 ## Phase 2 — Direction & Scope
 
-Apply [creative synthesis](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns); show rendered screens, not text options. Ask trade-offs one at a time, map owners ([craft recipes](./references/senior-craft-recipes.md)), save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes), and gate previews with `slop-scan.mjs` + `page-check.mjs`.
+Apply [creative synthesis](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns); show rendered screens, not text options. Ask trade-offs one at a time, map owners, read [craft recipes](./references/senior-craft-recipes.md) for tables, forms, overlays or motion, save a [QA plan](./references/stateful-qa-critic.md#3-prove-outcomes), and gate previews with `slop-scan.mjs` + `page-check.mjs`.
 
 ## Phase 3 — Build & Revise
 
 - **Design First:** [design-before-code.md](./references/design-before-code.md) (`scripts/preview.mjs`); keep app code untouched until approved.
 - **Direct Code / Redesign:** feature branch/worktree (no prod writes). Redesigns start with a **One-Screen Pilot**: verify **populated state** and **empty state** via local sample/fixture, compare before/after side by side, share **live preview** URL, and get **explicit approval** before remaining routes.
-- **Craft:** [revision-and-rollout.md](./references/revision-and-rollout.md); fix ladder (`1. Delete -> 2. Reuse accessible house controls -> 3. Native platform when it fits closed and open -> 4. Adjust value -> 5. Add only what is needed`). Discover existing project Select via shared UI exports and live callers (no blanket ban, no new dependency; check open menus). Keep the anchor as anti-drift reference. When the user names a library, link or asset, save it under Picks in `.recast/brief.md`. Ask permission before saving an approved design.
+- **Feedback, resume or rollout:** follow the [revision loop](./references/revision-and-rollout.md#1-revision-loop-reread-after-compaction-or-resume).
+- **Craft:** fix ladder (`1. Delete -> 2. Reuse accessible house controls -> 3. Native platform when it fits closed and open -> 4. Adjust value -> 5. Add only what is needed`). Discover existing project Select via shared UI exports and live callers (no blanket ban, no new dependency; check open menus). Keep the anchor as anti-drift reference. When the user names a library, link or asset, save it under Picks in `.recast/brief.md`. Ask permission before saving an approved design.
 
 ## Phase 4 — QA & Verdict
 
@@ -59,7 +60,7 @@ node <skill-dir>/scripts/page-check.mjs <page.html | http://localhost:PORT/route
 node <skill-dir>/scripts/privacy-gate.mjs check-quality --plan <private-plan.json> --evidence <private-qa.json> --snapshot <snapshot> --json
 ```
 
-Run 4-Pillar Validation and open-state reviews (`--manifest` when a reference library exists per [revision-and-rollout.md](./references/revision-and-rollout.md)). With no reference, check [landing pages](./references/persuade-pages.md) and [app screens](./references/app-screens.md) (primary task visible within 5 seconds, one distinctive trade shape doing a job, clear empty, error, and loading states). Report verdict (`PASS`/`FAIL`/`BLOCKED`/`UNVERIFIED`) and evidence. Work is never automatically uploaded or used to retrain models.
+Run 4-Pillar Validation and open-state reviews (`--manifest` when a reference library exists per the [coverage manifest](./references/revision-and-rollout.md#2-offline-reference-library-coverage-manifest)). With no reference, check the match: [landing pages](./references/persuade-pages.md) or [app screens](./references/app-screens.md) (primary task visible within 5 seconds, one distinctive trade shape doing a job, clear empty, error, and loading states). Report verdict (`PASS`/`FAIL`/`BLOCKED`/`UNVERIFIED`) and evidence. Work is never automatically uploaded or used to retrain models.
 
 End with `Next:` naming blockers for `recast` QA, or on `PASS` `Next: verdict` / `/launch` (or `Next: Done` for audit/prototype-only).
 
