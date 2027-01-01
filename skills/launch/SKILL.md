@@ -49,6 +49,8 @@ For releases affecting live users, databases, or production config, present the 
 
 A direct instruction such as "commit and push to main" **is** the approval: run checks, commit, push or merge, delete merged local & remote branches, and report without asking again (pause once if main deploys to production and they did not say so).
 
+**Finish an approved merge in one go.** "Merge when CI is green" also covers the wait: watch the checks (`gh pr checks <n> --watch`), merge once they pass, delete the branches, then report. If the wait outlasts one command, keep watching in the background and merge when it ends; never make the user ask again. Before merging, confirm the PR head is still the commit you checked. Stop only on a failed check, a conflict, or a new risk.
+
 Otherwise, pause for explicit approval before pushing to a remote/protected branch, merging a PR, publishing, deploying, or running irreversible migrations. State in one sentence what will run once approved. Once the user has approved a push or merge to `main`, put `HANSTER_USER_APPROVED=1` directly in front of that one command so the guard lets it through; never add it without their word. It does not cover force pushes or repository deletion: hand the user those exact commands.
 
 Close with a 5-line status list (`committed`, `pushed`, `PR`, `merged to main`, `live in production` — each `yes`, `no`, or `not applicable`, naming open branches/PRs), then `Next: Done` (or `Next: forge` if another slice remains, `/evolve` if recurring friction surfaced, or `/checkup` if requested).

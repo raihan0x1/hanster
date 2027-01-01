@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // PreToolUse guardrail: hard-blocks root/home/workspace deletes; asks (Claude Code) or blocks (other agents) for deletes outside the workspace.
+import { realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, normalize, parse, relative, resolve } from 'node:path';
 import {
@@ -8,6 +9,7 @@ import {
   emitDeny,
   findShellCArg,
   isShellTool,
+  mapHeredocBodies,
   parseEvent,
   parseGitInvocation,
   readHookPayload,
@@ -20,9 +22,23 @@ import {
 } from './lib.mjs';
 
 const HOME = resolve(homedir());
-const TMP_ROOTS = [...new Set([resolve('/tmp'), resolve('/private/tmp'), resolve(tmpdir())])];
+const TMP_ROOTS = [...new Set([resolve('/tmp'), resolve('/private/tmp'), resolve(tmpdir()), realTmpDir()])];
 const KNOWN_DELETE_ENV_RE = /^(?:\$HOME(?:\/|$)|\$\{HOME\}|\$TMPDIR(?:\/|$)|\$\{TMPDIR\})/;
 const TMPDIR_ASSIGN_RE = /(?:^|[\s;|&(])(?:export\s+)?TMPDIR=/;
+
+// macOS reports the temp folder as /var/... while tools print /private/var/...
+function realTmpDir() {
+  try {
+    return realpathSync(tmpdir());
+  } catch {
+    return resolve(tmpdir());
+  }
+}
+
+// Script source, notes, and git messages are not shell commands, even when a line in them starts with `rm`.
+function dropHeredocText(command) {
+  return mapHeredocBodies(command, (body, hd) => (hd.kind === 'unknown' ? body : ''));
+}
 
 function isRootPath(absPath) {
   return absPath === '/' || absPath === parse(absPath).root;
@@ -50,7 +66,9 @@ function isExplicitTempSubpath(raw, absPath, env, workspace, tmpdirOverridden = 
     const resolvedTmp = resolve(rawTmp);
     return isSafeTmpRoot(resolvedTmp, workspace) && isInside(resolvedTmp, absPath);
   }
-  if (!isAbsolute(raw)) return false;
+  // `cd /tmp/build && rm -rf out` is a temp delete, but from a workspace that is itself in temp, `cd .. && rm -rf x` is not.
+  const climbs = /^[$~]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(raw);
+  if (!isAbsolute(raw) && (climbs || TMP_ROOTS.some((tmp) => isInside(tmp, workspace)))) return false;
   const rawTmp = tmpdirOverridden ? '' : rawEnvTmpDir(env);
   const resolvedTmp = rawTmp ? resolve(rawTmp) : '';
   const roots = isSafeTmpRoot(resolvedTmp, workspace) ? [...new Set([...TMP_ROOTS, resolvedTmp])] : TMP_ROOTS;
@@ -80,11 +98,12 @@ function expandTarget(target, baseDir, env, tmpdirOverridden = false) {
 
 export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parentTmpdirOverridden = false) {
   if (!ev || !isShellTool(ev.toolName) || !ev.command || depth > 2) return null;
+  const command = dropHeredocText(ev.command);
   const workspace = resolve(ev.cwd || process.cwd());
   let currentDir = workspace;
-  const tmpdirOverridden = parentTmpdirOverridden || TMPDIR_ASSIGN_RE.test(ev.command);
+  const tmpdirOverridden = parentTmpdirOverridden || TMPDIR_ASSIGN_RE.test(command);
 
-  for (const seg of splitShellSegments(ev.command)) {
+  for (const seg of splitShellSegments(command)) {
     const tokens = unwrapCommandTokens(tokenizeShellWords(seg));
     if (!tokens.length) continue;
 
@@ -221,7 +240,7 @@ export function checkDeleteOutsideEvent(ev, env = process.env, depth = 0, parent
     }
   }
   if (depth > 0) return null;
-  const resolved = resolveIndirectCommands(ev.command, workspace);
+  const resolved = resolveIndirectCommands(command, workspace);
   return resolved ? checkDeleteOutsideEvent({ ...ev, command: resolved }, env, 1, tmpdirOverridden) : null;
 }
 
