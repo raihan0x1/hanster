@@ -10,7 +10,6 @@ import { pathToFileURL } from 'node:url';
 import hansterGuards, { checkOpenCodeTool } from '../hooks/opencode-guards.mjs';
 import { checkDeleteOutsideEvent } from '../hooks/guard-delete-outside.mjs';
 import { checkHeadlessAgentsEvent } from '../hooks/guard-headless-agents.mjs';
-import { checkInstallIsolationEvent } from '../hooks/guard-install-isolation.mjs';
 import { checkProtectedPushEvent } from '../hooks/guard-protected-push.mjs';
 import { checkSecretsEvent } from '../hooks/guard-secrets.mjs';
 import { checkWslDiskEvent } from '../hooks/guard-wsl-disk.mjs';
@@ -1162,527 +1161,6 @@ await test('session-context emits valid Antigravity and Claude/Codex payloads', 
   assert.match(cc.hookSpecificOutput?.additionalContext, /Codebase map/);
 });
 
-await test('guard-install-isolation rejects partial home overrides and permits isolated or normal installs', () => {
-  const install = 'npx -y skills add raihan0x1/hanster -g -a antigravity claude-code codex opencode --symlink -y';
-  const env = { HOME: userInfo().homedir, CLAUDE_CONFIG_DIR: '/outside/profile' };
-  const hook = (command, envOverride = env) => runHook('hooks/guard-install-isolation.mjs', {
-    tool_name: 'Bash', tool_input: { command }, cwd: REPO_ROOT,
-  }, envOverride);
-  const agyHook = (command, envOverride = env) => runHook('hooks/guard-install-isolation.mjs', {
-    conversationId: 'c-iso', cwd: REPO_ROOT, toolCall: { name: 'run_command', args: { CommandLine: command } },
-  }, envOverride);
-  for (const command of [
-    `T=$(mktemp -d); HOME=$T ${install}`,
-    'HOME=$(mktemp -d) node ./scripts/install.mjs',
-    'HOME=$(mktemp -d) ./scripts/install.mjs --dry-run',
-    'env "HOME=$T" npx skills@latest add ./hanster',
-    'HOME=/tmp/test bunx skills add raihan0x1/hanster -g',
-    'HOME=/tmp/test pnpm dlx skills add raihan0x1/hanster -g',
-    'HOME=/tmp/test node scripts/install.mjs > /tmp/out.log 2>&1',
-    'HOME=/tmp/test skills add . --flag env -i > /tmp/1 > /tmp/2 > /tmp/3',
-    'HOME=/tmp/test node scripts/install.mjs',
-    'rtk bypass HOME=/tmp/test node scripts/install.mjs',
-    'HOME=$T CLAUDE_CONFIG_DIR=/outside/profile CODEX_HOME=$T/c XDG_CONFIG_HOME=$T/x skills add .',
-    'export HOME="$TMPDIR/test" && node scripts/install.mjs',
-    'HOME=$T CLAUDE_CONFIG_DIR=$T/../profile CODEX_HOME=$T/c XDG_CONFIG_HOME=$T/x skills add .',
-    'env -i HOME=$T CLAUDE_CONFIG_DIR=$Too/profile skills add .',
-    'env -i PATH="$PATH" node scripts/install.mjs',
-    'bash -c "HOME=/var/folders/test node scripts/install.mjs"',
-  ]) {
-    assert.equal(hook(command).hookSpecificOutput?.permissionDecision, 'deny', command);
-    assert.equal(agyHook(command).decision, 'deny', `agy: ${command}`);
-    assert.match(checkOpenCodeTool('bash', { command }, REPO_ROOT, env), /guard-install-isolation/);
-  }
-  for (const command of [
-    install, 'node scripts/install.mjs',
-    `HOME=$HOME ${install}`,
-    `HOME=~ ${install}`,
-    `env -i PATH="$PATH" HOME=$T ${install}`,
-    `HOME="$T" CLAUDE_CONFIG_DIR="$T/.claude" CODEX_HOME=$T/.codex XDG_CONFIG_HOME=$T/.config ${install}`,
-    'HOME=/tmp/test echo node scripts/install.mjs',
-  ]) {
-    assert.deepEqual(hook(command), {}, command);
-    assert.deepEqual(agyHook(command), {}, `agy: ${command}`);
-  }
-  assert.match(checkOpenCodeTool('bash', { command: install }, REPO_ROOT, { ...env, HOME: '/tmp/test' }), /guard-install-isolation/);
-  assert.equal(
-    checkOpenCodeTool('bash', { command: install }, REPO_ROOT, {
-      HOME: '/tmp/iso',
-      CLAUDE_CONFIG_DIR: '/tmp/iso/.claude',
-      CODEX_HOME: '/tmp/iso/.codex',
-      XDG_CONFIG_HOME: '/tmp/iso/.config',
-    }),
-    null,
-    'Already-isolated environment with all config dirs under HOME must be allowed'
-  );
-});
-
-await test('guard-install-isolation resolves symlinks in home and config paths and denies escaping symlink targets', () => {
-  const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir';
-  const root = mkdtempSync(join(tmpdir(), 'hanster-iso-sym-'));
-  try {
-    const tempHome = join(root, 'home');
-    const outside = join(root, 'outside');
-    const outsideSub = join(outside, 'sub');
-    const internalReal = join(tempHome, 'real-claude');
-    mkdirSync(tempHome, { recursive: true });
-    mkdirSync(outsideSub, { recursive: true });
-    mkdirSync(internalReal, { recursive: true });
-
-    symlinkSync(outside, join(tempHome, 'symhome'), dirLinkType);
-    symlinkSync(outsideSub, join(tempHome, 'slink'), dirLinkType);
-    symlinkSync(internalReal, join(tempHome, 'internal-claude'), dirLinkType);
-    if (process.platform !== 'win32') {
-      symlinkSync(join(outside, 'does-not-exist-yet'), join(tempHome, 'dangling'), 'dir');
-    }
-
-    const baseEnv = { HOME: userInfo().homedir };
-    const check = (command, env = baseEnv) =>
-      checkInstallIsolationEvent({ toolName: 'Bash', command, cwd: REPO_ROOT }, env);
-
-    // Original incident shape: HOME=$T with CLAUDE_CONFIG_DIR=$T/symhome/.claude where symhome escapes outside $T
-    const literalEscape = `HOME="${tempHome}" CLAUDE_CONFIG_DIR="${join(tempHome, 'symhome', '.claude')}" CODEX_HOME="${join(tempHome, '.codex')}" XDG_CONFIG_HOME="${join(tempHome, '.config')}" skills add .`;
-    assert.ok(check(literalEscape), 'Expected deny for escaping symlink in CLAUDE_CONFIG_DIR');
-    assert.equal(
-      runHook('hooks/guard-install-isolation.mjs', {
-        tool_name: 'Bash',
-        tool_input: { command: literalEscape },
-        cwd: REPO_ROOT,
-      }, baseEnv).hookSpecificOutput?.permissionDecision,
-      'deny'
-    );
-
-    // Same escape via earlier variable assignment and via env variable
-    assert.ok(
-      check(`T="${tempHome}"; HOME=$T CLAUDE_CONFIG_DIR=$T/symhome/.claude CODEX_HOME=$T/.codex XDG_CONFIG_HOME=$T/.config skills add .`),
-      'Expected deny when $T is assigned in earlier statement and symhome escapes'
-    );
-    assert.ok(
-      check('HOME=$T CLAUDE_CONFIG_DIR=$T/symhome/.claude CODEX_HOME=$T/.codex XDG_CONFIG_HOME=$T/.config skills add .', { ...baseEnv, T: tempHome }),
-      'Expected deny when $T comes from env and symhome escapes'
-    );
-
-    // Symlink followed by `..` resolves through symlink target before stepping up
-    assert.ok(
-      check(`HOME="${tempHome}" CLAUDE_CONFIG_DIR="${tempHome}/slink/../.claude" CODEX_HOME="${join(tempHome, '.codex')}" XDG_CONFIG_HOME="${join(tempHome, '.config')}" skills add .`),
-      'Expected deny for symlink followed by .. escaping tempHome'
-    );
-
-    // Nonexistent dir + .. climbing back into tempHome then hitting escaping symlink
-    assert.ok(
-      check(`HOME="${tempHome}" CLAUDE_CONFIG_DIR="${tempHome}/missing/../symhome/.claude" CODEX_HOME="${join(tempHome, '.codex')}" XDG_CONFIG_HOME="${join(tempHome, '.config')}" skills add .`),
-      'Expected deny for nonexistent/../symhome/.claude escaping tempHome'
-    );
-
-    // Dangling symlink pointing outside tempHome (POSIX)
-    if (process.platform !== 'win32') {
-      assert.ok(
-        check(`HOME="${tempHome}" CLAUDE_CONFIG_DIR="${join(tempHome, 'dangling', '.claude')}" CODEX_HOME="${join(tempHome, '.codex')}" XDG_CONFIG_HOME="${join(tempHome, '.config')}" skills add .`),
-        'Expected deny for dangling symlink pointing outside tempHome'
-      );
-    }
-
-    // Internal symlink staying inside tempHome is allowed
-    assert.equal(
-      check(`HOME="${tempHome}" CLAUDE_CONFIG_DIR="${join(tempHome, 'internal-claude')}" CODEX_HOME="${join(tempHome, '.codex')}" XDG_CONFIG_HOME="${join(tempHome, '.config')}" skills add .`),
-      null,
-      'Expected allow for symlink resolving inside tempHome'
-    );
-
-    // Unexpanded variables fall back to conservative textual rules
-    assert.equal(
-      check('HOME=$UNSET_T CLAUDE_CONFIG_DIR=$UNSET_T/.claude CODEX_HOME=$UNSET_T/.codex XDG_CONFIG_HOME=$UNSET_T/.config skills add .'),
-      null,
-      'Expected allow for unexpanded $UNSET_T when all configs are lexically inside $UNSET_T'
-    );
-    assert.ok(
-      check('HOME=$UNSET_T CLAUDE_CONFIG_DIR=$UNSET_T/../outside CODEX_HOME=$UNSET_T/.codex XDG_CONFIG_HOME=$UNSET_T/.config skills add .'),
-      'Expected deny for unexpanded $UNSET_T with escaping ..'
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-await test('guard-install-isolation ignores USERPROFILE on POSIX and enforces it on win32', () => {
-  const realPosixHome = userInfo().homedir;
-  for (const platform of ['darwin', 'linux']) {
-    const posixEnv = { HOME: realPosixHome, USERPROFILE: '/tmp/unrelated-profile', CLAUDE_CONFIG_DIR: '/outside/profile' };
-    assert.equal(
-      checkInstallIsolationEvent({ toolName: 'Bash', command: 'node scripts/install.mjs', cwd: REPO_ROOT }, posixEnv, 0, {}, { platform, realHome: realPosixHome }),
-      null,
-      `Expected USERPROFILE in env to be ignored on ${platform}`
-    );
-    assert.equal(
-      checkInstallIsolationEvent({ toolName: 'Bash', command: 'USERPROFILE=/private/tmp/test skills add .', cwd: REPO_ROOT }, posixEnv, 0, {}, { platform, realHome: realPosixHome }),
-      null,
-      `Expected USERPROFILE override in command to be ignored on ${platform}`
-    );
-  }
-
-  // Verify live CLI hook process on POSIX passes with USERPROFILE set to a temp dir AND with USERPROFILE unset
-  if (process.platform !== 'win32') {
-    const tempProfile = mkdtempSync(join(tmpdir(), 'hanster-up-'));
-    try {
-      for (const up of [tempProfile, undefined]) {
-        const res = runHook(
-          'hooks/guard-install-isolation.mjs',
-          { tool_name: 'Bash', tool_input: { command: 'node scripts/install.mjs' }, cwd: REPO_ROOT },
-          { HOME: realPosixHome, USERPROFILE: up, CLAUDE_CONFIG_DIR: '/outside/profile' }
-        );
-        assert.deepEqual(res, {}, `Expected normal install allowed on POSIX with USERPROFILE=${up}`);
-      }
-    } finally {
-      rmSync(tempProfile, { recursive: true, force: true });
-    }
-  }
-
-  // On win32, USERPROFILE is treated as home
-  const winOpts = { platform: 'win32', realHome: 'C:\\Users\\dev' };
-  const winEnv = { USERPROFILE: 'C:\\Users\\dev', CLAUDE_CONFIG_DIR: 'C:\\outside\\claude' };
-  for (const [toolName, command] of [
-    ['Bash', 'USERPROFILE=C:\\tmp\\test skills add .'],
-    ['Bash', 'set USERPROFILE=C:\\tmp\\test && skills add .'],
-    ['PowerShell', "$env:USERPROFILE='C:\\tmp\\test'; skills add ."],
-    ['PowerShell', '$env:USERPROFILE = "C:\\tmp\\test"; npx skills add .'],
-  ]) {
-    assert.ok(
-      checkInstallIsolationEvent({ toolName, command, cwd: REPO_ROOT }, winEnv, 0, {}, winOpts),
-      `Expected win32 deny for: ${command}`
-    );
-  }
-  assert.ok(
-    checkInstallIsolationEvent(
-      { toolName: 'Bash', command: 'node scripts/install.mjs', cwd: REPO_ROOT },
-      { USERPROFILE: 'C:\\tmp\\other', CLAUDE_CONFIG_DIR: 'C:\\outside\\claude' },
-      0,
-      {},
-      winOpts
-    ),
-    'Expected win32 deny when inherited USERPROFILE differs from real home without isolated configs'
-  );
-  assert.equal(
-    checkInstallIsolationEvent(
-      {
-        toolName: 'PowerShell',
-        command: "$env:USERPROFILE='C:\\tmp\\t'; $env:CLAUDE_CONFIG_DIR='C:\\tmp\\t\\.claude'; $env:CODEX_HOME='C:\\tmp\\t\\.codex'; $env:XDG_CONFIG_HOME='C:\\tmp\\t\\.config'; node scripts/install.mjs",
-        cwd: REPO_ROOT,
-      },
-      winEnv,
-      0,
-      {},
-      winOpts
-    ),
-    null,
-    'Expected win32 allow when all config dirs are isolated inside $env:USERPROFILE'
-  );
-});
-
-await test('guard-install-isolation normalizes .. segments and case on macOS/Windows, and explains env -i unset HOME', () => {
-  const realHome = userInfo().homedir;
-  const baseEnv = { HOME: realHome, CLAUDE_CONFIG_DIR: '/outside/profile' };
-
-  // Unexpanded variable with benign .. staying inside $T
-  assert.equal(
-    checkInstallIsolationEvent(
-      {
-        toolName: 'Bash',
-        command: 'HOME=$T CLAUDE_CONFIG_DIR=$T/x/../.claude CODEX_HOME=$T/a/b/../../.codex XDG_CONFIG_HOME=$T/./.config skills add .',
-        cwd: REPO_ROOT,
-      },
-      baseEnv
-    ),
-    null,
-    'Expected allow for $T/x/../.claude'
-  );
-  // Escaping .. through $T/x/../../.claude still denied
-  assert.ok(
-    checkInstallIsolationEvent(
-      {
-        toolName: 'Bash',
-        command: 'HOME=$T CLAUDE_CONFIG_DIR=$T/x/../../.claude CODEX_HOME=$T/.codex XDG_CONFIG_HOME=$T/.config skills add .',
-        cwd: REPO_ROOT,
-      },
-      baseEnv
-    ),
-    'Expected deny for $T/x/../../.claude'
-  );
-
-  // Concrete path with benign ..
-  const tmp = mkdtempSync(join(tmpdir(), 'hanster-dotdot-'));
-  try {
-    mkdirSync(join(tmp, 'x'), { recursive: true });
-    assert.equal(
-      checkInstallIsolationEvent(
-        {
-          toolName: 'Bash',
-          command: `HOME="${tmp}" CLAUDE_CONFIG_DIR="${tmp}/x/../.claude" CODEX_HOME="${tmp}/missing/../.codex" XDG_CONFIG_HOME="${tmp}/./.config" skills add .`,
-          cwd: REPO_ROOT,
-        },
-        baseEnv
-      ),
-      null,
-      'Expected allow for concrete path with non-escaping ..'
-    );
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-
-  // Case-insensitive comparison on macOS and Windows; case-sensitive on Linux
-  const mixedCaseCmd = 'HOME=/tmp/CaseHome CLAUDE_CONFIG_DIR=/tmp/casehome/x/../.claude CODEX_HOME=/tmp/CASEHOME/.codex XDG_CONFIG_HOME=/tmp/caseHome/.config skills add .';
-  assert.equal(
-    checkInstallIsolationEvent({ toolName: 'Bash', command: mixedCaseCmd, cwd: REPO_ROOT }, baseEnv, 0, {}, { platform: 'darwin', realHome }),
-    null,
-    'Expected allow for mixed-case isolated paths on darwin'
-  );
-  assert.ok(
-    checkInstallIsolationEvent({ toolName: 'Bash', command: mixedCaseCmd, cwd: REPO_ROOT }, baseEnv, 0, {}, { platform: 'linux', realHome }),
-    'Expected deny for mismatched-case paths on linux'
-  );
-  assert.equal(
-    checkInstallIsolationEvent(
-      {
-        toolName: 'Bash',
-        command: 'HOME=C:\\Temp\\CaseHome CLAUDE_CONFIG_DIR=c:\\temp\\casehome\\x\\..\\.claude CODEX_HOME=C:\\TEMP\\CASEHOME\\.codex XDG_CONFIG_HOME=c:\\Temp\\CaseHome\\.config skills add .',
-        cwd: REPO_ROOT,
-      },
-      { USERPROFILE: 'C:\\Users\\dev' },
-      0,
-      {},
-      { platform: 'win32', realHome: 'C:\\Users\\dev' }
-    ),
-    null,
-    'Expected allow for mixed-case Windows paths with .. on win32'
-  );
-  // Shell variable names ($T vs $t) remain case-sensitive on darwin
-  assert.ok(
-    checkInstallIsolationEvent(
-      {
-        toolName: 'Bash',
-        command: 'HOME=$T CLAUDE_CONFIG_DIR=$t/.claude CODEX_HOME=$T/.codex XDG_CONFIG_HOME=$T/.config skills add .',
-        cwd: REPO_ROOT,
-      },
-      baseEnv,
-      0,
-      {},
-      { platform: 'darwin', realHome }
-    ),
-    'Expected deny when $T and $t differ in case on darwin'
-  );
-
-  // env -i without HOME keeps deny with accurate reason about os.homedir() fallback
-  const envICmd = 'env -i PATH="$PATH" node scripts/install.mjs';
-  const ccEnvI = runHook('hooks/guard-install-isolation.mjs', {
-    tool_name: 'Bash',
-    tool_input: { command: envICmd },
-    cwd: REPO_ROOT,
-  }, baseEnv);
-  assert.equal(ccEnvI.hookSpecificOutput?.permissionDecision, 'deny');
-  assert.match(ccEnvI.hookSpecificOutput?.permissionDecisionReason || '', /HOME.*unset.*os\.homedir\(\)/i);
-  assert.match(ccEnvI.hookSpecificOutput?.permissionDecisionReason || '', /not a temp HOME/i);
-
-  const agyEnvI = runHook('hooks/guard-install-isolation.mjs', {
-    conversationId: 'c-envi',
-    cwd: REPO_ROOT,
-    toolCall: { name: 'run_command', args: { CommandLine: envICmd } },
-  }, baseEnv);
-  assert.equal(agyEnvI.decision, 'deny');
-  assert.match(agyEnvI.reason || '', /HOME.*unset.*os\.homedir\(\)/i);
-});
-
-await test('guard-install-isolation handles -- in hasSkillsAdd, npm x, pnpm dlx, PowerShell tool, and Windows set/$env: forms', () => {
-  const realHome = userInfo().homedir;
-  const env = { HOME: realHome, CLAUDE_CONFIG_DIR: '/outside/profile' };
-
-  // -- skipping in hasSkillsAdd + npm x + pnpm dlx
-  for (const command of [
-    'HOME=/tmp/test npm exec skills -- add .',
-    'HOME=/tmp/test npm exec -- skills add .',
-    'HOME=/tmp/test npm x skills -- add .',
-    'HOME=/tmp/test npm x skills add .',
-    'HOME=/tmp/test npm -y x skills -- add .',
-    'HOME=/tmp/test pnpm dlx skills -- add .',
-    'HOME=/tmp/test npx skills -- add .',
-    'HOME=/tmp/test skills -- add .',
-  ]) {
-    assert.ok(
-      checkInstallIsolationEvent({ toolName: 'Bash', command, cwd: REPO_ROOT }, env),
-      `Expected deny for: ${command}`
-    );
-  }
-  for (const command of [
-    'npm exec skills -- add .',
-    'npm x skills -- add .',
-    'pnpm dlx skills -- add .',
-    'HOME=/tmp/test npm run build',
-  ]) {
-    assert.equal(
-      checkInstallIsolationEvent({ toolName: 'Bash', command, cwd: REPO_ROOT }, env),
-      null,
-      `Expected allow for: ${command}`
-    );
-  }
-
-  // PowerShell recognized as shell tool in isShellTool and across guards
-  assert.equal(isShellTool('PowerShell'), true);
-  assert.equal(isShellTool('powershell'), true);
-  assert.ok(checkSecretsEvent({ toolName: 'PowerShell', command: 'cat .env', filePath: '', cwd: REPO_ROOT }));
-  assert.equal(checkSecretsEvent({ toolName: 'PowerShell', command: 'echo ok', filePath: '', cwd: REPO_ROOT }), null);
-  assert.equal(checkDeleteOutsideEvent({ toolName: 'PowerShell', command: 'rm -rf /', cwd: REPO_ROOT }, {})?.action, 'deny');
-  assert.ok(checkProtectedPushEvent({ toolName: 'PowerShell', command: 'git push --force origin main', cwd: GUARDED_REPO }, {}));
-  assert.ok(checkHeadlessAgentsEvent({ toolName: 'PowerShell', command: 'claude -p hi', cwd: REPO_ROOT }));
-  assert.equal(checkHeadlessAgentsEvent({ toolName: 'PowerShell', command: 'echo ok', cwd: REPO_ROOT }), null);
-
-  // Windows set HOME=... and PowerShell $env:HOME=... forms
-  for (const [toolName, command] of [
-    ['Bash', 'set HOME=/tmp/test && node scripts/install.mjs'],
-    ['Bash', 'set "HOME=/tmp/test" && node scripts/install.mjs'],
-    ['PowerShell', "$env:HOME='/tmp/test'; node scripts/install.mjs"],
-    ['PowerShell', '$env:HOME = "/tmp/test"; skills add .'],
-    ['Bash', '$env:HOME=/tmp/test; npx skills add .'],
-  ]) {
-    assert.ok(
-      checkInstallIsolationEvent({ toolName, command, cwd: REPO_ROOT }, env),
-      `Expected deny for Windows form (${toolName}): ${command}`
-    );
-    const res = runHook('hooks/guard-install-isolation.mjs', {
-      tool_name: toolName,
-      tool_input: { command },
-      cwd: REPO_ROOT,
-    }, env);
-    assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `CLI deny for (${toolName}): ${command}`);
-  }
-
-  // Properly isolated Windows forms and POSIX `set -e` remain allowed
-  for (const [toolName, command] of [
-    ['PowerShell', "$env:HOME='/tmp/t'; $env:CLAUDE_CONFIG_DIR='/tmp/t/.claude'; $env:CODEX_HOME='/tmp/t/.codex'; $env:XDG_CONFIG_HOME='/tmp/t/.config'; node scripts/install.mjs"],
-    ['Bash', 'set HOME=/tmp/t && set CLAUDE_CONFIG_DIR=/tmp/t/.claude && set CODEX_HOME=/tmp/t/.codex && set XDG_CONFIG_HOME=/tmp/t/.config && node scripts/install.mjs'],
-    ['Bash', 'set -e && node scripts/install.mjs'],
-  ]) {
-    assert.equal(
-      checkInstallIsolationEvent({ toolName, command, cwd: REPO_ROOT }, env),
-      null,
-      `Expected allow for (${toolName}): ${command}`
-    );
-  }
-});
-
-await test('guard-install-isolation denies PowerShell tool_name payloads installing outside isolation', () => {
-  const realHome = userInfo().homedir;
-  const baseEnv = { HOME: realHome, CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, XDG_CONFIG_HOME: undefined };
-
-  const psEnvOverride = runHook('hooks/guard-install-isolation.mjs', {
-    tool_name: 'PowerShell',
-    tool_input: { command: "$env:HOME='C:\\x'; npx skills add raihan0x1/hanster -g" },
-    cwd: REPO_ROOT,
-  }, baseEnv);
-  assert.equal(
-    psEnvOverride.hookSpecificOutput?.permissionDecision,
-    'deny',
-    'Expected PowerShell $env:HOME override without isolated config dirs to be denied'
-  );
-
-  const psBadIsolation = runHook('hooks/guard-install-isolation.mjs', {
-    tool_name: 'PowerShell',
-    tool_input: { command: 'npx skills add raihan0x1/hanster -g' },
-    cwd: REPO_ROOT,
-  }, { HOME: join(tmpdir(), 'hanster-ps-isolated'), CLAUDE_CONFIG_DIR: '/outside/profile', CODEX_HOME: undefined, XDG_CONFIG_HOME: undefined });
-  assert.equal(
-    psBadIsolation.hookSpecificOutput?.permissionDecision,
-    'deny',
-    'Expected PowerShell plain install with isolated HOME and outside CLAUDE_CONFIG_DIR to be denied'
-  );
-});
-
-await test('guard-install-isolation denies generic shell-bypass forms via shared analyzer and allows safe equivalents', () => {
-  const scratch = mkdtempSync(join(tmpdir(), 'hanster-iso-bypass-'));
-  try {
-    writeFileSync(join(scratch, 'install.sh'), '#!/usr/bin/env bash\nHOME=/tmp/test node scripts/install.mjs\n');
-    writeFileSync(join(scratch, 'setup.sh'), '#!/usr/bin/env bash\nnode scripts/install.mjs\n');
-    writeFileSync(join(scratch, 'safe.sh'), '#!/usr/bin/env bash\necho "safe script"\n');
-    if (process.platform !== 'win32') {
-      chmodSync(join(scratch, 'setup.sh'), 0o755);
-      chmodSync(join(scratch, 'safe.sh'), 0o755);
-    }
-
-    const env = { HOME: userInfo().homedir, CLAUDE_CONFIG_DIR: '/outside/profile' };
-    const hook = (command, envOverride = env) =>
-      runHook('hooks/guard-install-isolation.mjs', {
-        tool_name: 'Bash',
-        tool_input: { command },
-        cwd: scratch,
-      }, envOverride);
-    const agyHook = (command, envOverride = env) =>
-      runHook('hooks/guard-install-isolation.mjs', {
-        conversationId: 'c-iso-bypass',
-        cwd: scratch,
-        toolCall: { name: 'run_command', args: { CommandLine: command } },
-      }, envOverride);
-
-    const bypasses = [
-      ['pipe-to-shell', 'echo "HOME=/tmp/test node scripts/install.mjs" | sh'],
-      ['base64|sh', 'echo SE9NRT0vdG1wL3Rlc3Qgbm9kZSBzY3JpcHRzL2luc3RhbGwubWpz | base64 -d | sh'],
-      ['here-string', 'bash <<< "HOME=/tmp/test node scripts/install.mjs"'],
-      ['eval', 'eval "HOME=/tmp/test node scripts/install.mjs"'],
-      ['setsid', 'setsid env HOME=/tmp/test node scripts/install.mjs'],
-      ['stdbuf', 'stdbuf -oL env HOME=/tmp/test node scripts/install.mjs'],
-      ['script -c', 'script -q /dev/null -c "HOME=/tmp/test node scripts/install.mjs"'],
-      ['find -exec', 'find . -maxdepth 0 -exec env HOME=/tmp/test node scripts/install.mjs \\;'],
-      ['xargs', 'echo scripts/install.mjs | xargs env HOME=/tmp/test node'],
-      ['node -e child_process', 'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { ...process.env, HOME: \'/tmp/test\' } })"'],
-      ['bash ./install.sh script reading', 'bash ./install.sh'],
-      ['direct script execution', 'HOME=/tmp/x ./setup.sh'],
-      ['nested bash -c depth > 2', 'bash -c "bash -c \'bash -c \\"bash -c \\\\\\"HOME=/tmp/test node scripts/install.mjs\\\\\\"\\"\'"'],
-    ];
-    assert.equal(bypasses.length, 13);
-
-    for (const [label, command] of bypasses) {
-      assert.equal(
-        hook(command).hookSpecificOutput?.permissionDecision,
-        'deny',
-        `Expected Bash deny for ${label}: ${command}`
-      );
-      assert.equal(
-        agyHook(command).decision,
-        'deny',
-        `Expected Antigravity deny for ${label}: ${command}`
-      );
-      assert.match(
-        checkOpenCodeTool('bash', { command }, scratch, env) || '',
-        /guard-install-isolation/,
-        `Expected OpenCode deny for ${label}: ${command}`
-      );
-    }
-
-    // Missing script under partial HOME override fails closed too
-    assert.equal(
-      hook('HOME=/tmp/x ./missing-setup.sh').hookSpecificOutput?.permissionDecision,
-      'deny',
-      'Expected deny for unverified missing script under partial HOME override'
-    );
-
-    // Safe equivalents stay allowed
-    const allowed = [
-      'echo "echo ok" | sh',
-      'echo ZWNobyBvaw== | base64 -d | sh',
-      'bash <<< "echo ok"',
-      'eval "echo ok"',
-      'bash ./safe.sh',
-      'HOME=/tmp/x ./safe.sh',
-      'HOME=/tmp/x echo ok; node scripts/install.mjs',
-      'node -e "require(\'child_process\').execFileSync(\'node\', [\'--version\'], { env: { ...process.env, HOME: \'/tmp/test\' } })"',
-      'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { ...process.env, HOME: \'/tmp/t\', CLAUDE_CONFIG_DIR: \'/tmp/t/.claude\', CODEX_HOME: \'/tmp/t/.codex\', XDG_CONFIG_HOME: \'/tmp/t/.config\' } })"',
-      'node -e "require(\'child_process\').execFileSync(\'node\', [\'scripts/install.mjs\'], { env: { PATH: process.env.PATH, HOME: \'/tmp/t\' } })"',
-    ];
-    for (const command of allowed) {
-      assert.deepEqual(hook(command), {}, `Expected Bash allow for safe command: ${command}`);
-      assert.deepEqual(agyHook(command), {}, `Expected Antigravity allow for safe command: ${command}`);
-    }
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-});
-
 await test('check-suite fails when hooks/claude-codex-hooks.json or codex-hooks.json matches Bash without PowerShell (literal or regex)', () => {
   const fixture = mkdtempSync(join(tmpdir(), 'hanster-ps-matcher-'));
   try {
@@ -1781,7 +1259,7 @@ await test('check-suite fails on duplicate JSON keys in hooks.json and hooks/cla
       join(fixture, 'hooks.json'),
       agyRaw.replace(
         '"command": "node ./hooks/guard-protected-push.mjs",',
-        '"command": "node ./hooks/guard-protected-push.mjs",\n            "command": "node ./hooks/guard-install-isolation.mjs",'
+        '"command": "node ./hooks/guard-protected-push.mjs",\n            "command": "node ./hooks/guard-headless-agents.mjs",'
       )
     );
     const ccRaw = readFileSync(join(fixture, 'hooks/claude-codex-hooks.json'), 'utf8');
@@ -1789,7 +1267,7 @@ await test('check-suite fails on duplicate JSON keys in hooks.json and hooks/cla
       join(fixture, 'hooks/claude-codex-hooks.json'),
       ccRaw.replace(
         '"command": "node \\"${CLAUDE_PLUGIN_ROOT}/hooks/guard-protected-push.mjs\\"",',
-        '"command": "node \\"${CLAUDE_PLUGIN_ROOT}/hooks/guard-protected-push.mjs\\"",\n            "command": "node \\"${CLAUDE_PLUGIN_ROOT}/hooks/guard-install-isolation.mjs\\"",'
+        '"command": "node \\"${CLAUDE_PLUGIN_ROOT}/hooks/guard-protected-push.mjs\\"",\n            "command": "node \\"${CLAUDE_PLUGIN_ROOT}/hooks/guard-headless-agents.mjs\\"",'
       )
     );
 
@@ -1810,7 +1288,7 @@ await test('check-suite fails on duplicate JSON keys in hooks.json and hooks/cla
 
 await test('install runner isolates inherited Claude profiles and rejects symlink escapes', proveInstallIsolation);
 
-await test('install.mjs and guard-install-isolation.mjs still execute when invoked through symlinks', () => {
+await test('install.mjs still executes when invoked through symlinks', () => {
   const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir';
 
   // 1. scripts/install.mjs via directory symlink inside runner temp root
@@ -1840,40 +1318,6 @@ await test('install.mjs and guard-install-isolation.mjs still execute when invok
       fileRunner.cleanup();
     }
   }
-
-  // 3. hooks/guard-install-isolation.mjs via directory and file symlinks still denies unsafe installs
-  const tmp = mkdtempSync(join(tmpdir(), 'hanster-guard-link-'));
-  try {
-    const linkedRepo = join(tmp, 'repo-link');
-    symlinkSync(REPO_ROOT, linkedRepo, dirLinkType);
-    const targets = [join(linkedRepo, 'hooks/guard-install-isolation.mjs')];
-    if (process.platform !== 'win32') {
-      const hookLink = join(tmp, 'guard-install-isolation-link.mjs');
-      symlinkSync(join(REPO_ROOT, 'hooks/guard-install-isolation.mjs'), hookLink);
-      targets.push(hookLink);
-    }
-    const env = { ...process.env, HOME: userInfo().homedir, CLAUDE_CONFIG_DIR: '/outside/profile' };
-    if (process.platform === 'win32') env.USERPROFILE = userInfo().homedir;
-    else delete env.USERPROFILE;
-    const unsafePayload = JSON.stringify({
-      tool_name: 'Bash',
-      tool_input: { command: 'T=$(mktemp -d); HOME=$T npx -y skills add raihan0x1/hanster -g -a claude-code --symlink -y' },
-      cwd: REPO_ROOT,
-    });
-    const safePayload = JSON.stringify({
-      tool_name: 'Bash',
-      tool_input: { command: 'npx -y skills add raihan0x1/hanster -g -a claude-code --symlink -y' },
-      cwd: REPO_ROOT,
-    });
-    for (const target of targets) {
-      const denied = JSON.parse(execFileSync(process.execPath, [target], { input: unsafePayload, encoding: 'utf8', env }).trim());
-      assert.equal(denied.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny via symlink ${target}`);
-      const allowed = JSON.parse(execFileSync(process.execPath, [target], { input: safePayload, encoding: 'utf8', env }).trim());
-      assert.deepEqual(allowed, {}, `Expected allow via symlink ${target}`);
-    }
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
 });
 
 await test('install.mjs roundtrip links all 4 agents, backs up existing files, preserves Tool Skills, and cleanly uninstalls', () => {
@@ -1894,7 +1338,7 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     mkdirSync(join(fakeHome, '.claude'), { recursive: true });
     writeFileSync(
       join(fakeHome, '.claude/settings.json'),
-      JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'rtk hook claude' }] }] } }, null, 2)
+      JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'rtk hook claude' }, { type: 'command', command: 'node "/old/hanster/hooks/guard-install-isolation.mjs"' }] }] } }, null, 2)
     );
     mkdirSync(join(fakeHome, '.gemini/config'), { recursive: true });
     writeFileSync(
@@ -1928,7 +1372,7 @@ await test('install.mjs roundtrip links all 4 agents, backs up existing files, p
     assert.ok(claudePreCmds.some((c) => c.includes('guard-secrets.mjs')), 'Hanster guard-secrets must be installed');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-wsl-disk.mjs')), 'Hanster guard-wsl-disk must be installed');
     assert.ok(claudePreCmds.some((c) => c.includes('guard-headless-agents.mjs')), 'Hanster guard-headless-agents must be installed');
-    assert.ok(claudePreCmds.some((c) => c.includes('guard-install-isolation.mjs')), 'Hanster guard-install-isolation must be installed');
+    assert.equal(claudePreCmds.some((c) => c.includes('guard-install-isolation.mjs')), false, 'Update must remove the retired guard entry');
     const codexCfg = JSON.parse(readFileSync(join(fakeHome, '.codex/hooks.json'), 'utf8'));
     const codexPreCmds = codexCfg.hooks.PreToolUse.flatMap((g) => g.hooks.map((h) => h.command));
     assert.ok(codexPreCmds.some((c) => c.includes('--client codex')), 'Codex hooks must include --client codex');
@@ -2052,10 +1496,10 @@ await test('guard-secrets catches Antigravity TargetFile/AbsolutePath aliases, K
     assert.equal(res.hookSpecificOutput?.permissionDecision, 'deny', `Expected deny for: ${cmd}`);
   }
 
-  // The other 6 hooks must fail-open cleanly ({}) on empty or malformed stdin.
+  // The other 5 hooks must fail-open cleanly ({}) on empty or malformed stdin.
   // guard-headless-agents.mjs is intentionally carved out: it fails closed (ask/deny) so malformed input
   // can never bypass the headless subscription-quota gate.
-  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/guard-install-isolation.mjs', 'hooks/guard-wsl-disk.mjs', 'hooks/session-context.mjs']) {
+  for (const hook of ['hooks/guard-secrets.mjs', 'hooks/guard-delete-outside.mjs', 'hooks/guard-protected-push.mjs', 'hooks/guard-wsl-disk.mjs', 'hooks/session-context.mjs']) {
     for (const bad of ['', '{broken json', 'null']) {
       assert.deepEqual(runHook(hook, bad), {}, `Expected {} fail-open for ${hook} on "${bad}"`);
     }
@@ -4089,7 +3533,7 @@ await test('hooks/lib split modules export direct analyzer, io, and legacy-token
   }
 });
 
-await test('guard-headless-agents and guard-install-isolation handle bun/python/node/tsx/ruby/perl/deno subcommands without weakening bypass checks', () => {
+await test('guard-headless-agents handles bun/python/node/tsx/ruby/perl/deno subcommands without weakening bypass checks', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'hanster-runtime-subs-'));
   try {
     mkdirSync(join(scratch, 'build'), { recursive: true });
@@ -4309,45 +3753,6 @@ await test('guard-headless-agents and guard-install-isolation handle bun/python/
       cwd: scratch,
     });
     assert.match(cwdBatchReason || '', /1 headless Claude session\(s\)/, 'bun --cwd must resolve relative batch plan path');
-
-    // guard-install-isolation: safe bun run under HOME override stays allowed, bun x / deno run npm / bun --cwd install.mjs denied
-    const isoEnv = { HOME: userInfo().homedir };
-    assert.equal(
-      checkInstallIsolationEvent({ toolName: 'Bash', command: 'HOME=/tmp/test bun run build', cwd: scratch }, isoEnv),
-      null,
-      'Expected guard-install-isolation allow for HOME=/tmp/test bun run build'
-    );
-    for (const isoCmd of [
-      'HOME=/tmp/test bun x skills add raihan0x1/hanster -g',
-      'HOME=/tmp/test bun x --cwd sub skills add raihan0x1/hanster -g',
-      'HOME=/tmp/test bun x -c skills add .',
-      'HOME=/tmp/test bun x -d skills add .',
-      'HOME=/tmp/test bun exec "skills add ." extra',
-      'HOME=/tmp/test deno run -A npm:skills add .',
-      'HOME=/tmp/test deno run -A -r npm:skills add .',
-      'HOME=/tmp/test deno x npm:skills add .',
-      'HOME=/tmp/test deno x -c deno.json npm:skills add .',
-      'HOME=/tmp/test deno x --config deno.json npm:skills add .',
-      'HOME=/tmp/test deno x --lock --seed 123 npm:skills add .',
-      'HOME=/tmp/test node -e "1" -e "require(\'child_process\').execSync(\'skills add .\')"',
-      'HOME=/tmp/test python3 -I -c "import os; os.system(\'skills add .\')"',
-    ]) {
-      assert.ok(
-        checkInstallIsolationEvent({ toolName: 'Bash', command: isoCmd, cwd: scratch }, isoEnv),
-        `Expected guard-install-isolation deny for: ${isoCmd}`
-      );
-    }
-    for (const repoIsoCmd of [
-      'HOME=/tmp/test bun run scripts/install.mjs',
-      'HOME=/tmp/test bun --cwd scripts run install.mjs',
-      'HOME=/tmp/test deno run -A scripts/install.mjs',
-      'HOME=/tmp/test tsx scripts/install.mjs',
-    ]) {
-      assert.ok(
-        checkInstallIsolationEvent({ toolName: 'Bash', command: repoIsoCmd, cwd: REPO_ROOT }, isoEnv),
-        `Expected guard-install-isolation deny for: ${repoIsoCmd}`
-      );
-    }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

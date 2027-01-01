@@ -109,6 +109,7 @@ function syncOpenCodePlugin(dest, repoRoot, { dryRun, uninstall, actions, backup
   writeFileSync(dest, next, 'utf8');
 }
 
+// guard-install-isolation is retired; its name stays so an update removes the old entry.
 const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push|guard-headless-agents|guard-install-isolation|guard-wsl-disk)\.mjs\b/;
 
 function quoteCmd(nodeBin, scriptPath, extra = '') {

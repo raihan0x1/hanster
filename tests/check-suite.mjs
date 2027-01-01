@@ -475,7 +475,6 @@ export function checkSuite(root = REPO_ROOT) {
     'hooks/guard-protected-push.mjs',
     'hooks/guard-wsl-disk.mjs',
     'hooks/guard-headless-agents.mjs',
-    'hooks/guard-install-isolation.mjs',
     'hooks/session-context.mjs',
     'hooks/opencode-guards.mjs',
     'hooks/codex-hooks.json',

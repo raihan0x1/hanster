@@ -6,8 +6,8 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { checkDeleteOutsideEvent } from '../../hooks/guard-delete-outside.mjs';
 import { checkHeadlessAgentsEvent } from '../../hooks/guard-headless-agents.mjs';
-import { checkInstallIsolationEvent } from '../../hooks/guard-install-isolation.mjs';
 import { checkProtectedPushEvent } from '../../hooks/guard-protected-push.mjs';
+import { checkSecretsEvent } from '../../hooks/guard-secrets.mjs';
 
 export async function runGuardBypassTests({ test }) {
   await test('guard-headless-agents stops unreadable input only when an agent run is visible', () => {
@@ -191,24 +191,59 @@ export async function runGuardBypassTests({ test }) {
     }
   });
 
-  await test('guard-install-isolation only treats an actual "skills add" as an install mention', () => {
-    const env = { HOME: userInfo().homedir };
-    const check = (body) =>
-      checkInstallIsolationEvent(
-        { toolName: 'Bash', command: `cat > a.py <<'PY'\n${body}\nPY\npython3 a.py`, cwd: tmpdir() },
-        env
-      );
-    for (const body of [
-      "names = 'forge skills'\nseen = set()\nseen.add(1)",
-      'skills = set(); skills.add(1)',
-      '# skills: read each one, then add it up',
-    ]) assert.equal(check(body), null, `Expected allow for script: ${body}`);
-    for (const body of [
-      "import subprocess\nsubprocess.run(['npx', 'skills', 'add', '.'])",
-      "run('npx skills@latest add .')",
-      "run('npx skills -- add .')",
-      "run('node node_modules/skills/bin/cli.mjs add .')",
-      "run('node scripts/install.mjs')",
-    ]) assert.match(check(body) || '', /cannot verify/, `Expected deny for script: ${body}`);
+  await test('guard-secrets tells a name inside script text from a line that opens the file', () => {
+    const check = (command) => checkSecretsEvent({ toolName: 'Bash', command, cwd: '/work/repo' });
+    const write = (file, body, after = '') => `cat > ${file} <<'E'\n${body}\nE${after}`;
+    const python = (body) => `python3 - <<'E'\n${body}\nE`;
+    for (const command of [
+      python('s = s.replace("""a""", """\n  if (e.key === "Enter") go();\n""")'),
+      python("s = s.replace('a', '''\n/// Keeps the `.env` setting.\n''')\nopen('a.rs', 'w').write(s)"),
+      write('/tmp/a.ps1', '$x | ForEach-Object { $_.Value + $_.Key }'),
+      write('app.html', "<script>\n$('#q').on('keydown', (e) => { if (e.key === 'Escape') close(); });\n</script>"),
+      `V=$(date)\n${write('app.js', "if (['ArrowUp'].includes(e.key)) return;", '\nnode app.js')}`,
+      write('/tmp/report.md', 'Copy `.env.example` to `.env` first.', '\nls /tmp'),
+      "git commit -q -F - <<'E'\nfix: stop reading .env twice\nE",
+      "gh pr create --title x --body-file - <<'E'\nNever commit server.pem\nE",
+      "cat README.md; echo '--- .env'; git ls-files .env | head",
+      'cat .gitignore; ls -la .env 2>/dev/null',
+      "find . -name '*.pem' -o -name '.env*' | head",
+    ]) assert.equal(check(command), null, `Expected allow for: ${command}`);
+    for (const command of [
+      python("print(open('.env').read())"),
+      python("p = '.env'\nprint(open(p).read())"),
+      python("print(open(\n  '.env'\n).read())"),
+      python('import os\ncmd = """\ncat .env\n"""\nos.system(cmd)'),
+      python("import subprocess\nsubprocess.run(['cat', '.env'])"),
+      write('/tmp/a.mjs', "import fs from 'node:fs';\nconsole.log(fs.readFileSync('.env', 'utf8'));", '\nnode /tmp/a.mjs'),
+      write('/tmp/a.ps1', 'Get-Content server.pem'),
+      write('/tmp/a.sh', 'cat .env', '\nbash /tmp/a.sh'),
+      write('/tmp/a.md', 'cat .env', '\nbash /tmp/a.md'),
+      "git commit -q -F - <<E\n$(cat .env)\nE",
+      "git commit -q -F - <<'E'\nfix\nE\ncat .env",
+      "echo 'keys'; cat .env",
+      'ls .env | xargs cat',
+      'ls .env | while read f; do cat "$f"; done',
+      'cat $(ls .env)',
+      "find . -name '.env' -exec cat {} +",
+      "find . -name '.env' | tar -cf - -T -",
+      'echo "cat .env" | sh',
+    ]) assert.match(check(command) || '', /guard-secrets/, `Expected deny for: ${command}`);
+  });
+
+  await test('guard-delete-outside ignores rm inside text and allows deletes that resolve into the temp folder', () => {
+    const check = (command) => checkDeleteOutsideEvent({ toolName: 'Bash', command, cwd: '/work/repo' }, {})?.action;
+    for (const command of [
+      "cat > /tmp/p.py <<'E'\ntext = '''\nrm -rf ~\n'''\nE",
+      "git commit -q -F - <<'E'\nrm -rf / is now blocked\nE",
+      'cd /tmp/build && rm -rf out',
+    ]) assert.equal(check(command), undefined, `Expected allow for: ${command}`);
+    for (const command of [
+      "bash <<'E'\nrm -rf ~\nE",
+      "cat > /tmp/a.sh <<'E'\nrm -rf ~\nE",
+      "git commit -q -F - <<'E'\nfix\nE\nrm -rf ~",
+    ]) assert.equal(check(command), 'deny', `Expected deny for: ${command}`);
+    for (const command of ['cd /tmp && rm -rf ../opt/x', 'cd /tmp/a && rm -rf ~/Documents']) {
+      assert.equal(check(command), 'ask', `Expected ask for: ${command}`);
+    }
   });
 }

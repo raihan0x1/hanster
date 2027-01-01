@@ -8,8 +8,10 @@ import {
   findShellCArg,
   isFileTool,
   isShellTool,
+  mapHeredocBodies,
   parseEvent,
   readHookPayload,
+  runtimeLang,
   SHELL_WORD_RE,
   splitShellSegments,
   unquoteShellWord,
@@ -240,20 +242,6 @@ function dropGrepPatterns(prepared, original) {
     .join('\n');
 }
 
-// `cat > note.md <<'EOF'` writes text and reads nothing: the quoted delimiter stops the shell from expanding the
-// body. Anything less exact, or a later command that could run the file, keeps the body checked.
-const WRITE_NOTE_RE = /^cat\s*>>?\s*(['"]?)[^\s'"|;&<>$`()#]+\.(?:md|markdown|txt|rst)\1$/i;
-const COULD_RUN_FILE_RE = /\b(?:sh|bash|zsh|source|eval|exec|xargs|python3?|node|ruby|perl|chmod)\b|(?:^|\s)\.\s/;
-
-function dropNoteBody(command) {
-  const [header, ...lines] = command.split('\n');
-  const tag = header.match(/(?<!<)<<-?\s*(['"])(\w+)\1/);
-  if (!tag || !WRITE_NOTE_RE.test(header.replace(tag[0], '').trim())) return command;
-  const end = lines.findIndex((line) => line.trim() === tag[2]);
-  const after = lines.slice(end + 1).join('\n');
-  return end < 0 || COULD_RUN_FILE_RE.test(after) ? command : `${header}\n${after}`;
-}
-
 // Inside JS/TS/Python inline code (-e/-c or quoted script heredocs), bare property accesses like `o.Key`,
 // `items[0].key`, or `e.key` are not file paths; keep every quoted string literal intact and fail closed on
 // ambiguous or unclosed syntax so `readFileSync("server.key")` can never be desynchronized.
@@ -471,113 +459,57 @@ function stripUnquotedKeyProps(code, lang) {
   return lang === 'python' ? stripPythonKeyProps(code) : stripJsKeyProps(code);
 }
 
-function runtimeLang(cmdName, args = []) {
-  if (cmdName === 'python' || cmdName === 'python3') return 'python';
-  if (cmdName === 'node' || cmdName === 'bun' || cmdName === 'deno') return 'js';
-  if (cmdName === 'ardia' && args[0] === 'browse' && args[1] === 'script') return 'js';
-  return null;
+// Text inside a script counts only when its line could open the file: `open("x.pem")` does, `e.key === "Enter"` and
+// a comment naming a dotenv file do not. A quoted name still counts on its own, because a later line may open it.
+const OPENS_FILE_RE =
+  /(?:\b\w*(?:open|read|load|exec|spawn|system|check_|copy|stream|require|import|fetch|file|stdin|dotenv|include|shell)\w*|\b(?:run|call|cat|sh)\w*)!?\s*[(\x60]|\$\x60|\b(?:import|from|require|Get-Content|gc)\s+\S|(?:^|[\s;|&"'\x60(])(?:cat|head|tail|less|more|bat|source|base64|xxd|strings|cp|scp|sed|awk|grep)\s/i;
+const TEXT_ONLY_LINE_RE =
+  /^\s*(?:\/\/|#|\*|<!--)|(?:\.(?:replace|sub|test|match|includes|count|index)|\bre\.compile|\bprint|\bconsole\.log|\bprintln!)\s*\(/;
+const QUOTED_TEXT_RE = /(['"\x60])((?:\\.|(?!\1).)*)\1/g;
+
+function dropMentions(code) {
+  return code
+    .split('\n')
+    .filter((line) => {
+      if (!findSensitiveToken(line) || OPENS_FILE_RE.test(line)) return true;
+      if (TEXT_ONLY_LINE_RE.test(line)) return false;
+      return [...line.matchAll(QUOTED_TEXT_RE)].some((m) => findSensitiveToken(m[2]));
+    })
+    .join('\n');
 }
 
-// Inspects every unquoted heredoc on `line` (script or non-script) so non-script bodies are skipped verbatim.
-function inspectLineHeredoc(line) {
-  let inSingle = false;
-  let inDouble = false;
-  let escaped = false;
-  let segStart = 0;
-  let found = null;
-  let heredocCount = 0;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    const next = line[i + 1];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (ch === '\\' && !inSingle) {
-      escaped = true;
-      continue;
-    }
-    if (!inSingle && (ch === '`' || (ch === '$' && (next === '(' || next === '{')))) return { bail: true };
-    if (!inSingle && !inDouble && ch === '$' && next === "'") return { bail: true };
-    if (!inSingle && !inDouble && ch === '(' && next === '(') return { bail: true };
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      continue;
-    }
-    if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      continue;
-    }
-    if (inSingle || inDouble) continue;
-    if (ch === '#') {
-      if (line.slice(i + 1).includes('<<')) return { bail: true };
-      if (i === 0 || /[\s;|&()<>`]/.test(line[i - 1])) break;
-    }
-    const isRedirect = line[i - 1] === '>' || (ch === '&' && next === '>');
-    if (ch === ';' || ch === '(' || ch === ')' || ch === '`' || ((ch === '&' || ch === '|') && !isRedirect)) {
-      if (found && found.segEnd === undefined) found.segEnd = i;
-      if ((ch === '&' || ch === '|') && next === ch) i++;
-      segStart = i + 1;
-      continue;
-    }
-    if (ch === '<' && next === '<' && line[i + 2] !== '<' && line[i - 1] !== '<') {
-      heredocCount++;
-      const m = line.slice(i).match(/^<<(-?)\s*(?:(['"])([^'"\s]+)\2(?=$|[\s;|&()<>])|([^\s;|&()<>]+))/);
-      if (!m) return { bail: true };
-      if (!m[2] && /['"\\]/.test(m[4])) return { bail: true };
-      found = {
-        dash: m[1] === '-',
-        quoted: Boolean(m[2]),
-        tag: m[2] ? m[3] : m[4],
-        opStart: i,
-        opEnd: i + m[0].length,
-        segStart,
-        segEnd: undefined,
-      };
-      i += m[0].length - 1;
-    }
-  }
-  if (inSingle || inDouble || escaped || heredocCount > 1) return { bail: true };
-  if (!found) return null;
-  let lang = null;
-  if (found.quoted) {
-    const segEnd = found.segEnd ?? line.length;
-    const ownerSeg = `${line.slice(found.segStart, found.opStart)} ${line.slice(found.opEnd, segEnd)}`.trim();
-    const words = ownerSeg.match(SHELL_WORD_RE) || [];
-    const [cmdName, ...args] = unwrapCommandTokens(words);
-    lang = runtimeLang(cmdName, args);
-  }
-  return { dash: found.dash, tag: found.tag, lang };
+// A note is plain text unless a later command could run it.
+const COULD_RUN_FILE_RE = /\b(?:sh|bash|zsh|source|eval|exec|xargs|python3?|node|ruby|perl|chmod)\b|(?:^|\s)\.\s/;
+
+function sanitizeHeredocs(command) {
+  return mapHeredocBodies(command, (body, hd, after) => {
+    if (hd.kind === 'message') return '';
+    if (hd.kind === 'note') return COULD_RUN_FILE_RE.test(after) ? body : '';
+    if (hd.kind === 'code') return dropMentions(hd.lang === 'other' ? body : stripScriptText(body, hd.lang));
+    return body;
+  });
 }
 
-function sanitizeCodeHeredocs(command) {
-  const lines = command.split('\n');
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const hd = inspectLineHeredoc(line);
-    if (hd?.bail) {
-      out.push(...lines.slice(i));
-      break;
-    }
-    if (hd) {
-      const end = lines.findIndex((candidate, idx) =>
-        idx > i && (hd.dash ? candidate.replace(/^\t+/, '') === hd.tag : candidate === hd.tag)
-      );
-      if (end < 0) {
-        out.push(...lines.slice(i));
-        break;
-      }
-      out.push(line);
-      const body = lines.slice(i + 1, end).join('\n');
-      out.push(hd.lang ? stripScriptText(body, hd.lang) : body);
-      out.push(lines[end]);
-      i = end;
-      continue;
-    }
-    out.push(line);
-  }
-  return out.join('\n');
+// `echo "copy the dotenv first"` and `ls server.pem` show a name, not the contents. Skipped only when nothing else in
+// the command could turn that name into a read.
+const COULD_USE_NAME_RE =
+  /[\x60]|\$\(|[<>=]\(|\(\)|<<|\b(?:xargs|parallel|while|read|cpio|alias|eval|exec|source|sh|bash|zsh|dash|ksh|fish|python3?|node|bun|deno|ruby|perl)\b|\s(?:-T|--files-from)(?=[\s=])|(?:^|[\n;|&]\s*)\.\s/;
+const SHOWS_NAME_COMMANDS = new Set(['echo', 'printf', 'ls', 'stat', 'test', '[']);
+const FIND_ACTION_RE = /^-(?:exec|execdir|ok|okdir|files0-from)$/;
+
+function dropShownNames(command) {
+  if (COULD_USE_NAME_RE.test(command)) return command;
+  return splitShellSegments(command)
+    .filter((segment) => {
+      const words = segment.replace(/\d?>\s*\/dev\/null|\d>&\d/g, '').match(SHELL_WORD_RE) || [];
+      const [name, ...args] = unwrapCommandTokens(words);
+      const showsName =
+        SHOWS_NAME_COMMANDS.has(name) ||
+        (name === 'git' && args[0] === 'ls-files') ||
+        (name === 'find' && !args.some((arg) => FIND_ACTION_RE.test(unquoteShellWord(arg))));
+      return !showsName || words.some(isRedirectToken);
+    })
+    .join('\n');
 }
 
 function isRedirectToken(word) {
@@ -727,6 +659,18 @@ function findSensitiveGlob(glob) {
   return '';
 }
 
+function findSensitiveToken(text) {
+  for (const tok of text.match(TOKEN_RE) || []) {
+    // Also split quoted strings and shell parameter braces so `bash -c "cat .env"` and `${q}server.key${q}` cannot bypass tokenization.
+    const subParts = tok.split(/[\s'"()\[\]{},`$]+/).filter(Boolean);
+    for (const part of [tok, ...subParts]) {
+      const stripped = part.replace(/^<+/, '').replace(/^[^=]+=/, '');
+      if (isSensitiveFilePath(stripped)) return stripped;
+    }
+  }
+  return '';
+}
+
 const PATCH_PATH_RE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm;
 
 export function checkSecretsEvent(ev, depth = 0) {
@@ -756,7 +700,7 @@ export function checkSecretsEvent(ev, depth = 0) {
     ) {
       return null;
     }
-    let prepared = sanitizeCodeHeredocs(dropNoteBody(cmd));
+    let prepared = dropShownNames(sanitizeHeredocs(cmd));
     if (depth < 2) {
       const remainingSegments = [];
       for (const segment of splitShellSegments(prepared)) {
@@ -777,16 +721,9 @@ export function checkSecretsEvent(ev, depth = 0) {
     }
     if (depth === 0) prepared = dropGrepPatterns(prepared, cmd);
     const sanitized = sanitizeInlineCodeArgs(dropExcludeFlags(dropJqFilters(prepared)));
-    const tokens = sanitized.match(TOKEN_RE) || [];
-    for (const tok of tokens) {
-      // Also split quoted strings and shell parameter braces so `bash -c "cat .env"` and `${q}server.key${q}` cannot bypass tokenization.
-      const subParts = tok.split(/[\s'"()\[\]{},`$]+/).filter(Boolean);
-      for (const part of [tok, ...subParts]) {
-        const stripped = part.replace(/^<+/, '').replace(/^[^=]+=/, '');
-        if (isSensitiveFilePath(stripped)) {
-          return `Blocked by Hanster guard-secrets: command accesses sensitive file "${stripped}". Never read or print secrets in tool output.`;
-        }
-      }
+    const found = findSensitiveToken(sanitized);
+    if (found) {
+      return `Blocked by Hanster guard-secrets: command accesses sensitive file "${found}". Never read or print secrets in tool output.`;
     }
   }
   return null;

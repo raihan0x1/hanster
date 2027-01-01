@@ -38,11 +38,6 @@
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-install-isolation.mjs\" --client codex",
-            "timeout": 5
-          },
-          {
-            "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-headless-agents.mjs\" --client codex",
             "timeout": 5
           }
