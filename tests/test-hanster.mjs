@@ -67,7 +67,6 @@ import { runSuiteContractTests } from './lib/suite-contract-tests.mjs';
 import { scanPrivacy } from '../skills/recast/scripts/privacy-gate.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
-// Push cases need a repo without `hanster.allowMainPush`; the maintainer may have opted this checkout in.
 const GUARDED_REPO = mkdtempSync(join(tmpdir(), 'hanster-guarded-'));
 execFileSync('git', ['init', '-q', '-b', 'feat/x'], { cwd: GUARDED_REPO });
 process.on('exit', () => rmSync(GUARDED_REPO, { recursive: true, force: true }));
@@ -934,14 +933,6 @@ await test('guard-delete-outside hard-denies catastrophic paths, asks on Claude 
       assert.equal(codex.hookSpecificOutput?.permissionDecision, 'deny', `Expected Codex deny (never fail-open) for: ${cmd}`);
     }
 
-    // Explicit env opt-in allows non-catastrophic outside delete
-    const optIn = runHook(
-      'hooks/guard-delete-outside.mjs',
-      { cwd: ws, tool_name: 'Bash', tool_input: { command: 'rm -rf ../escape-dir' } },
-      { HANSTER_ALLOW_OUTSIDE_DELETE: '1' }
-    );
-    assert.deepEqual(optIn, {});
-
     const allowed = [
       'rm -rf dist/output',
       `rm -rf ${join(tmpdir(), 'hanster-safe-temp-child')}`,
@@ -960,7 +951,7 @@ await test('guard-delete-outside hard-denies catastrophic paths, asks on Claude 
   }
 });
 
-await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex, respects opt-in, and allows feature branches', () => {
+await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex, accepts chat approval, and allows feature branches', () => {
   const guarded = [
     'git push --force origin feat/x',
     'git push -f',
@@ -1052,30 +1043,35 @@ await test('guard-protected-push prompts on Claude, denies on Antigravity/Codex,
     rmSync(gitFeatDir, { recursive: true, force: true });
   }
 
-  // Explicit hook process env opt-in allows main push
-  const mainOptIn = runHook(
+  // Chat approval travels with the command, so it works the same on every client.
+  const approved = { cwd: GUARDED_REPO, tool_name: 'Bash', tool_input: { command: 'HANSTER_USER_APPROVED=1 git push origin main' } };
+  assert.deepEqual(runHook('hooks/guard-protected-push.mjs', approved), {});
+  assert.deepEqual(runHook('hooks/guard-protected-push.mjs', approved, { HANSTER_HOOK_CLIENT: 'codex' }), {});
+  const blocked = runHook(
     'hooks/guard-protected-push.mjs',
-    { cwd: GUARDED_REPO, tool_name: 'Bash', tool_input: { command: 'git push origin main' } },
-    { HANSTER_ALLOW_MAIN_PUSH: '1' }
-  );
-  assert.deepEqual(mainOptIn, {});
+    { ...approved, tool_input: { command: 'git push origin main' } },
+    { HANSTER_HOOK_CLIENT: 'codex' }
+  ).hookSpecificOutput.permissionDecisionReason;
+  assert.match(blocked, /ask the user in chat.*HANSTER_USER_APPROVED=1/is, 'the denial must say how to continue after a yes');
+  assert.doesNotMatch(blocked, /run the command themselves/, 'the user must not be told to run an approvable push by hand');
 });
 
-await test('guard-protected-push obeys a repo opt-in for main but never for force pushes', () => {
-  const repo = mkdtempSync(join(tmpdir(), 'hanster-optin-'));
-  try {
-    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
-    const check = (command) => checkProtectedPushEvent({ toolName: 'Bash', command, cwd: repo }, {});
-    assert.ok(check('git push origin main'), 'guarded by default');
-    execFileSync('git', ['config', 'hanster.allowMainPush', 'true'], { cwd: repo });
-    assert.equal(check('git push origin main'), null);
-    assert.equal(check('git push'), null);
-    assert.ok(check('git push --force origin main'), 'force push keeps its own confirmation');
-    execFileSync('git', ['config', 'hanster.allowMainPush', 'false'], { cwd: repo });
-    assert.ok(check('git push origin main'), 'switching it off restores the guard');
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-  }
+await test('guard-protected-push accepts chat approval only on the approved command and never for force pushes', () => {
+  const check = (command) => checkProtectedPushEvent({ toolName: 'Bash', command, cwd: GUARDED_REPO }, {});
+  for (const command of [
+    'HANSTER_USER_APPROVED=1 git push origin main',
+    'HANSTER_USER_APPROVED=1 rtk git push origin main',
+    'npm test && HANSTER_USER_APPROVED=1 gh pr merge 31 --merge',
+    'B=main; HANSTER_USER_APPROVED=1 git push origin "$B"',
+  ]) assert.equal(check(command), null, `Expected approval to work for: ${command}`);
+  for (const command of [
+    'HANSTER_USER_APPROVED=0 git push origin main',
+    'HANSTER_USER_APPROVED=1; git push origin main',
+    'echo HANSTER_USER_APPROVED=1 && git push origin main',
+    'HANSTER_USER_APPROVED=1 git push origin feat/x && git push origin main',
+    'HANSTER_USER_APPROVED=1 git push --force origin main',
+    'HANSTER_USER_APPROVED=1 gh repo delete o/r --yes',
+  ]) assert.ok(check(command), `Expected guard for: ${command}`);
 });
 
 await test('guard-protected-push catches indirect spellings of a push to main without flagging feature work', () => {
@@ -1139,7 +1135,7 @@ await test('guard-delete-outside sees absolute rm, pipes, and subshells, and ign
 
 await test('OpenCode plugin throws for guarded shell calls, leaves normal work alone, and fails open on odd input', async () => {
   const ws = '/work/repo';
-  assert.match(checkOpenCodeTool('shell', { command: 'git push origin main' }, ws, {}), /guard-protected-push.*ask the user to run/s);
+  assert.match(checkOpenCodeTool('shell', { command: 'git push origin main' }, ws, {}), /guard-protected-push.*ask the user in chat/is);
   assert.match(checkOpenCodeTool('shell', { command: 'rm -rf x', workdir: '/' }, ws, {}), /delete outside workspace/);
   assert.match(checkOpenCodeTool('shell', { command: 'rm -rf ~' }, ws, {}), /refusing to delete/);
   assert.equal(checkOpenCodeTool('shell', { command: 'git push origin feat/x' }, ws, {}), null);

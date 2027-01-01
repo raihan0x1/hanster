@@ -6,6 +6,7 @@
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { analyzeShellCommand, extractRedirections, tokenizeBalancedWords, unwrapSegment } from './analyzer.mjs';
+import { USER_APPROVED } from './io.mjs';
 import { unquotePathWord } from './legacy-tokenizer.mjs';
 
 const GUARDED_COMMANDS = new Set(['rm', 'find', 'git', 'gh']);
@@ -115,13 +116,13 @@ export function resolveIndirectCommands(command, cwd) {
   let openFind = null;
   let sshDepth = -1;
 
-  const emit = (words) => {
+  const emit = (words, approved = false) => {
     const dir = dirs[dirs.length - 1];
     if (dir !== emittedDir) {
       lines.push(`cd ${quoteWord(dir)}`);
       emittedDir = dir;
     }
-    lines.push(words.map(quoteWord).join(' '));
+    lines.push(`${approved ? `${USER_APPROVED} ` : ''}${words.map(quoteWord).join(' ')}`);
   };
 
   for (const seg of segments) {
@@ -170,7 +171,7 @@ export function resolveIndirectCommands(command, cwd) {
         if (source) emit(findDelete(source.rawArgs, vars));
       }
     }
-    emit(words);
+    emit(words, seg.assignments.some((pair) => pair.join('=') === USER_APPROVED));
   }
   return lines.join('\n');
 }

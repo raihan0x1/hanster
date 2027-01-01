@@ -38,14 +38,14 @@ Running `/setup-hanster` is optional — `/ask-hanster` and every other skill wo
 |---|---|---|---|---|
 | `guard-secrets.mjs` (dotenv, keys, agent login files) and catastrophic deletes (`rm -rf /`, `~`, workspace root) | `deny` | `deny` | `deny` | `deny` |
 | `guard-delete-outside.mjs` (other paths outside the workspace) | `ask` | `deny` | `deny` | `deny` |
-| `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`, and GitHub-side writes: `gh pr merge`, `gh repo delete`, `gh api` merges or `main`/`master` ref changes) | `ask` | `deny` | `deny` | `deny` |
+| `guard-protected-push.mjs` (`main`, `master`, `--force`, `--mirror`, `--all`, and GitHub-side writes: `gh pr merge`, `gh repo delete`, `gh api` merges or `main`/`master` ref changes) | `ask` | `deny`, then ask in chat | `deny`, then ask in chat | `deny`, then ask in chat |
 | `guard-install-isolation.mjs` (Hanster installs with changed `HOME` missing config-dir overrides) | `deny` | `deny` | `deny` | `deny` |
 | `guard-headless-agents.mjs` (`claude -p`, `codex exec`, `agy -p`, `opencode run`, `probe-live-guards.mjs`, `headless-batch.mjs run`, unreadable/dynamic scripts; fails closed on malformed stdin) | `ask` | `deny` | `deny` | `deny` |
 | `guard-wsl-disk.mjs` (`wsl --set-sparse`, `.wslconfig` / `sparseVhd=true` writes, disk formatting) | `ask` | `deny` | `deny` | `deny` |
 | `session-context.mjs` (codebase map at session start) | Yes | Yes | Yes | No |
 
-- **Allow direct `main` push in one repo:** run `git config hanster.allowMainPush true` inside that repo. This also covers `gh pr merge` there. Force pushes, repository deletion, and merges that name another repo (`-R`, a URL, or a literal `repos/<owner>/<repo>` path) always remain guarded.
-- **Why only Claude Code prompts (`ask`):** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` under `--dangerously-skip-permissions`. On those agents, run the blocked command yourself.
+- **Pushing or merging to `main`:** nothing to configure. Tell the agent in chat. It then puts `HANSTER_USER_APPROVED=1` in front of that one command, which the guard accepts on every agent. Without your word, the guard stops it and tells the agent to ask you. The marker is the agent's promise that you agreed, so it prevents slips, not deliberate misuse. Force pushes and repository deletion do not accept it.
+- **Why only Claude Code prompts (`ask`):** Codex does not support `PreToolUse: ask`, OpenCode plugins can only block, and Antigravity auto-approves `force_ask` under `--dangerously-skip-permissions`. On those agents, run a blocked command yourself unless it is a push or merge you can approve in chat.
 - **Zero interruptions** for feature-branch pushes and routine deletes inside the workspace.
 - **Unattended / AFK runs:** settle the plan first (Stop Point 1), work on a feature branch, and tell the agent to run unattended — hooks stay silent for safe feature-branch work and only gate irreversible boundaries.
 - **Headless batch runner:** `node scripts/headless-batch.mjs run ...` prompts for `yes` on a TTY and requires `--approved` in non-TTY runs; `guard-headless-agents.mjs` still gates `run` (including with `--approved`) so approval comes from the user.
