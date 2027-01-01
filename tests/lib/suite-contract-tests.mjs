@@ -61,6 +61,34 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
     assert.ok(Buffer.byteLength(askSkill, 'utf8') <= 7168, 'skills/ask-hanster/SKILL.md must stay <= 7 KB');
   });
 
+  await test('evolve finds skills that were followed but missed the intent, across projects, and keeps replay cases', () => {
+    const evolveSkill = readFileSync(join(REPO_ROOT, 'skills/evolve/SKILL.md'), 'utf8');
+    const misses = readFileSync(join(REPO_ROOT, 'skills/evolve/references/skill-misses.md'), 'utf8');
+    assert.ok(evolveSkill.includes('./references/skill-misses.md'), 'evolve/SKILL.md must link ./references/skill-misses.md');
+    assert.match(evolveSkill, /followed correctly but missed what the user wanted/i, 'evolve must look for skills that obey flawed instructions');
+    assert.ok(Buffer.byteLength(evolveSkill, 'utf8') <= 7168, 'skills/evolve/SKILL.md must stay <= 7 KB');
+    for (const signal of [/asks again/i, /rejects suggestions/i, /skips a question/i, /should have/i]) {
+      assert.match(misses, signal, `skill-misses.md must list the signal: ${signal}`);
+    }
+    assert.match(misses, /every project/i, 'skill reviews must read sessions from every project that used the skill');
+    assert.match(misses, /only when the user asks to review a skill/i, 'cross-project reading must stay on request');
+    assert.match(misses, /compare the result with the skill's purpose/i, 'evolve must judge the result, not only obedience');
+    assert.match(misses, /existing tests?[^\n]*lock/i, 'evolve must check whether a test locks the bad behavior');
+    assert.match(misses, /quota approval/i, 'replays must wait for quota approval');
+
+    const casesDir = join(REPO_ROOT, 'tests/replays');
+    const cases = readdirSync(casesDir).filter((name) => name.endsWith('.md') && name !== 'README.md');
+    assert.ok(cases.length > 0, 'tests/replays must hold at least one real case');
+    for (const name of cases) {
+      const body = readFileSync(join(casesDir, name), 'utf8');
+      const skill = body.match(/^- \*\*Skill:\*\* `([a-z-]+)`$/m)?.[1];
+      assert.ok(skill && existsSync(join(REPO_ROOT, 'skills', skill, 'SKILL.md')), `${name} must name a shipped skill`);
+      for (const heading of ['## What went wrong', '## User turns', '## Pass when']) {
+        assert.ok(body.includes(heading), `${name} missing section: ${heading}`);
+      }
+    }
+  });
+
   await test('compass judges unproven ideas with kill, maybe or go before design, and ask-hanster routes them there', () => {
     const compassSkill = readFileSync(join(REPO_ROOT, 'skills/compass/SKILL.md'), 'utf8');
     const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');

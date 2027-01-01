@@ -193,9 +193,9 @@ flowchart TB
 - **`/checkup`** — *Dipakai berkala* atau saat memegang repo lama untuk audit kualitas, daftar utang `shortcut:`, dan triage bug secara baca-saja.
   - **Contoh:** `/checkup Audit repo API toko buku ini dan daftarkan catatan shortcut yang belum punya syarat upgrade.`
   - **Referensi:** [Checklist Audit](../skills/checkup/references/audit-checklist.md)
-- **`/evolve`** — *Dipakai setelah* kesalahan berulang (minimal 2 kali) untuk mengubah pelajaran jadi pagar mekanis dan memangkas aturan usang, atau untuk menyusun/memperbarui skill gaya kerja pribadi `<handle>-mode`.
+- **`/evolve`** — *Dipakai setelah* kesalahan berulang (minimal 2 kali) untuk mengubah pelajaran jadi pagar mekanis dan memangkas aturan usang, untuk mengecek apakah sebuah skill benar-benar memberi hasil yang kamu mau, atau untuk menyusun/memperbarui skill gaya kerja pribadi `<handle>-mode`.
   - **Contoh:** `/evolve Tiga PR bulan ini lupa filter tenant di query baru; ubah jadi pagar otomatis dan pangkas baris basi di AGENTS.md.`
-  - **Referensi:** [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Eval & Mode](../skills/evolve/references/eval-and-mode.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
+  - **Referensi:** [Hierarki Pagar](../skills/evolve/references/gate-hierarchy.md) · [Skill Meleset](../skills/evolve/references/skill-misses.md) · [Eval & Mode](../skills/evolve/references/eval-and-mode.md) · [Sumber Sesi](../skills/evolve/references/session-sources.md)
 
 </details>
 
