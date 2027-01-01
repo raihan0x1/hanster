@@ -61,6 +61,19 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
     assert.ok(Buffer.byteLength(askSkill, 'utf8') <= 7168, 'skills/ask-hanster/SKILL.md must stay <= 7 KB');
   });
 
+  await test('compass judges unproven ideas with kill, maybe or go before design, and ask-hanster routes them there', () => {
+    const compassSkill = readFileSync(join(REPO_ROOT, 'skills/compass/SKILL.md'), 'utf8');
+    const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
+    assert.match(compassSkill, /kill \/ maybe \/ go verdict first: \[worth-building\.md\]\(\.\/references\/worth-building\.md\)/);
+    assert.match(compassSkill, /recommendation[^\n]*backed by evidence you checked/, 'compass must check recommendations before asking');
+    assert.match(askSkill, /worth building[^\n]*`\/compass`/i, 'ask-hanster must route unproven ideas to compass');
+    const worthBuilding = readFileSync(join(REPO_ROOT, 'skills/compass/references/worth-building.md'), 'utf8');
+    assert.match(worthBuilding, /\*\*kill\*\*[^]*\*\*maybe\*\*[^]*\*\*go\*\*/);
+    assert.match(worthBuilding, /kill threshold\*\* before the test runs/, 'the kill threshold must be fixed before the test runs');
+    assert.match(worthBuilding, /never estimated/);
+    assert.match(worthBuilding, /user's decision/, 'dropping an idea stays the user\'s decision');
+  });
+
   await test('brief contract: brief-contract.md, ask-hanster sharpen, phase-boundaries handoff, and slice template stay aligned without duplication', () => {
     const briefDoc = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/references/brief-contract.md'), 'utf8');
     for (const required of [
