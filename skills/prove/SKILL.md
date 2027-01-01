@@ -40,10 +40,9 @@ Hold five live-verification rules when driving a running server or browser:
 ## 3. Diff-Scoped Test-Gap & Mutation Sanity Check
 
 For non-trivial changes in the diff:
-1. **Acceptance ledger:** every acceptance criterion and risky branch (auth, money, parser, persistence, error path) has an observable test.
-2. **Boundary witness:** inspect `0`, empty, `min - 1`, `max + 1`, invalid payload, duplicate/retry, and timezone/encoding edges.
-3. **Mutation sanity ("able to fail"):** verify critical new/regression tests fail when the guarded condition is inverted or removed, and pass once restored.
-4. **Shared-assumption probe:** look for behavior code and tests both assume (stub replacing real dependency, undriven state change, unchecked caller contract). Probe the real component and turn each confirmed gap into a failing-first regression test; unrun imagined scenarios do not count.
+1. **Risky branches:** each one (auth, money, parser, persistence, error path) has an observable test that runs its edge inputs (`0`, empty, `min - 1`, `max + 1`, invalid, retry, timezone).
+2. **Mutation sanity ("able to fail"):** verify critical new/regression tests fail when the guarded condition is inverted or removed, and pass once restored.
+3. **Shared-assumption probe:** look for behavior code and tests both assume (stub replacing real dependency, undriven state change, unchecked caller contract). Probe the real component and turn each confirmed gap into a failing-first regression test; unrun imagined scenarios do not count.
 
 ## 4. Project Verification Harness (`verify-<app>`, On Demand)
 
@@ -55,4 +54,4 @@ When a repo lacks repeatable scripted live verification (or its `verify-<app>` f
 
 Report exact commands/flows and honest labels (`proven`/`failed`/`blocked`/`unverified`), test/mutation gaps caught, remaining gaps, and `Next: verdict` (or `/launch` if review passed; `repro` if failed).
 
-*License, modifications & credits: Original prose in `prove` is MIT-licensed ([`LICENSE`](../../LICENSE)); proof-of-effect criteria (section 1.3) adapted from [sno-ai/agent-skills](https://github.com/sno-ai/agent-skills/blob/59d760107edc2ac5898171008ba6047cb9b15b7f/plugins/sno-agent-skills-standalone/skills/agentic-walkthrough/SKILL.md) `agentic-walkthrough` ([Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)), and shared-assumption probe (section 3.4) adapted from [Neeeophytee/finding-unknowns-skills](https://github.com/Neeeophytee/finding-unknowns-skills/blob/e8cf24961c693e3a79f2410e99f0674a0e3c0338/skills/test-blindspots/SKILL.md) `test-blindspots` (MIT) — see [`NOTICE.md`](../../NOTICE.md).*
+*License, modifications & credits: Original prose in `prove` is MIT-licensed ([`LICENSE`](../../LICENSE)); proof-of-effect criteria (section 1.3) adapted from [sno-ai/agent-skills](https://github.com/sno-ai/agent-skills/blob/59d760107edc2ac5898171008ba6047cb9b15b7f/plugins/sno-agent-skills-standalone/skills/agentic-walkthrough/SKILL.md) `agentic-walkthrough` ([Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)), and shared-assumption probe (section 3.3) adapted from [Neeeophytee/finding-unknowns-skills](https://github.com/Neeeophytee/finding-unknowns-skills/blob/e8cf24961c693e3a79f2410e99f0674a0e3c0338/skills/test-blindspots/SKILL.md) `test-blindspots` (MIT) — see [`NOTICE.md`](../../NOTICE.md).*

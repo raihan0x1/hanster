@@ -19,15 +19,9 @@ Read [testing-discipline.md](./references/testing-discipline.md) when designing 
 
 ## 2. Smallest Complete Change Ladder
 
-Stop at the first rung that fully solves the task:
-1. **Delete or skip:** omit unrequested options, configs, or speculative wrappers; name skipped items in one line.
-2. **Reuse in-repo:** call existing helpers, components, services, and shared primitives.
-3. **Standard library / platform native:** prefer built-in runtime/browser/SQL features.
-4. **Installed dependency:** reuse what is installed; avoid adding a package for a few lines.
-5. **Clear one-liner:** use it when readable at a glance.
-6. **Minimum complete code:** update every affected caller, test, and fixture.
+Follow the ladder in the global rules when they are loaded. Otherwise stop at the first step that fully solves the task: skip what was not asked, reuse in-repo code, use the standard library or platform, use an installed dependency, write a clear one-liner, write the minimum code. Update every affected caller, test, and fixture.
 
-Never cut trust-boundary validation, data-loss prevention, security, accessibility, or explicit requirements. Keep domain decisions with their owning type/module (Tell, Don't Ask) once a second caller repeats a rule. Route third-party SDKs (payments, auth, LLMs) through one boundary module. Mark deliberate deferrals: `shortcut: <limit>, <upgrade trigger>`.
+Never cut trust-boundary validation, data-loss prevention, security, accessibility, or explicit requirements. Route third-party SDKs (payments, auth, LLMs) through one boundary module. Mark deliberate deferrals: `shortcut: <limit>, <upgrade trigger>`.
 
 ## 3. Build in Vertical Red → Green Slices
 
