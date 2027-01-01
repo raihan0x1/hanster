@@ -19,9 +19,7 @@ export async function runWorkflowTests(browser, probe) {
     cwd: root, encoding: 'utf8', env: { ...process.env, CI: 'true' },
   });
   const page = await browser.newPage();
-  const cdp = await page.context().newCDPSession(page);
   try {
-    await cdp.send('DOMStorage.enable');
     // Exercise the capture pipeline on a temporary page with two distinct grounds.
     const sample = join(root, 'sample page.html');
     writeFileSync(sample, `<!doctype html><meta name="viewport" content="width=device-width">
@@ -326,63 +324,30 @@ export async function runWorkflowTests(browser, probe) {
     const savePlan = { target: 'prototype', flows: [{ id: 'save', url, action: 'Check name after reload', expected: 'Updated' }] };
     assert.equal(report(savePlan, { ...evidence, critic_verdict: 'ship', visual_gate_verdict: 'PASS_DEFECT_GATE' }), 'UNVERIFIED');
     for (const working of [false, true]) {
+      // IndexedDB, not localStorage: its transaction "complete" event is the only signal here that a fresh page can
+      // read the value. Chromium's localStorage events fire earlier, so a reload under load could miss or lose the write.
       writeFileSync(file, button + (working ? `<script>
-        if (localStorage.name) document.title = localStorage.name;
-        document.querySelector('#save').onclick = () => { localStorage.name = 'Updated' };
+        const db = new Promise(done => {
+          const open = indexedDB.open('settings', 1);
+          open.onupgradeneeded = () => open.result.createObjectStore('fields');
+          open.onsuccess = () => done(open.result);
+        });
+        db.then(d => d.transaction('fields').objectStore('fields').get('name').onsuccess = e => {
+          if (e.target.result) document.title = e.target.result;
+          document.body.dataset.loaded = 'true';
+        });
+        document.querySelector('#save').onclick = async () => {
+          const write = (await db).transaction('fields', 'readwrite');
+          write.objectStore('fields').put('Updated', 'name');
+          write.oncomplete = () => { document.body.dataset.saved = 'true' };
+        };
       </script>` : ''));
       await page.goto(url, { waitUntil: 'load' });
       assert.equal((await page.evaluate(probe)).pass, true);
-      if (working) {
-        assert.equal(await page.evaluate(() => typeof document.querySelector('#save')?.onclick), 'function');
-      }
-      // Wait for Chromium's browser-side Storage Service to commit the async Mojo Put before reloading
-      // so RenderDocument teardown on file:// cannot race ahead of localStorage persistence.
-      let storageCommitted = null;
-      let storageCommittedFallback = null;
-      let cleanupStorageWait = () => {};
-      if (working) {
-        const { frameTree } = await cdp.send('Page.getFrameTree');
-        const { storageKey } = await cdp.send('Storage.getStorageKeyForFrame', { frameId: frameTree.frame.id });
-        storageCommitted = new Promise((resolveCommit, rejectCommit) => {
-          const timer = setTimeout(() => {
-            cleanupStorageWait();
-            rejectCommit(new Error('Timed out waiting for browser-side localStorage commit before reload'));
-          }, 5000);
-          const onEvent = ({ storageId, key, newValue }) => {
-            if (storageId?.isLocalStorage && key === 'name' && newValue === 'Updated') {
-              cleanupStorageWait();
-              resolveCommit();
-            }
-          };
-          cleanupStorageWait = () => {
-            clearTimeout(timer);
-            cdp.off('DOMStorage.domStorageItemAdded', onEvent);
-            cdp.off('DOMStorage.domStorageItemUpdated', onEvent);
-          };
-          cdp.on('DOMStorage.domStorageItemAdded', onEvent);
-          cdp.on('DOMStorage.domStorageItemUpdated', onEvent);
-          storageCommittedFallback = async () => {
-            const { entries } = await cdp.send('DOMStorage.getDOMStorageItems', {
-              storageId: { storageKey, isLocalStorage: true },
-            });
-            if (entries.some(([k, v]) => k === 'name' && v === 'Updated')) {
-              cleanupStorageWait();
-              resolveCommit();
-            }
-          };
-        });
-      }
-      try {
-        await page.getByRole('button', { name: 'Save' }).click();
-        if (working) {
-          assert.equal(await page.evaluate(() => localStorage.name), 'Updated');
-          await storageCommittedFallback();
-          await storageCommitted;
-        }
-      } finally {
-        cleanupStorageWait();
-      }
+      await page.getByRole('button', { name: 'Save' }).click();
+      if (working) await page.waitForSelector('body[data-saved]');
       await page.reload({ waitUntil: 'load' });
+      if (working) await page.waitForSelector('body[data-loaded]');
       // Read document.title directly; page.title() catches transient evaluation errors and returns "".
       const observed = await page.evaluate(() => document.title);
       const flow = { id: 'save', url: page.url(), observed, pass: observed === 'Updated' };
@@ -454,7 +419,6 @@ export async function runWorkflowTests(browser, probe) {
     await checkWorkspace(page, (plan, flows) => report(plan, { ...evidence, flows }));
     console.log('[preview, preserved wiring, live Save, app theme, keyboard, dialog, dashboard and scoped Undo outcomes] OK');
   } finally {
-    await cdp.detach().catch(() => {});
     await page.close();
     rmSync(root, { recursive: true, force: true });
   }

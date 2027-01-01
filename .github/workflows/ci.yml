@@ -24,8 +24,30 @@ jobs:
           HANSTER_PRIVATE_DATA_3: ${{ secrets.HANSTER_PRIVATE_DATA_3 }}
           HANSTER_PRIVATE_DATA_4: ${{ secrets.HANSTER_PRIVATE_DATA_4 }}
       - run: node tests/test-hanster.mjs
-      - run: node tests/check-recast.mjs
+      - run: node tests/check-recast.mjs core
       - run: node tests/check-canvas.mjs
+
+  # Recast browser checks take minutes, so pull requests that leave Recast alone skip them. Every push to main runs them.
+  recast:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [page-check, flows]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        run: |
+          { git diff --name-only --no-renames HEAD^1 HEAD || true; } | bash tests/recast-ci-scope.sh "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.run != 'false'
+        run: npm install --no-save --ignore-scripts playwright@1.66.1
+      - if: steps.scope.outputs.run != 'false'
+        run: ./node_modules/.bin/playwright install --only-shell chromium
+      - if: steps.scope.outputs.run != 'false'
+        run: node tests/check-recast.mjs ${{ matrix.part }}
 
   windows:
     runs-on: windows-latest

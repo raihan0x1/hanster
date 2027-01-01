@@ -11,11 +11,19 @@ import { runCoverageManifestTests } from './test-recast-coverage.mjs';
 
 const run = (...args) => execFileSync(process.execPath, args, { encoding: 'utf8' });
 const dir = 'skills/recast/scripts';
-await runRecastCoreTests();
-await runCoverageManifestTests();
+// CI runs the parts side by side: node tests/check-recast.mjs [core|page-check|flows]. No argument runs all of them.
+const PARTS = ['core', 'page-check', 'flows'];
+const part = process.argv[2];
+assert(part === undefined || PARTS.includes(part), `unknown part "${part}", expected one of: ${PARTS.join(', ')}`);
+const runs = (name) => part === undefined || part === name;
+
+if (runs('core')) {
+  await runRecastCoreTests();
+  await runCoverageManifestTests();
+}
 
 // page-check: one page that breaks every check it adds, and one that moves but does it properly.
-const pageDir = mkdtempSync(join(tmpdir(), 'recast-page-check-'));
+const pageDir = runs('page-check') && mkdtempSync(join(tmpdir(), 'recast-page-check-'));
 const spawnPageCheck = (target, ...flags) => new Promise((done, fail) => {
   let out = '';
   let err = '';
@@ -38,7 +46,7 @@ const pageCheck = (name, html, ...flags) => {
   writeFileSync(file, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fixture</title>${html}</html>`);
   return spawnPageCheck(file, ...flags);
 };
-try {
+if (runs('page-check')) try {
 const spin = '@keyframes spin { to { rotate: 1turn } } i { display: block; width: 40px; height: 40px; background: #06c }';
 const [broken, sound, fixedLight] = await Promise.all([
   pageCheck('broken.html', `<style>${spin} i { animation: spin 2s linear infinite } h1 { width: 100px; font-size: 60px }</style>
@@ -230,8 +238,8 @@ console.log('page-check (widths, text, art behind text, hidden text, corner pres
 }
 
 const probe = run(dir + '/dom-audit.mjs', '--print');
-const browser = await chromium.launch();
-try {
+const browser = runs('flows') && await chromium.launch();
+if (browser) try {
   await runWorkflowTests(browser, probe);
   // A theme class on the app shell never reaches menus portalled to <body>.
   {

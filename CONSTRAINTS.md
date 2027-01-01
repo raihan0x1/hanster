@@ -1,6 +1,7 @@
 # Recast pagination
 
 Run `node tests/check-recast.mjs` locally and in CI with Playwright and Chromium installed.
+CI runs its `core` part on every change. The `page-check` and `flows` browser parts run on every push to `main` and on pull requests that touch a path listed in `tests/recast-ci-scope.sh`.
 The shipped probe stays dependency-free.
 
 | Constraint | Reason | Enforcement |
