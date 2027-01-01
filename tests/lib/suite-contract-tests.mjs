@@ -89,6 +89,28 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
     }
   });
 
+  await test('CI skips Recast browser checks only on pull requests that leave Recast alone', () => {
+    const workflow = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+    const checker = readFileSync(join(REPO_ROOT, 'tests/check-recast.mjs'), 'utf8');
+    const parts = JSON.parse(checker.match(/const PARTS = (\[[^\]]+\])/)[1].replaceAll("'", '"'));
+    const matrix = workflow.match(/part: \[([^\]]+)\]/)[1].split(',').map((part) => part.trim());
+    assert.match(workflow, /run: node tests\/check-recast\.mjs core$/m, 'the core part must run on every change');
+    assert.deepEqual(['core', ...matrix].sort(), [...parts].sort(), 'CI must run every part of check-recast.mjs');
+    assert.match(workflow, /recast-ci-scope\.sh/);
+
+    // Windows CI has no dependable bash path handling, and the Recast job itself only runs on Linux.
+    if (process.platform === 'win32') return;
+    const scope = (event, files) => execFileSync('bash', [join(REPO_ROOT, 'tests/recast-ci-scope.sh'), event], { input: files.join('\n'), encoding: 'utf8' }).trim();
+    assert.equal(scope('pull_request', ['README.md', 'skills/compass/SKILL.md', 'tests/test-hanster.mjs']), 'run=false');
+    const imported = [...checker.matchAll(/from '\.\/([^']+)'/g)].map((match) => `tests/${match[1]}`);
+    assert.ok(imported.length >= 3);
+    for (const file of [...imported, 'tests/check-recast.mjs', 'tests/recast-ci-scope.sh', 'skills/recast/scripts/page-check.mjs', 'skills/recast/SKILL.md', '.github/workflows/ci.yml']) {
+      assert.equal(scope('pull_request', ['README.md', file]), 'run=true', `${file} must trigger the Recast browser checks`);
+    }
+    assert.equal(scope('push', ['README.md']), 'run=true', 'pushes to main must always run them');
+    assert.equal(scope('pull_request', []), 'run=true', 'an unreadable file list must not skip them');
+  });
+
   await test('compass judges unproven ideas with kill, maybe or go before design, and ask-hanster routes them there', () => {
     const compassSkill = readFileSync(join(REPO_ROOT, 'skills/compass/SKILL.md'), 'utf8');
     const askSkill = readFileSync(join(REPO_ROOT, 'skills/ask-hanster/SKILL.md'), 'utf8');
