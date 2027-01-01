@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // PreToolUse guardrail: asks (Claude Code) or blocks (other agents) before headless agent CLI runs,
-// live-guard probes, unverified/dynamic scripts, or unapproved headless batch runs.
-// Fails closed on malformed stdin, unreadable scripts, or depth overflow.
-import { readFileSync } from 'node:fs';
+// live-guard probes, or unapproved headless batch runs.
+// A script or input it cannot read stops only when the command itself shows an agent run; otherwise it passes.
+// Fails closed on malformed stdin.
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { planBatch, planSummary } from '../scripts/headless-batch.mjs';
 import {
   analyzeShellCommand,
@@ -28,6 +29,7 @@ import {
 } from './lib.mjs';
 
 const MAX_SCRIPT_BYTES = 256 * 1024;
+const MAX_UNREAD_BYTES = 2 * 1024 * 1024;
 const MAX_DEPTH = 3;
 
 const AGENT_CLIS = new Set(['claude', 'codex', 'agy', 'opencode']);
@@ -35,6 +37,8 @@ const SHELL_BINS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
 const CMD_BINS = new Set(['cmd']);
 const POWERSHELL_BINS = new Set(['pwsh', 'powershell']);
 const CODE_RUNTIMES = new Set(['node', 'bun', 'deno', 'tsx', 'python', 'python3', 'ruby', 'perl']);
+
+const CODE_EXT_RE = /\.(?:[cm]?[jt]s|[jt]sx|py|rb|pl)$/i;
 
 const HELP_OR_VERSION_RE = /^(?:--help|-h|--version|-V)$/;
 const AGY_SAFE_SUBCOMMANDS = new Set([
@@ -50,7 +54,18 @@ const OPENCODE_VALUE_FLAGS = new Set([
   '-m', '--model', '-c', '--config', '-d', '--dir', '--cwd', '--port', '--hostname', '--log-level',
 ]);
 const AGENT_MENTION_RE = /\b(?:claude|codex|agy|opencode|probe-live-guards\.mjs|headless-batch\.mjs)\b/i;
-const DYNAMIC_READER_RE = /\b(?:cat|head|tail|sed|awk|base64|xxd|curl|wget|printf|echo|python3?|node|bun|deno|ruby|perl|tr|rev)\b/i;
+// An agent CLI next to its headless flag or subcommand, in shell text or as quoted argv items.
+// `orca agent launch --agent claude --prompt ...` opens a visible session, so `--agent <name>` does not count.
+const AGENT_RUN_RE = new RegExp(
+  '(?<![\\w.@-])(?<!--agent[ =])(?:' +
+    '(?:claude|agy)(?=[\\s"\'`,])[^\\n;|&]{0,400}?[\\s"\'`](?:-[a-z]*p|--print|--prompt)(?![\\w-])|' +
+    'codex(?=[\\s"\'`,])[^\\n;|&]{0,400}?[\\s"\'`]exec(?![\\w-])|' +
+    'opencode(?=[\\s"\'`,])[^\\n;|&]{0,400}?[\\s"\'`]run(?![\\w-])' +
+    ')|\\bprobe-live-guards\\.mjs\\b',
+  'i'
+);
+// An agent CLI by name or binary path, but not a config path such as ~/.claude/.
+const AGENT_NAME_RE = /(?<![\w.@-])(?:claude|codex|agy|opencode)(?![\w/-])/i;
 const ALLOW_SPECIAL = Symbol('allow-special');
 
 function reasonForHeadless(detail, sourceLabel) {
@@ -196,36 +211,17 @@ function hasHeadlessArgs(rawArgs, headHint = '') {
   return false;
 }
 
-function checkDynamicHead(seg) {
-  const { dynamicHead, rawCmd, rawArgs, sourceLabel, fromEvalOrC } = seg;
+function checkDynamicHead(seg, showsAgentRun) {
+  const { dynamicHead, rawCmd, rawArgs, sourceLabel } = seg;
   if (!dynamicHead.isDynamic) return null;
 
-  if (hasHeadlessArgs(rawArgs, rawCmd)) {
+  const namesAgent =
+    /claude|codex|agy|opencode/i.test(rawCmd) || AGENT_NAME_RE.test(dynamicHead.assignedRhs || '');
+  if (namesAgent && hasHeadlessArgs(rawArgs, rawCmd)) {
     return reasonForHeadless(`${rawCmd} (dynamic command)`, sourceLabel);
   }
-  if (fromEvalOrC) {
-    return reasonForUnverifiedScript(
-      rawCmd,
-      'dynamic command head inside shell -c/eval cannot be statically verified',
-      sourceLabel
-    );
-  }
-  if (dynamicHead.hasCmdSubst && (AGENT_MENTION_RE.test(rawCmd) || DYNAMIC_READER_RE.test(rawCmd))) {
-    return reasonForUnverifiedScript(
-      rawCmd,
-      'command substitution in command position cannot be statically verified',
-      sourceLabel
-    );
-  }
-  if (
-    dynamicHead.assignedRhs !== null &&
-    (dynamicHead.assignedRhsHasCmdSubst || AGENT_MENTION_RE.test(dynamicHead.assignedRhs))
-  ) {
-    return reasonForUnverifiedScript(
-      rawCmd,
-      `variable $${dynamicHead.varName} assigned dynamically or to an agent reference in this command`,
-      sourceLabel
-    );
+  if (showsAgentRun()) {
+    return reasonForUnverifiedScript(rawCmd, 'dynamic command next to a headless agent run', sourceLabel);
   }
   return null;
 }
@@ -325,7 +321,7 @@ function codeCallOptions(runtime = '', filePath = '', content = '') {
 
 function scanCodeText(code, ctx) {
   if (!code) return null;
-  if (ctx.depth > MAX_DEPTH) return reasonForDepthExceeded(ctx.sourceLabel);
+  if (ctx.depth > MAX_DEPTH) return AGENT_RUN_RE.test(code) ? reasonForDepthExceeded(ctx.sourceLabel) : null;
   for (const { name, body } of extractCodeCalls(code, ctx.codeOpts)) {
     if (/\bprobe-live-guards\.mjs\b/.test(body)) {
       return reasonForProbe(ctx.sourceLabel);
@@ -474,9 +470,40 @@ function checkSegmentSpecialScript(seg) {
   return null;
 }
 
+// Scripts the analyzer leaves unread (edited in this command, too large, nested too deep, or named the way
+// `node dir` and `python3 dir` allow) may still be on disk.
+function checkUnreadScript(script, ctx) {
+  const base = resolve(ctx.cwd, script.path || unquotePathWord(script.rawPath));
+  let path = '';
+  let content = '';
+  for (const candidate of [base, `${base}.js`, join(base, 'index.js'), join(base, '__main__.py')]) {
+    try {
+      const st = statSync(candidate);
+      if (!st.isFile() || st.size > MAX_UNREAD_BYTES) continue;
+      content = readFileSync(candidate, 'utf8');
+      path = candidate;
+      break;
+    } catch {
+      // Missing, unreadable, or not a real path: nothing to inspect.
+    }
+  }
+  if (!path || content.includes('\0')) return null;
+  if (!script.isCode && !CODE_EXT_RE.test(path)) {
+    return AGENT_RUN_RE.test(content) ? reasonForUnverifiedScript(script.rawPath, script.reason, script.sourceLabel) : null;
+  }
+  return scanCodeText(content, {
+    ...ctx,
+    scriptDir: dirname(path),
+    sourceLabel: script.rawPath,
+    codeOpts: codeCallOptions('', path, content),
+  });
+}
+
 function checkCommandText(command, ctx) {
   if (!command) return null;
-  if (ctx.depth > MAX_DEPTH) return reasonForDepthExceeded(ctx.sourceLabel);
+  if (ctx.depth > MAX_DEPTH) {
+    return AGENT_RUN_RE.test(command) ? reasonForDepthExceeded(ctx.sourceLabel) : null;
+  }
 
   const analysis = analyzeShellCommand(command, {
     cwd: ctx.cwd,
@@ -488,13 +515,15 @@ function checkCommandText(command, ctx) {
     fromEvalOrC: ctx.fromEvalOrC,
     shouldSkipScript: shouldSkipAnalyzedScript,
   });
+  const shellTexts = [command, ...analysis.scripts.filter((s) => s.content && !s.isCode).map((s) => s.content)];
+  const showsAgentRun = () => shellTexts.some((text) => AGENT_RUN_RE.test(text));
 
   for (const seg of analysis.segments) {
     const effectiveCmd = normalizePackageBin(seg.rawCmd);
     const detected = checkAgentCli(effectiveCmd, seg.rawArgs);
     if (detected) return reasonForHeadless(detected, seg.sourceLabel);
 
-    const dynamicHit = checkDynamicHead(seg);
+    const dynamicHit = checkDynamicHead(seg, showsAgentRun);
     if (dynamicHit) return dynamicHit;
 
     const special = checkSegmentSpecialScript(seg);
@@ -548,12 +577,17 @@ function checkCommandText(command, ctx) {
     }
   }
 
-  for (const item of analysis.unverified) {
-    if (item.kind === 'too-deep') return reasonForDepthExceeded(item.sourceLabel);
-    return reasonForUnverifiedScript(item.label, item.reason, item.sourceLabel);
+  for (const script of analysis.scripts) {
+    if (script.verified) continue;
+    const hit = checkUnreadScript(script, ctx);
+    if (hit) return hit;
   }
 
-  return null;
+  const [item] = analysis.unverified;
+  if (!item || !showsAgentRun()) return null;
+  return item.kind === 'too-deep'
+    ? reasonForDepthExceeded(item.sourceLabel)
+    : reasonForUnverifiedScript(item.label, item.reason, item.sourceLabel);
 }
 
 export function checkHeadlessAgentsEvent(ev, _env = process.env, depth = 0) {

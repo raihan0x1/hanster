@@ -7,7 +7,7 @@
 // - hooks/guard-protected-push.mjs:  Fail-open (`{}`) on empty/malformed stdin or internal error.
 // - hooks/guard-install-isolation.mjs: Fail-open (`{}`) on empty/malformed stdin or internal error.
 // - hooks/guard-wsl-disk.mjs:          Fail-open (`{}`) on empty/malformed stdin or internal error.
-// - hooks/guard-headless-agents.mjs: Fail-closed on empty/malformed stdin, unreadable/unverified scripts, depth overflow, or internal error
+// - hooks/guard-headless-agents.mjs: Fail-closed on empty/malformed stdin or internal error; unreadable scripts stop only when an agent run is visible
 //                                    (asks on Claude Code, denies on Codex/Antigravity, and emits a dual-client deny+ask payload when client
 //                                    identity is unknown so Antigravity honors `decision: "deny"` while Claude Code reads `hookSpecificOutput`).
 // - hooks/opencode-guards.mjs:       Runs the six PreToolUse guards in-process (throws to deny); unexpected wrapper errors fail open.
