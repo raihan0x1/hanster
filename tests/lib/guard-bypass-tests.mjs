@@ -1,14 +1,71 @@
 // Guards must see through eval, xargs, find -exec, variables, and loops, and cover GitHub-side writes to main.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { checkDeleteOutsideEvent } from '../../hooks/guard-delete-outside.mjs';
+import { checkHeadlessAgentsEvent } from '../../hooks/guard-headless-agents.mjs';
 import { checkInstallIsolationEvent } from '../../hooks/guard-install-isolation.mjs';
 import { checkProtectedPushEvent } from '../../hooks/guard-protected-push.mjs';
 
 export async function runGuardBypassTests({ test }) {
+  await test('guard-headless-agents stops unreadable input only when an agent run is visible', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'hanster-unread-'));
+    const write = (name, body) => writeFileSync(join(scratch, name), body);
+    const check = (command) => checkHeadlessAgentsEvent({ toolName: 'Bash', command, cwd: scratch });
+    try {
+      write('empty.sh', '');
+      write('huge.sh', `# ${'a'.repeat(260 * 1024)}\necho hi\n`);
+      write('huge-agent.sh', `# ${'a'.repeat(260 * 1024)}\nclaude -p hi\n`);
+      write('huge.bin', `\0${'a'.repeat(260 * 1024)}\nclaude -p hi\n`);
+      write('agent.sh', 'claude -p hi\n');
+      write('agent.py', "import os\nos.system('claude -p hi')\n");
+      write('mentions.py', "TEXT = 'claude -p hi'\nprint(TEXT)\n");
+      for (const [chain, last] of [['d', 'echo deep'], ['a', 'claude -p hi']]) {
+        for (let i = 1; i < 4; i++) write(`${chain}${i}.sh`, `bash ${chain}${i + 1}.sh\n`);
+        write(`${chain}4.sh`, `${last}\n`);
+      }
+      for (const command of [
+        "cat > t.py <<'E'\nprint(1)\nE\npython3 t.py",
+        "printf 'echo ok\\n' > new.sh && bash new.sh",
+        "sed -i '' s/a/b/ mentions.py && python3 mentions.py",
+        'bash missing.sh',
+        `bash /${'x'.repeat(5000)}.sh`,
+        'python3 missing.py',
+        'bash empty.sh',
+        'bash huge.sh',
+        './huge.bin --help',
+        'bash d1.sh',
+        'base64 -d | sh',
+        'bash <<< "$CMD"',
+        'bash -c "$X build"',
+        'PY=$(which python3); "$PY" -m pytest',
+        'PSQL=psql; "$PSQL" -p 5432',
+        'for f in a b; do node "$f.mjs"; done',
+        'pwsh -File missing.ps1',
+        'S=~/.claude/skills/recast/scripts; node "$S/page-check.mjs" a.html',
+        'O=orca; "$O" agent launch --agent claude --prompt hi',
+        'bun run "$SCRIPT"',
+        'deno run -A https://example.com/mod.ts',
+      ]) assert.equal(check(command), null, `Expected allow for: ${command}`);
+      for (const command of [
+        "cat > t.py <<'E'\nimport os; os.system('claude -p hi')\nE\npython3 t.py",
+        "printf 'claude -p hi\\n' > new.sh && bash new.sh",
+        'chmod +x agent.sh && sed -i s/hi/yo/ agent.sh && ./agent.sh',
+        "sed -i '' s/hi/yo/ agent.py && python3 agent.py",
+        'bash huge-agent.sh',
+        'bash a1.sh',
+        'CMD="claude -p"; $CMD hi',
+        'CC=$(which claude); "$CC" -p hi',
+        '"$CODEX" exec hi',
+        'RUN="codex exec"; bash -c "$RUN hi"',
+      ]) assert.ok(check(command), `Expected stop for: ${command}`);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
   await test('guard-delete-outside sees deletes behind eval, xargs, find -exec, variables, and loops', () => {
     const check = (command) => checkDeleteOutsideEvent({ toolName: 'Bash', command, cwd: '/work/repo' }, {})?.action;
     for (const command of [

@@ -3411,18 +3411,6 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
     const safeSh = join(scratch, 'safe.sh');
     writeFileSync(safeSh, '#!/usr/bin/env bash\necho "hello safe script"\n');
 
-    const emptySh = join(scratch, 'empty.sh');
-    writeFileSync(emptySh, '');
-
-    const hugeSh = join(scratch, 'huge.sh');
-    writeFileSync(hugeSh, `#!/usr/bin/env bash\n# ${'a'.repeat(260 * 1024)}\necho hi\n`);
-
-    // 4-deep script chain (exceeds MAX_DEPTH = 3)
-    writeFileSync(join(scratch, 'd4.sh'), '#!/usr/bin/env bash\necho deep\n');
-    writeFileSync(join(scratch, 'd3.sh'), '#!/usr/bin/env bash\nbash d4.sh\n');
-    writeFileSync(join(scratch, 'd2.sh'), '#!/usr/bin/env bash\nbash d3.sh\n');
-    writeFileSync(join(scratch, 'd1.sh'), '#!/usr/bin/env bash\nbash d2.sh\n');
-
     const nodeSpawnScript = join(scratch, 'launch.mjs');
     writeFileSync(nodeSpawnScript, "import { spawn } from 'node:child_process';\nspawn('claude', ['-p', 'hello']);\n");
 
@@ -3474,28 +3462,19 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       'timeout 30 claude -p "hi"',
       'xargs -P 4 -I {} claude -p {}',
       'bash -c "agy -p hi"',
-      // Finding 3: fail-closed on unreadable, same-command created/modified, empty, >256KB, stdin redirect, cmd subst, depth > 3
-      'bash missing.sh',
+      // Finding 3: agent runs inside same-command scripts, stdin redirects, and decoded pipes
       "printf 'claude -p hi\\n' > new.sh; bash new.sh",
       "printf 'claude -p hi\\n' > new.sh && bash new.sh",
       "printf 'claude -p hi\\n' > safe.sh && bash safe.sh",
-      `bash ${emptySh}`,
-      `bash ${hugeSh}`,
       `bash < ${runSh}`,
-      'bash < missing.sh',
-      'bash -c "$(cat run.sh)"',
-      `bash ${join(scratch, 'd1.sh')}`,
+      'echo Y2xhdWRlIC1wIGhp | base64 -d | sh',
       // Finding 4: variable/substitution command heads, piping into shell, here-strings, and additional wrappers
       '$CLAUDE -p "hi"',
-      '${c} -p "hi"',
       '$(echo claude) -p "hi"',
       '`echo claude` -p "hi"',
       'echo "claude -p hi" | bash',
       "printf 'codex exec hi\\n' | sh",
       'bash <<< "claude -p hi"',
-      'bash <<< "$CMD"',
-      'echo Y2xhdWRlIC1wIGhp | base64 -d | sh',
-      'base64 -d | sh',
       "find . -name '*.md' -exec claude -p {} \\;",
       'setsid claude -p "hi"',
       'stdbuf -oL claude -p "hi"',
@@ -3525,8 +3504,6 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       `powershell -File ${runSh}`,
       `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${runSh}`,
       `pwsh -File:${runSh}`,
-      'pwsh -File missing.ps1',
-      'powershell -File missing.sh',
       "printf 'claude -p hi\\n' > gen.ps1 && pwsh -File gen.ps1",
       'pwsh -Command "claude -p hi"',
       'powershell -Command "codex exec hi"',
@@ -3534,21 +3511,15 @@ await test('guard-headless-agents gates headless agent CLIs, wrappers, scripts, 
       'powershell -Command "& (Get-Command claude) -p hi"',
       'pwsh -Command:"agy --prompt hi"',
       `pwsh -Command "pwsh -File ${runSh}"`,
-      'pwsh -Command "$(cat run.sh)"',
       `pwsh -c "iex 'claude -p hi'"`,
       `pwsh -Command "Invoke-Expression 'claude -p hi'"`,
       `powershell -Command "Invoke-Expression -Command 'codex exec hi'"`,
-      `pwsh -c 'iex $payload'`,
-      `pwsh -c "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('Y2xhdWRlIC1wIGhp')))"`,
       `powershell -Command "Start-Process claude -ArgumentList '-p','hi'"`,
       `powershell -Command "Start-Process -FilePath claude -ArgumentList '-p', 'hi'"`,
       `pwsh -c "Start-Process claude -ArgumentList '-p hi'"`,
       `pwsh -c "saps codex -ArgumentList 'exec','hi'"`,
       `pwsh -EncodedCommand ${Buffer.from('claude -p hi', 'utf16le').toString('base64')}`,
       `pwsh -EncodedCommand ${Buffer.from("iex 'claude -p hi'", 'utf16le').toString('base64')}`,
-      'pwsh -EncodedCommand "$PAYLOAD"',
-      'pwsh -EncodedCommand "!!!not-base64!!!"',
-      `pwsh -EncodedCommand ${Buffer.from('claude -p hi', 'utf8').toString('base64')}`,
       'echo "claude -p hi" | pwsh',
       'pwsh <<< "claude -p hi"',
       `pwsh < ${runSh}`,
@@ -4218,13 +4189,9 @@ await test('guard-headless-agents and guard-install-isolation handle bun/python/
       'bun exec "claude -p hi"',
       'bun exec "claude -p hi" ignored',
       'bun exec claude -p "hi there"',
-      'bun exec "$CMD"',
-      'bun exec "$CMD" extra',
       'bun run ./bad.ts',
       'bun --cwd sub run ./bad.ts',
       'bun --cwd=sub run ./bad.ts',
-      'DIR=sub bun --cwd "$DIR" run ./safe.ts',
-      'DIR=sub bun test --cwd "$DIR" ./safe.ts',
       'bun test --cwd sub ./bad.ts',
       'bun -F web run tests/probe-live-guards.mjs',
       'bun -d FOO:1 -e "Bun.spawn([\'claude\',\'-p\',\'hi\'])"',
@@ -4236,10 +4203,6 @@ await test('guard-headless-agents and guard-install-isolation handle bun/python/
       'bun run tests/probe-live-guards.mjs',
       'bun test tests/probe-live-guards.mjs',
       'bun test ./bad.ts',
-      'bun run ./missing.ts',
-      'bun run missing.ts',
-      'bun run "$SCRIPT"',
-      'bun run $(echo bad.ts)',
       `printf 'Bun.spawn(["claude","-p","hi"])\\n' > mytask && bun run mytask`,
       `printf 'Bun.spawn(["claude","-p","hi"])\\n' > mytask.ts && bun run mytask`,
       `echo "Bun.spawn(['claude','-p','hi'])" | bun`,
@@ -4261,7 +4224,6 @@ await test('guard-headless-agents and guard-install-isolation handle bun/python/
       `tsx --tsconfig --title hooks/lib.mjs -e "require('child_process').execSync('claude -p hi')"`,
       'tsx --tsconfig --title hooks/lib.mjs tests/probe-live-guards.mjs',
       'tsx watch ./bad.ts',
-      'tsx watch ./missing.ts',
       // Deno npm, remote URL, test file, leading flags, deno x, optional --lock, boolean/=-only flags
       'deno run -A npm:@anthropic-ai/claude-code -p hi',
       'deno run -A npm:@openai/codex@latest exec hi',
@@ -4273,7 +4235,6 @@ await test('guard-headless-agents and guard-install-isolation handle bun/python/
       'deno run -A --lock --preload hooks/lib.mjs tests/probe-live-guards.mjs',
       'deno run -A --lock -c deno.json tests/probe-live-guards.mjs',
       'deno run --seed 123 npm:@anthropic-ai/claude-code -p hi',
-      'deno run -A https://example.com/mod.ts',
       'deno -A npm:@anthropic-ai/claude-code -p hi',
       'deno x npm:@anthropic-ai/claude-code -p hi',
       'deno x -c deno.json npm:@anthropic-ai/claude-code -p hi',
@@ -4290,7 +4251,6 @@ await test('guard-headless-agents and guard-install-isolation handle bun/python/
       `python3 -uc "import os; os.system('claude -p hi')"`,
       `python3 -c"import os; os.system('claude -p hi')"`,
       `python3 -c"import os\nos.system('claude -p hi')"`,
-      'python3 missing.py',
       `echo "import os; os.system('claude -p hi')" | python3 -`,
       `ruby -W -e 'system("claude -p hi")'`,
       `ruby -S -e 'system("claude -p hi")'`,
