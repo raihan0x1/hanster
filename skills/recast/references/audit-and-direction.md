@@ -4,6 +4,14 @@
 
 First capture a concise internal **Design Brief** (product goal, medium: `web-app|editorial-readme|static-banner`, Visitor Mode, surface `dashboard|landing|portfolio|mobile|system`, domain keywords, target polarity `light|dark|both`, primary pilot route, and hard constraints such as preserved payment/approval confirmations or brand requirements). Visually open real in-repo visual assets (existing logos, screenshots, artwork, and `.woff2` fonts inside the target project) so you ground recommendations in reality -- never silently pull artwork or tokens from sibling repos without user opt-in. Then run `slop-scan.mjs` and trace the live rendered path inline (`tokens -> Shell -> Shared Primitives -> Primary Routes`). Rank findings by `User Impact x Blast Radius`:
 
+### Feature Fit
+Before restyling, list every feature on the screen and answer three questions from code, docs and callers:
+1. **Is this its home?** A control belongs to the product whose data it changes. A switch in the portal's Admin that only pauses one product's embeds belongs in that product's settings.
+2. **Who still needs it?** Name the person and the moment. Look for pages with no way in, permissions nobody uses, and two screens doing the same job.
+3. **What else falls with it?** Follow the flow both ways. Without a request page, the request queue, its badge, API and permission have no purpose, and the people it served need another way in.
+
+Show the result as **Keep / Move / Remove** with a reason and a recommendation, before any redesign. Moving or removing a feature is the user's decision. Never quietly polish a feature you already saw is in the wrong place. Leave stored data in place unless the user asks to delete it.
+
 ### A. Primary Task Flow & UX Psychology Laws
 - **Fitts's Law:** Comfortable reach targets (`>= 40-44px` mobile, `>= 24px` desktop, spacious primary CTA); place controls next to the content they affect.
 - **Hick's Law & Cowan Limit:** Group related actions; keep frequent choices visible and defer low-frequency options when this reduces decision time.

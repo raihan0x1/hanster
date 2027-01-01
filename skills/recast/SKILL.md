@@ -24,7 +24,7 @@ Three web surfaces (static logos, README banners, OG cards → `/emblem`):
 - **Docs or catalog (`Read`)** → clarify reading vs browse focus and theme, then Phases 1–4.
 
 **Build path** (for existing UI, `Operate`, and `Read` surfaces):
-- **Redesign** replaces composition ([creative synthesis](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns)); keep behavior, content, brand, status meanings; leave `DESIGN.md` untouched until approved.
+- **Redesign** replaces composition ([creative synthesis](./references/creative-synthesis.md#1-find-the-working-surface-new-apps-and-redesigns)); [feature fit check](./references/audit-and-direction.md#feature-fit) first, then keep behavior, content, brand, status meanings; leave `DESIGN.md` untouched until approved.
 - **Polish only** keeps layout; fix affected controls directly.
 - **Existing UI** or **approved design** → **Direct Code**.
 - **No UI and no settled design** → **Design First (Design Before Code)** under `.recast/mockups/` ([design-before-code.md](./references/design-before-code.md)).

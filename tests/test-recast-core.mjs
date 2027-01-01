@@ -47,6 +47,10 @@ export async function runRecastCoreTests() {
   assert.match(guide('SKILL.md'), /discover existing project Select.*shared UI exports and live callers/i);
   assert.match(guide('SKILL.md'), /no blanket ban, no new dependency/i);
   assert.match(guide('SKILL.md'), /One-Screen Pilot/i);
+  assert.match(guide('SKILL.md'), /feature fit check\]\(\.\/references\/audit-and-direction\.md#feature-fit\) first, then keep behavior/, 'question misplaced features before preserving them');
+  const fit = guide('references/audit-and-direction.md').split('### Feature Fit')[1].split('### A.')[0];
+  assert.match(fit, /Is this its home\?[^]*Who still needs it\?[^]*What else falls with it\?/);
+  assert.match(fit, /Keep \/ Move \/ Remove[^]*user's decision/);
   assert.match(guide('SKILL.md'), /Design Before Code/i);
   const routing = guide('SKILL.md').split('## Phase 2')[0];
   assert.match(routing, /existing (?:UI|frontend).*Direct Code/i, 'route existing UI before proposing a design');
