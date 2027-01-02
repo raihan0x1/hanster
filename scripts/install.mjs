@@ -18,7 +18,6 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const SKILLS_ROOT = join(REPO_ROOT, 'skills');
@@ -83,128 +82,52 @@ function removeLegacyClaudeRule(home, repoRoot, { dryRun, actions }) {
   if (!dryRun) unlinkSync(legacy);
 }
 
-// A one-line re-export instead of a symlink: Windows copies files when it cannot link, which would break the plugin's imports.
-function syncOpenCodePlugin(dest, repoRoot, { dryRun, uninstall, actions, backupRoot }) {
-  const target = pathToFileURL(join(repoRoot, 'hooks', 'opencode-guards.mjs')).href;
-  const next = `// Managed by Hanster Suite (scripts/install.mjs --with-hooks).\nexport { default } from ${JSON.stringify(target)};\n`;
-  const current = existsSync(dest) ? readFileSync(dest, 'utf8') : null;
-  if (uninstall) {
-    if (!current?.startsWith('// Managed by Hanster Suite')) return;
+// The Suite no longer ships hooks. Older installs still point at the deleted files, so every run clears those entries.
+const RETIRED_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push|guard-headless-agents|guard-install-isolation|guard-wsl-disk)\.mjs\b/;
+
+function removeRetiredHooks(agent, home, repoRoot, { dryRun, actions, backupRoot }) {
+  const dest = agentHookTargets(home)[agent];
+  if (!existsSync(dest)) return;
+  const raw = readFileSync(dest, 'utf8');
+  if (agent === 'opencode') {
+    if (!raw.startsWith('// Managed by Hanster Suite')) return;
     actions.push({ op: 'hooks-remove', dest });
     if (!dryRun) unlinkSync(dest);
     return;
   }
-  if (current === next) {
-    actions.push({ op: 'ok', dest });
-    return;
+  let config;
+  try {
+    config = JSON.parse(raw);
+  } catch {
+    return; // Not ours to repair, and linking skills must still work.
   }
-  const backup = current === null ? undefined : join(backupRoot, 'opencode', basename(dest));
-  actions.push({ op: 'hooks-upsert', dest, ...(backup ? { backup } : {}) });
-  if (dryRun) return;
-  if (backup) {
-    mkdirSync(dirname(backup), { recursive: true });
-    copyFileSync(dest, backup);
-  }
-  mkdirSync(dirname(dest), { recursive: true });
-  writeFileSync(dest, next, 'utf8');
-}
-
-// guard-install-isolation is retired; its name stays so an update removes the old entry.
-const HANSTER_HOOK_RE = /hooks[\\/](session-context|guard-secrets|guard-delete-outside|guard-protected-push|guard-headless-agents|guard-install-isolation|guard-wsl-disk)\.mjs\b/;
-
-function quoteCmd(nodeBin, scriptPath, extra = '') {
-  return `"${nodeBin}" "${scriptPath}"${extra ? ` ${extra}` : ''}`;
-}
-
-function rewriteHookEntry(entry, repoRoot, nodeBin, clientFlag) {
-  const m = String(entry?.command || '').match(/hooks[\\/]([a-z0-9-]+\.mjs)\b/);
-  if (!m) return { ...entry };
-  const script = m[1];
-  const extra = script.startsWith('guard-') ? clientFlag : '';
-  return { ...entry, command: quoteCmd(nodeBin, join(repoRoot, 'hooks', script), extra) };
-}
-
-function loadHookManifest(repoRoot, relPath, nodeBin, clientFlag) {
-  const raw = JSON.parse(readFileSync(join(repoRoot, relPath), 'utf8'));
-  const rewriteGroup = (grp) =>
-    Array.isArray(grp.hooks)
-      ? { ...grp, hooks: grp.hooks.map((h) => rewriteHookEntry(h, repoRoot, nodeBin, clientFlag)) }
-      : rewriteHookEntry(grp, repoRoot, nodeBin, clientFlag);
-  const mapEvents = (obj) =>
-    Object.fromEntries(Object.entries(obj).map(([ev, groups]) => [ev, Array.isArray(groups) ? groups.map(rewriteGroup) : groups]));
-  if (raw['hanster-suite']) return mapEvents(raw['hanster-suite']);
-  if (raw.hooks) return mapEvents(raw.hooks);
-  return mapEvents(raw);
-}
-
-function syncAgentHooks(agent, dest, repoRoot, { dryRun, uninstall, actions, backupRoot, nodeBin }) {
-  if (agent === 'opencode') {
-    syncOpenCodePlugin(dest, repoRoot, { dryRun, uninstall, actions, backupRoot });
-    return;
-  }
-  const existed = existsSync(dest);
-  let originalRaw = '';
-  let data = {};
-  if (existed) {
-    originalRaw = readFileSync(dest, 'utf8');
-    data = originalRaw.trim() ? JSON.parse(originalRaw) : {};
-  } else if (uninstall) {
-    return;
-  }
-
-  const next = structuredClone(data);
-  const clientFlag = agent === 'codex' ? '--client codex' : agent === 'claude-code' ? '--client claude' : '';
-
+  // Other tools may use the same file names, so the path must also belong to a Hanster checkout.
+  const isRetired = (hook) => {
+    const command = String(hook?.command || '');
+    return RETIRED_HOOK_RE.test(command) && (/hanster/i.test(command) || command.includes(join(repoRoot, 'hooks')));
+  };
+  let removed = false;
   if (agent === 'antigravity') {
-    if (uninstall) {
-      delete next['hanster-suite'];
-    } else {
-      next['hanster-suite'] = loadHookManifest(repoRoot, 'hooks.json', nodeBin, clientFlag);
-    }
+    removed = Boolean(config?.['hanster-suite']);
+    if (removed) delete config['hanster-suite'];
   } else {
-    const hooksObj = next.hooks && typeof next.hooks === 'object' ? next.hooks : (next.hooks = {});
-    const stripHanster = (arr) =>
-      (Array.isArray(arr) ? arr : [])
-        .map((grp) => ({
-          ...grp,
-          hooks: Array.isArray(grp.hooks) ? grp.hooks.filter((h) => !HANSTER_HOOK_RE.test(String(h?.command || ''))) : [],
-        }))
-        .filter((grp) => grp.hooks.length > 0);
-
-    const ss = stripHanster(hooksObj.SessionStart);
-    const pre = stripHanster(hooksObj.PreToolUse);
-    if (!uninstall) {
-      const manifestRel = agent === 'codex' ? join('hooks', 'codex-hooks.json') : join('hooks', 'claude-codex-hooks.json');
-      const manifest = loadHookManifest(repoRoot, manifestRel, nodeBin, clientFlag);
-      ss.push(...(manifest.SessionStart || []));
-      pre.push(...(manifest.PreToolUse || []));
+    for (const [event, groups] of Object.entries(config?.hooks || {})) {
+      if (!Array.isArray(groups) || !groups.some((group) => group?.hooks?.some?.(isRetired))) continue;
+      removed = true;
+      const kept = groups
+        .map((group) => (group?.hooks?.some?.(isRetired) ? { ...group, hooks: group.hooks.filter((h) => !isRetired(h)) } : group))
+        .filter((group) => !Array.isArray(group?.hooks) || group.hooks.length > 0);
+      if (kept.length) config.hooks[event] = kept;
+      else delete config.hooks[event];
     }
-    if (ss.length) hooksObj.SessionStart = ss;
-    else delete hooksObj.SessionStart;
-    if (pre.length) hooksObj.PreToolUse = pre;
-    else delete hooksObj.PreToolUse;
   }
-
-  const nextRaw = `${JSON.stringify(next, null, 2)}\n`;
-  if (existed && originalRaw === nextRaw) {
-    actions.push({ op: 'ok', dest });
-    return;
-  }
-  const op = uninstall ? 'hooks-remove' : 'hooks-upsert';
-  let backup;
-  if (existed) {
-    const backupDir = join(backupRoot, agent);
-    backup = join(backupDir, `${basename(dest)}.bak`);
-  }
-  actions.push({ op, dest, ...(backup ? { backup } : {}) });
-  if (!dryRun) {
-    mkdirSync(dirname(dest), { recursive: true });
-    if (backup) {
-      mkdirSync(dirname(backup), { recursive: true });
-      copyFileSync(dest, backup);
-    }
-    writeFileSync(dest, nextRaw, 'utf8');
-  }
+  if (!removed) return;
+  const backup = join(backupRoot, agent, `${basename(dest)}.bak`);
+  actions.push({ op: 'hooks-remove', dest, backup });
+  if (dryRun) return;
+  mkdirSync(dirname(backup), { recursive: true });
+  copyFileSync(dest, backup);
+  writeFileSync(dest, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
 }
 
 export function discoverShippedSkills(repoRoot = REPO_ROOT) {
@@ -225,13 +148,6 @@ function pointsInto(linkPath, repoRoot) {
   } catch {
     return false;
   }
-}
-
-function resolveDefaultNodeBin() {
-  if (process.platform === 'darwin' && existsSync('/opt/homebrew/bin/node')) {
-    return '/opt/homebrew/bin/node';
-  }
-  return process.execPath;
 }
 
 function createLink(src, dest) {
@@ -325,15 +241,12 @@ export function runInstall({
   dryRun = false,
   uninstall = false,
   withGlobalRule = false,
-  withHooks = false,
-  nodeBin = resolveDefaultNodeBin(),
   platform = process.platform,
 } = {}) {
   const actions = [];
   const skills = discoverShippedSkills(repoRoot);
   const dirs = agentSkillDirs(home);
   const ruleTargets = agentGlobalRuleTargets(home);
-  const hookTargets = agentHookTargets(home);
   const backupRoot = join(home, '.hanster-backups', new Date().toISOString().replace(/[:.]/g, '-'));
 
   // Prune stale symlinks pointing into this repo's skills/ dir for retired skills (e.g. slice, ask-raihan).
@@ -343,6 +256,7 @@ export function runInstall({
   for (const agent of agents) {
     const dir = dirs[agent];
     if (!dir) throw new Error(`Unknown agent: ${agent}. Valid: ${ALL_AGENTS.join(', ')}`);
+    removeRetiredHooks(agent, home, repoRoot, { dryRun, actions, backupRoot });
 
     if (uninstall) {
       if (existsSync(dir)) {
@@ -360,10 +274,6 @@ export function runInstall({
       if (withGlobalRule && ruleDest && (pointsInto(ruleDest, repoRoot) || isCopiedGlobalRule(ruleDest, ruleSrc, platform))) {
         actions.push({ op: 'unlink', dest: ruleDest });
         if (!dryRun) unlinkSync(ruleDest);
-      }
-      const hookDest = hookTargets[agent];
-      if (withHooks && hookDest) {
-        syncAgentHooks(agent, hookDest, repoRoot, { dryRun, uninstall: true, actions, backupRoot, nodeBin });
       }
       continue;
     }
@@ -395,16 +305,9 @@ export function runInstall({
         else ensureSymlink(ruleSrc, ruleDest, { dryRun, actions, backupRoot, agent });
       }
     }
-
-    if (withHooks) {
-      const hookDest = hookTargets[agent];
-      if (hookDest) {
-        syncAgentHooks(agent, hookDest, repoRoot, { dryRun, uninstall: false, actions, backupRoot, nodeBin });
-      }
-    }
   }
 
-  return { skills, agents, dryRun, uninstall, withGlobalRule, withHooks, actions };
+  return { skills, agents, dryRun, uninstall, withGlobalRule, actions };
 }
 
 function parseArgs(argv) {
@@ -414,20 +317,18 @@ function parseArgs(argv) {
     dryRun: false,
     uninstall: false,
     withGlobalRule: false,
-    withHooks: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--uninstall') opts.uninstall = true;
     else if (a === '--with-global-rule') opts.withGlobalRule = true;
-    else if (a === '--with-hooks') opts.withHooks = true;
     else if (a === '--home' && argv[i + 1]) opts.home = resolve(argv[++i]);
     else if (a === '--agents' && argv[i + 1]) {
       opts.agents = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
     } else if (a === '--help' || a === '-h') {
       console.log(
-        'Usage: node scripts/install.mjs [--agents claude-code,codex,antigravity,opencode] [--with-global-rule] [--with-hooks] [--dry-run] [--uninstall] [--home <dir>]'
+        'Usage: node scripts/install.mjs [--agents claude-code,codex,antigravity,opencode] [--with-global-rule] [--dry-run] [--uninstall] [--home <dir>]'
       );
       process.exit(0);
     } else {

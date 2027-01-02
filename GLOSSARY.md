@@ -29,7 +29,7 @@ A model-invoked standalone skill holding deep craft instructions for one distinc
 _Avoid_: Auto skill, sub-skill, primitive
 
 **Guardrail**:
-A deterministic check, security hook, lint rule, or short standing rule outside the skill list that prevents mechanical mistakes and replaces micro-skills.
+A deterministic check, lint rule, or short standing rule outside the skill list that prevents mechanical mistakes and replaces micro-skills.
 _Avoid_: Principle skill, prose rule, policy
 
 **Lifecycle Stage**:

@@ -1,5 +1,5 @@
 // Suite-level skill, doc, model-router, and check-suite contract tests extracted from tests/test-hanster.mjs
-// so the main test entrypoint stays comfortably below guard-headless-agents' 256 KB inspection limit.
+// to keep the main test entrypoint readable.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -196,7 +196,7 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
     try {
       for (const entry of [
         'skills', '.claude-plugin', '.codex-plugin', '.agents', '.github', 'rules',
-        'scripts', 'hooks', 'docs', 'plugin.json', 'hooks.json', 'GLOSSARY.md',
+        'scripts', 'docs', 'plugin.json', 'GLOSSARY.md',
         'CONSTRAINTS.md', 'LICENSE', 'NOTICE.md', 'README.md',
       ]) {
         cpSync(join(REPO_ROOT, entry), join(dir, entry), { recursive: true });
@@ -800,7 +800,7 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
     try {
       for (const entry of [
         'skills', '.claude-plugin', '.codex-plugin', '.agents', '.github', 'rules',
-        'scripts', 'hooks', 'docs', 'plugin.json', 'hooks.json', 'GLOSSARY.md',
+        'scripts', 'docs', 'plugin.json', 'GLOSSARY.md',
         'CONSTRAINTS.md', 'LICENSE', 'NOTICE.md', 'README.md',
       ]) {
         cpSync(join(REPO_ROOT, entry), join(dir, entry), { recursive: true });
@@ -842,7 +842,7 @@ export async function runSuiteContractTests({ test, REPO_ROOT }) {
         'Run node scripts/model-router.mjs routine.',
         'Run node ./scripts/model-router.mjs routine.',
         'See [rules](../../rules/AGENTS.md) for details.',
-        'Run node ../../scripts/codebase-map.mjs.',
+        'Run node ../../scripts/headless-batch.mjs.',
         'See [guide](../../README.md) for details.',
       ]) {
         writeFileSync(xrayPath, `${origXray}\n${leaked}\n`);

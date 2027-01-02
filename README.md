@@ -13,7 +13,7 @@
 
 ## Install
 
-Requires **Node.js 20+** (for hooks and scripts). Install Hanster as a **complete 16-skill suite** (sibling skills share contracts and `model-router.mjs` inside `skills/ask-hanster/`). Pick a **native plugin** for automatic updates, or **Skills CLI** to link skills directly:
+Requires **Node.js 20+** (for scripts). Install Hanster as a **complete 16-skill suite** (sibling skills share contracts and `model-router.mjs` inside `skills/ask-hanster/`). Pick a **native plugin** for automatic updates, or **Skills CLI** to link skills directly:
 
 ### Claude Code *(auto-updates)*
 ```bash
@@ -27,7 +27,7 @@ codex plugin marketplace add raihan0x1/hanster
 codex plugin add hanster-skills@hanster-skills
 ```
 
-### Antigravity *(native plugin: skills + rules + hooks)*
+### Antigravity *(native plugin: skills + rules)*
 ```bash
 agy plugin install https://github.com/raihan0x1/hanster
 ```
@@ -37,7 +37,7 @@ agy plugin install https://github.com/raihan0x1/hanster
 npx skills add raihan0x1/hanster -g -a opencode --symlink -y
 ```
 
-See [Installation & Guard Hooks](./docs/installation.md) for update/uninstall commands, guard hook behavior (`ask` vs `deny`), and local contributor symlink setup.
+See [Installation](./docs/installation.md) for update/uninstall commands and local contributor symlink setup.
 
 ---
 
@@ -203,11 +203,9 @@ flowchart TB
 
 ## Built-in Guardrails
 
-Short standing principles and deterministic checks stay outside the skill menu:
+Short standing principles stay outside the skill menu:
 
 - **[`rules/AGENTS.md`](./rules/AGENTS.md)** — compact global guardrails: smallest-complete-change ladder, `shortcut:` debt convention, evidence-first debugging, Stop Points, and Unattended / AFK rules.
-- **[`scripts/codebase-map.mjs`](./scripts/codebase-map.mjs)** — zero-dependency `<2KB` export map injected on `SessionStart` so agents reuse existing helpers before writing new code.
-- **[`hooks/`](./hooks/)** — deterministic guards across all 4 agents: fail-open hard `deny` on secrets/Keychain reads (`guard-secrets.mjs`) and catastrophic root/home deletes; interactive `ask` on Claude Code (`deny` on Codex, Antigravity, and OpenCode) for outside-workspace deletes (`guard-delete-outside.mjs`), main/force pushes (`guard-protected-push.mjs`), WSL sparse/config edits or disk formatting (`guard-wsl-disk.mjs`), and headless agent CLI runs (`guard-headless-agents.mjs`, which fails closed on malformed input and stops an unreadable script only when an agent run is visible).
 - **[Stack Guides](./skills/ask-hanster/references/stack-guides/)** — on-demand references (`typescript-react`, `python`, `postgres-supabase`, `rust`) loaded only when touching that stack, adding zero entries to the global skill menu.
 
 ---
@@ -220,15 +218,14 @@ Short standing principles and deterministic checks stay outside the skill menu:
 ### Layout
 - `skills/` — all 16 shipped skills (each with `SKILL.md`, `agents/openai.yaml`, and optional `references/` / `scripts/`).
 - `rules/` — compact global standing rules (`rules/AGENTS.md`).
-- `hooks/` — 4-agent lifecycle hooks and OpenCode guard plugin.
-- `scripts/` — operational scripts only (`install.mjs` local symlink installer, `codebase-map.mjs` runtime generator, and `headless-batch.mjs` cap-enforcing sequential Claude batch runner; the read-only `model-router.mjs` checker ships inside `skills/ask-hanster/scripts/`).
-- `tests/` — automated suite invariants, behavioral tests, Playwright Recast checks, and live CLI guard probe.
-- `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)), banners, and internal architecture records ([`docs/adr/`](./docs/adr/)).
+- `scripts/` — operational scripts only (`install.mjs` local symlink installer and `headless-batch.mjs` cap-enforcing sequential Claude batch runner; the read-only `model-router.mjs` checker ships inside `skills/ask-hanster/scripts/`).
+- `tests/` — automated suite invariants, behavioral tests, and Playwright Recast checks.
+- `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)) and banners.
 
 ### Local symlink install (for contributors)
 ```bash
 node scripts/install.mjs --dry-run
-node scripts/install.mjs --with-global-rule --with-hooks
+node scripts/install.mjs --with-global-rule
 ```
 
 ### Run checks
@@ -241,7 +238,7 @@ node tests/check-canvas.mjs
 ```
 
 ### Architecture references
-- [Glossary](./GLOSSARY.md) · [Recast Constraints](./CONSTRAINTS.md) · [Architecture Decision Records](./docs/adr/)
+- [Glossary](./GLOSSARY.md) · [Recast Constraints](./CONSTRAINTS.md)
 
 </details>
 
@@ -249,4 +246,4 @@ node tests/check-canvas.mjs
 
 ## License & Credits
 
-All original skills, rules, hooks, scripts, tests, and documentation in `raihan0x1/hanster` are MIT-licensed — see [`LICENSE`](./LICENSE). Unified third-party open-source attributions, license texts, and modification notices (covering ideas synthesized from `ponytail`, `mattpocock/skills`, `pstack`, `super-board`, `addyosmani/agent-skills`, `obra/superpowers`, and UI craft references in `recast`) are in [`NOTICE.md`](./NOTICE.md).
+All original skills, rules, scripts, tests, and documentation in `raihan0x1/hanster` are MIT-licensed — see [`LICENSE`](./LICENSE). Unified third-party open-source attributions, license texts, and modification notices (covering ideas synthesized from `ponytail`, `mattpocock/skills`, `pstack`, `super-board`, `addyosmani/agent-skills`, `obra/superpowers`, and UI craft references in `recast`) are in [`NOTICE.md`](./NOTICE.md).
