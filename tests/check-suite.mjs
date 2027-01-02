@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Enforces Hanster Suite structural invariants across all shipped skills, manifests, hooks, and references.
+// Enforces Hanster Suite structural invariants across all shipped skills, manifests, and references.
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { scanPrivateData } from './private-data.mjs';
@@ -46,7 +46,7 @@ function parseFrontmatter(text) {
   return { raw: block, fields };
 }
 
-// JSON.parse silently drops duplicate keys (e.g. a merge conflict keeping two "command" entries in one hook object).
+// JSON.parse silently drops duplicate keys (e.g. a merge conflict keeping two "version" entries in one manifest).
 export function findDuplicateJsonKeys(text) {
   const duplicates = [];
   let i = 0;
@@ -286,7 +286,7 @@ const MAX_SKILL_MD_BYTES = 12288;   // 12 KB hard cap
 const MAX_SKILL_MD_LINES = 300;     // 300 lines hard cap
 const WARN_SKILL_MD_BYTES = 7168;   // 7 KB progressive-disclosure warning
 
-const ROOT_PATH_LEAK_RE = /(?:(?:\.\.\/)+|(?:\.\/)+|(?<![./\w-]))(?:rules\/AGENTS\.md|scripts\/(?:model-router|headless-batch|codebase-map|install)\.mjs|hooks\/guard-[a-z0-9-]+\.mjs)\b/;
+const ROOT_PATH_LEAK_RE = /(?:(?:\.\.\/)+|(?:\.\/)+|(?<![./\w-]))(?:rules\/AGENTS\.md|scripts\/(?:model-router|headless-batch|install)\.mjs)\b/;
 const ROOT_PATH_LEAK_ALLOWLIST = new Set([
   'skills/ask-hanster/references/suite-map.md',
 ]);
@@ -420,9 +420,6 @@ export function checkSuite(root = REPO_ROOT) {
   const codexPlugin = readJson('.codex-plugin/plugin.json', errors, root);
   readJson('.agents/plugins/marketplace.json', errors, root);
   const agyPlugin = readJson('plugin.json', errors, root);
-  const agyHooks = readJson('hooks.json', errors, root);
-  const ccHooks = readJson('hooks/claude-codex-hooks.json', errors, root);
-  const codexHooks = readJson('hooks/codex-hooks.json', errors, root);
 
   if (claudePlugin && codexPlugin && claudePlugin.version !== codexPlugin.version) {
     errors.push(`Plugin version mismatch: .claude-plugin (${claudePlugin.version}) vs .codex-plugin (${codexPlugin.version}).`);
@@ -440,15 +437,11 @@ export function checkSuite(root = REPO_ROOT) {
     errors.push('.claude-plugin/plugin.json must declare a skills array.');
   }
 
-  if (codexPlugin && codexPlugin.hooks !== './hooks/codex-hooks.json') {
-    errors.push(`.codex-plugin/plugin.json hooks must point to "./hooks/codex-hooks.json" (got "${codexPlugin.hooks}").`);
-  }
-
   if (agyPlugin && !agyPlugin.name) {
     errors.push('Root plugin.json must declare a non-empty name.');
   }
 
-  // 3. Validate required guardrail files, unified root license/notice, and hook script targets
+  // 3. Validate required guardrail files, and unified root license/notice
   for (const rel of [
     'LICENSE',
     'NOTICE.md',
@@ -462,22 +455,8 @@ export function checkSuite(root = REPO_ROOT) {
     'skills/ask-hanster/references/stack-guides/postgres-supabase.md',
     'skills/ask-hanster/references/stack-guides/rust.md',
     'skills/ask-hanster/scripts/model-router.mjs',
-    'scripts/codebase-map.mjs',
     'scripts/headless-batch.mjs',
     'scripts/install.mjs',
-    'hooks/lib.mjs',
-    'hooks/lib/io.mjs',
-    'hooks/lib/legacy-tokenizer.mjs',
-    'hooks/lib/analyzer.mjs',
-    'hooks/lib/indirect-commands.mjs',
-    'hooks/guard-secrets.mjs',
-    'hooks/guard-delete-outside.mjs',
-    'hooks/guard-protected-push.mjs',
-    'hooks/guard-wsl-disk.mjs',
-    'hooks/guard-headless-agents.mjs',
-    'hooks/session-context.mjs',
-    'hooks/opencode-guards.mjs',
-    'hooks/codex-hooks.json',
     'docs/adr/0001-self-contained-suite.md',
     'docs/adr/0002-three-tier-architecture.md',
     'docs/adr/0003-flow-map-and-design-reference.md',
@@ -510,90 +489,6 @@ export function checkSuite(root = REPO_ROOT) {
   for (const docRel of ['README.md', 'NOTICE.md', 'docs/panduan.md', 'docs/installation.md']) {
     const docPath = join(root, docRel);
     if (existsSync(docPath)) checkRelativeLinks(root, docRel, errors);
-  }
-
-  if (agyHooks) {
-    const raw = JSON.stringify(agyHooks);
-    for (const m of raw.matchAll(/\.\/hooks\/([a-z0-9-]+\.mjs)/g)) {
-      if (!existsSync(join(root, 'hooks', m[1]))) {
-        errors.push(`hooks.json references missing hook script: ./hooks/${m[1]}`);
-      }
-    }
-    const agySecretsGroup = (agyHooks['hanster-suite']?.PreToolUse || []).find((g) =>
-      (g.hooks || []).some((h) => String(h.command || '').includes('guard-secrets.mjs'))
-    );
-    if (!agySecretsGroup || !String(agySecretsGroup.matcher || '').split('|').includes('grep_search')) {
-      errors.push('hooks.json guard-secrets matcher must include grep_search.');
-    }
-    const agyWslDiskGroup = (agyHooks['hanster-suite']?.PreToolUse || []).find((g) =>
-      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
-    );
-    const agyWslMatchers = String(agyWslDiskGroup?.matcher || '').split('|');
-    if (!agyWslDiskGroup || !['run_command', 'write_file', 'edit_file'].every((t) => agyWslMatchers.includes(t))) {
-      errors.push('hooks.json guard-wsl-disk matcher must include run_command, write_file, and edit_file.');
-    }
-  }
-  for (const [manifestRel, manifestObj] of [
-    ['hooks/claude-codex-hooks.json', ccHooks],
-    ['hooks/codex-hooks.json', codexHooks],
-  ]) {
-    if (!manifestObj) continue;
-    const raw = JSON.stringify(manifestObj);
-    for (const m of raw.matchAll(/hooks\/([a-z0-9-]+\.mjs)/g)) {
-      if (!existsSync(join(root, 'hooks', m[1]))) {
-        errors.push(`${manifestRel} references missing hook script: hooks/${m[1]}`);
-      }
-    }
-    const secretsGroup = (manifestObj.hooks?.PreToolUse || []).find((g) =>
-      (g.hooks || []).some((h) => String(h.command || '').includes('guard-secrets.mjs'))
-    );
-    if (!secretsGroup || !String(secretsGroup.matcher || '').split('|').includes('Grep')) {
-      errors.push(`${manifestRel} guard-secrets matcher must include Grep.`);
-    }
-    for (const group of manifestObj.hooks?.PreToolUse || []) {
-      const rawMatcher = String(group.matcher || '');
-      if (rawMatcher) {
-        let partialRe;
-        let fullRe;
-        try {
-          partialRe = new RegExp(rawMatcher);
-          fullRe = new RegExp(`^(?:${rawMatcher})$`);
-        } catch {
-          errors.push(`${manifestRel} PreToolUse matcher "${rawMatcher}" is not a valid regular expression.`);
-        }
-        if (partialRe && fullRe && (partialRe.test('Bash') || fullRe.test('Bash')) && !fullRe.test('PowerShell')) {
-          errors.push(`${manifestRel} PreToolUse matcher "${rawMatcher}" includes Bash without PowerShell.`);
-        }
-      }
-      if (manifestRel === 'hooks/codex-hooks.json') {
-        for (const h of group.hooks || []) {
-          const cmd = String(h.command || '');
-          if (/hooks\/guard-[a-z0-9-]+\.mjs/.test(cmd) && !/--client\s+codex\b/.test(cmd)) {
-            errors.push(`${manifestRel} guard hook command must pass "--client codex": ${cmd}`);
-          }
-        }
-      }
-    }
-  }
-  if (ccHooks && codexHooks) {
-    const ccMatchers = (ccHooks.hooks?.PreToolUse || []).map((g) => g.matcher);
-    const codexMatchers = (codexHooks.hooks?.PreToolUse || []).map((g) => g.matcher);
-    if (JSON.stringify(ccMatchers) !== JSON.stringify(codexMatchers)) {
-      errors.push(`hooks/codex-hooks.json PreToolUse matchers [${codexMatchers.join(', ')}] do not match hooks/claude-codex-hooks.json [${ccMatchers.join(', ')}].`);
-    }
-    const ccWslDiskGroup = (ccHooks.hooks?.PreToolUse || []).find((g) =>
-      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
-    );
-    const ccWslMatchers = String(ccWslDiskGroup?.matcher || '').split('|');
-    if (!ccWslDiskGroup || !['Bash', 'PowerShell', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit'].every((t) => ccWslMatchers.includes(t))) {
-      errors.push('hooks/claude-codex-hooks.json guard-wsl-disk matcher must include Bash, PowerShell, Write, Edit, MultiEdit, and NotebookEdit.');
-    }
-    const codexWslDiskGroup = (codexHooks.hooks?.PreToolUse || []).find((g) =>
-      (g.hooks || []).some((h) => String(h.command || '').includes('guard-wsl-disk.mjs'))
-    );
-    if (!codexWslDiskGroup) {
-      errors.push('hooks/codex-hooks.json must register guard-wsl-disk.mjs.');
-    }
   }
 
   // 4. Verify suite-map.md lists every shipped skill as Shipped

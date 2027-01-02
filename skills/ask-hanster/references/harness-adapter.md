@@ -18,7 +18,6 @@ Hanster skills are written in harness-neutral prose. Apply the row for the clien
 | Read-only audit/research | `subagent_type: "Explore"` — note it still has `Bash`, so instruct "do not edit files" and check `git status` after. | Read-only prompt + check `git status` after. | `TypeName: "research"` (read-only sandbox). | Read-only agent + check `git status`. |
 | Isolated worktree | `isolation: "worktree"` (name the base branch). | `git worktree` or Orca child worktree. | `Workspace: "branch"` or `"share"`. | `git worktree`. |
 | Interactive choices | `AskUserQuestion` (absent in `-p` mode → plain numbered options). | Plain numbered options. | `ask_question` (omit trailing colon before call in Orca). | Plain numbered options. |
-| Guard hook actions | Interactive `ask` for reversible-but-risky guards (`deny` on secrets/catastrophic delete). | Hard `deny` (`PreToolUse: ask` unsupported); user runs blocked commands directly. | Hard `deny`; user runs blocked commands directly. | Hard `deny` via plugin; user runs blocked commands directly. |
 
 ## 3. Session Transcripts & Cross-Skill Links
 

@@ -33,13 +33,11 @@ All 16 skills use unique one-word names (except `ask-hanster` and `setup-hanster
 
 ## Non-Skill Guardrails & Stack Guides (Layer 3)
 
-Global rules, the codebase map and hooks live in the Hanster repository. They are present only with a plugin or local install, not with a standalone skills-only install.
+Global rules live in the Hanster repository. They are present only with a plugin or local install, not with a standalone skills-only install.
 
 | Guardrail | Location | Job |
 |---|---|---|
 | Global standing rules | `rules/AGENTS.md` | Smallest-complete-change ladder, `shortcut:` debt, core engineering principles, Stop Points & Unattended / AFK Runs |
 | Project Blueprint | Created per repo by `/setup-hanster` | `AGENTS.md`, `CODING_STANDARDS.md`, `CONSTRAINTS.md`, `DESIGN.md` (UI), `docs/agents/tracker.md`, lazy `GLOSSARY.md` & `docs/adr/` |
-| Codebase Map | `scripts/codebase-map.mjs` | Zero-dependency `<2KB` export/symbol map so agents reuse existing helpers first |
-| Security Guard Hooks | `hooks/guard-*.mjs` | Deterministic guards: hard `deny` on secrets & catastrophic deletes; interactive `ask` on Claude Code only (`deny` on Antigravity, Codex, and OpenCode) for outside deletes, main/force pushes, WSL sparse/`.wslconfig`/disk formatting, and headless agent CLI runs (`guard-headless-agents.mjs`, fail-closed on malformed input; unreadable scripts stop only when an agent run is visible) |
 | Headless Batch Runner | `scripts/headless-batch.mjs` | Approved sequential Claude batch runner (`plan` / `run`, requires `--approved` in non-TTY runs) enforcing hard session, cost, and per-session timeout caps |
 | Stack Guides (on-demand) | [typescript-react](./stack-guides/typescript-react.md), [python](./stack-guides/python.md), [postgres-supabase](./stack-guides/postgres-supabase.md), [rust](./stack-guides/rust.md) | Concise stack references loaded only when working on that stack (zero extra items in global skill menu) |

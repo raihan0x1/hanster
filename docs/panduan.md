@@ -13,7 +13,7 @@
 
 ## Install
 
-Membutuhkan **Node.js 20+** (untuk hooks dan skrip). Pasang Hanster sebagai **satu suite utuh berisi 16 skill** (skill saling menautkan kontrak bersama dan `model-router.mjs` di dalam `skills/ask-hanster/`). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
+Membutuhkan **Node.js 20+** (untuk skrip). Pasang Hanster sebagai **satu suite utuh berisi 16 skill** (skill saling menautkan kontrak bersama dan `model-router.mjs` di dalam `skills/ask-hanster/`). Pilih **native plugin** untuk update otomatis, atau **Skills CLI** untuk langsung menautkan skill:
 
 ### Claude Code *(update otomatis)*
 ```bash
@@ -27,7 +27,7 @@ codex plugin marketplace add raihan0x1/hanster
 codex plugin add hanster-skills@hanster-skills
 ```
 
-### Antigravity *(native plugin: skills + rules + hooks)*
+### Antigravity *(native plugin: skills + rules)*
 ```bash
 agy plugin install https://github.com/raihan0x1/hanster
 ```
@@ -37,7 +37,7 @@ agy plugin install https://github.com/raihan0x1/hanster
 npx skills add raihan0x1/hanster -g -a opencode --symlink -y
 ```
 
-Lihat [Panduan Instalasi & Guard Hooks](./installation.md) untuk perintah update/uninstall, perilaku guard hook (`ask` vs `deny`), dan instalasi symlink lokal untuk kontributor.
+Lihat [Panduan Instalasi](./installation.md) untuk perintah update/uninstall dan instalasi symlink lokal untuk kontributor.
 
 ---
 
@@ -203,11 +203,9 @@ flowchart TB
 
 ## Guardrails Bawaan
 
-Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tidak membebani konteks:
+Aturan singkat ditaruh di luar menu skill supaya tidak membebani konteks:
 
 - **[`rules/AGENTS.md`](../rules/AGENTS.md)** — aturan global ringkas: tangga perubahan paling kecil yang tuntas, konvensi utang `shortcut:`, debugging berbasis bukti, Stop Point, dan mode Unattended / AFK.
-- **[`scripts/codebase-map.mjs`](../scripts/codebase-map.mjs)** — peta ekspor kode `<2KB` tanpa dependensi yang dijalankan saat `SessionStart` agar agen memakai ulang kode yang sudah ada terlebih dahulu.
-- **[`hooks/`](../hooks/)** — guard hook deterministik lintas 4 agen: `deny` keras *fail-open* untuk baca secret/Keychain (`guard-secrets.mjs`) dan hapus root/home; `ask` interaktif di Claude Code (`deny` di Codex, Antigravity, OpenCode) untuk hapus file di luar workspace (`guard-delete-outside.mjs`), push langsung ke `main`/force-push (`guard-protected-push.mjs`), perubahan WSL sparse/`.wslconfig` dan format disk (`guard-wsl-disk.mjs`), serta eksekusi agen headless (`guard-headless-agents.mjs`, *fail-closed* saat input rusak; skrip tak terbaca hanya ditahan kalau terlihat menjalankan agen).
 - **[Stack Guides](../skills/ask-hanster/references/stack-guides/)** — referensi on-demand (`typescript-react`, `python`, `postgres-supabase`, `rust`) yang hanya dibaca saat menyentuh stack terkait, tanpa menambah menu skill global.
 
 ---
@@ -220,15 +218,14 @@ Aturan singkat dan pagar pengaman mekanis ditaruh di luar menu skill supaya tida
 ### Struktur repo
 - `skills/` — seluruh 16 skill (`SKILL.md`, `agents/openai.yaml`, dan opsional `references/` / `scripts/`).
 - `rules/` — aturan global ringkas (`rules/AGENTS.md`).
-- `hooks/` — lifecycle hooks untuk 4 agen dan plugin guard OpenCode.
-- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal, `codebase-map.mjs` untuk runtime, dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras; pemeriksa kuota/routing baca-saja `model-router.mjs` ada di `skills/ask-hanster/scripts/`).
-- `tests/` — cek konsistensi Suite, tes perilaku, cek Playwright Recast, dan probe guard CLI.
+- `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras; pemeriksa kuota/routing baca-saja `model-router.mjs` ada di `skills/ask-hanster/scripts/`).
+- `tests/` — cek konsistensi Suite, tes perilaku, dan cek Playwright Recast.
 - `docs/` — panduan pengguna ([`panduan.md`](./panduan.md), [`installation.md`](./installation.md)), banner, dan catatan keputusan arsitektur internal ([`docs/adr/`](./adr/)).
 
 ### Instalasi symlink lokal (untuk kontributor)
 ```bash
 node scripts/install.mjs --dry-run
-node scripts/install.mjs --with-global-rule --with-hooks
+node scripts/install.mjs --with-global-rule
 ```
 
 ### Jalankan pengecekan
@@ -249,4 +246,4 @@ node tests/check-canvas.mjs
 
 ## Lisensi & Kredit
 
-Seluruh skill, aturan, hooks, skrip, tes, dan dokumentasi asli di `raihan0x1/hanster` berlisensi MIT — lihat [`LICENSE`](../LICENSE). Seluruh atribusi sumber terbuka pihak ketiga, teks lisensi, dan ringkasan modifikasi (mencakup ide yang disintesis dari `ponytail`, `mattpocock/skills`, `pstack`, `super-board`, `addyosmani/agent-skills`, `obra/superpowers`, dan referensi UI craft di `recast`) disatukan dalam [`NOTICE.md`](../NOTICE.md).
+Seluruh skill, aturan, skrip, tes, dan dokumentasi asli di `raihan0x1/hanster` berlisensi MIT — lihat [`LICENSE`](../LICENSE). Seluruh atribusi sumber terbuka pihak ketiga, teks lisensi, dan ringkasan modifikasi (mencakup ide yang disintesis dari `ponytail`, `mattpocock/skills`, `pstack`, `super-board`, `addyosmani/agent-skills`, `obra/superpowers`, dan referensi UI craft di `recast`) disatukan dalam [`NOTICE.md`](../NOTICE.md).

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs an approved batch of headless Claude sessions, one at a time, under hard session, cost and time limits.
-// `plan` prints the numbers and starts nothing. guard-headless-agents shows the same numbers before `run` is approved.
+// `plan` prints the numbers and starts nothing. Show the user those numbers before `run`.
 import { spawn } from 'node:child_process';
 import { accessSync, constants, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
@@ -10,7 +10,7 @@ const USAGE = `Usage: node scripts/headless-batch.mjs <plan|run> --batch <file.j
 
   plan   Check the batch and print sessions, estimated cost and hard caps. Starts nothing.
   run    Same check, then start the sessions one by one. Requires interactive "yes" on a TTY,
-         or --approved for non-TTY runs (after explicit user confirmation via the guard hook).
+         or --approved for non-TTY runs (after explicit user confirmation).
 
 All four cap/batch options are required. --timeout-min applies to each session.
 Batch file: { "sessions": [{ "prompt": "...", "estimateUsd": 0.5, "budgetUsd": 1,
@@ -72,7 +72,7 @@ function parseSession(raw, i) {
   };
 }
 
-// Throws on anything missing or invalid, so neither the hook nor the runner can go on with a partial limit.
+// Throws on anything missing or invalid, so the runner cannot go on with a partial limit.
 export function planBatch(args, cwd = process.cwd()) {
   const raw = {};
   let approved = false;

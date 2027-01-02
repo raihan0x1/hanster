@@ -74,8 +74,8 @@ export function proveInstallIsolation() {
       }
       runner.exec(process.execPath, add);
       assert.ok(lstatSync(join(runner.home, '.claude/skills/ask-hanster')).isSymbolicLink());
-      runner.exec(process.execPath, [join(repo, 'scripts/install.mjs'), '--agents', 'codex', '--with-hooks']);
-      assert.ok(lstatSync(join(runner.home, '.codex/hooks.json')).isFile());
+      runner.exec(process.execPath, [join(repo, 'scripts/install.mjs'), '--agents', 'codex']);
+      assert.ok(lstatSync(join(runner.home, '.agents/skills/ask-hanster')).isSymbolicLink());
       assert.deepEqual(snapshot(victim), damaged);
       console.log('  PROOF isolated skills and install.mjs CLIs left the fake real home snapshot unchanged');
     } finally {

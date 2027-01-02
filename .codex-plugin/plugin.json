@@ -10,13 +10,12 @@
   "repository": "https://github.com/raihan0x1/hanster",
   "license": "MIT",
   "skills": "./skills/",
-  "hooks": "./hooks/codex-hooks.json",
   "interface": {
     "displayName": "Hanster Skills",
     "shortDescription": "Self-contained engineering skill suite across the 6-stage lifecycle",
     "developerName": "Raihan (raihan0x1)",
     "category": "Productivity",
-    "capabilities": ["Instructions", "Lifecycle hooks"],
+    "capabilities": ["Instructions"],
     "websiteURL": "https://github.com/raihan0x1/hanster"
   }
 }
