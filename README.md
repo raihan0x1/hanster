@@ -220,7 +220,7 @@ Short standing principles stay outside the skill menu:
 - `rules/` — compact global standing rules (`rules/AGENTS.md`).
 - `scripts/` — operational scripts only (`install.mjs` local symlink installer and `headless-batch.mjs` cap-enforcing sequential Claude batch runner; the read-only `model-router.mjs` checker ships inside `skills/ask-hanster/scripts/`).
 - `tests/` — automated suite invariants, behavioral tests, and Playwright Recast checks.
-- `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)), banners, and internal architecture records ([`docs/adr/`](./docs/adr/)).
+- `docs/` — user guides ([`panduan.md`](./docs/panduan.md), [`installation.md`](./docs/installation.md)) and banners.
 
 ### Local symlink install (for contributors)
 ```bash
@@ -238,7 +238,7 @@ node tests/check-canvas.mjs
 ```
 
 ### Architecture references
-- [Glossary](./GLOSSARY.md) · [Recast Constraints](./CONSTRAINTS.md) · [Architecture Decision Records](./docs/adr/)
+- [Glossary](./GLOSSARY.md) · [Recast Constraints](./CONSTRAINTS.md)
 
 </details>
 

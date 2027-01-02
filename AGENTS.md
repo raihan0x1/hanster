@@ -1,4 +1,4 @@
-Read [CONSTRAINTS.md](CONSTRAINTS.md) before editing Recast. Read [GLOSSARY.md](GLOSSARY.md) and [docs/adr/](docs/adr/) before changing Hanster Suite architecture. Keep all checks intact.
+Read [CONSTRAINTS.md](CONSTRAINTS.md) before editing Recast. Read [GLOSSARY.md](GLOSSARY.md) before changing Hanster Suite architecture. Keep all checks intact.
 
 | Rule | Enforcement |
 |---|---|

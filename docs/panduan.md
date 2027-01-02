@@ -220,7 +220,7 @@ Aturan singkat ditaruh di luar menu skill supaya tidak membebani konteks:
 - `rules/` — aturan global ringkas (`rules/AGENTS.md`).
 - `scripts/` — khusus skrip operasional (`install.mjs` untuk symlink lokal dan `headless-batch.mjs` untuk batch runner Claude dengan batas keras; pemeriksa kuota/routing baca-saja `model-router.mjs` ada di `skills/ask-hanster/scripts/`).
 - `tests/` — cek konsistensi Suite, tes perilaku, dan cek Playwright Recast.
-- `docs/` — panduan pengguna ([`panduan.md`](./panduan.md), [`installation.md`](./installation.md)), banner, dan catatan keputusan arsitektur internal ([`docs/adr/`](./adr/)).
+- `docs/` — panduan pengguna ([`panduan.md`](./panduan.md), [`installation.md`](./installation.md)) dan banner.
 
 ### Instalasi symlink lokal (untuk kontributor)
 ```bash
@@ -238,7 +238,7 @@ node tests/check-canvas.mjs
 ```
 
 ### Referensi arsitektur
-- [Glossary](../GLOSSARY.md) · [Recast Constraints](../CONSTRAINTS.md) · [Architecture Decision Records](./adr/)
+- [Glossary](../GLOSSARY.md) · [Recast Constraints](../CONSTRAINTS.md)
 
 </details>
 

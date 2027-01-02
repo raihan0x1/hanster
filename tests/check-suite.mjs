@@ -457,10 +457,6 @@ export function checkSuite(root = REPO_ROOT) {
     'skills/ask-hanster/scripts/model-router.mjs',
     'scripts/headless-batch.mjs',
     'scripts/install.mjs',
-    'docs/adr/0001-self-contained-suite.md',
-    'docs/adr/0002-three-tier-architecture.md',
-    'docs/adr/0003-flow-map-and-design-reference.md',
-    'docs/adr/0004-suite-hub-and-action-first.md',
   ]) {
     if (!existsSync(join(root, rel))) errors.push(`Missing required Suite file: ${rel}`);
   }
